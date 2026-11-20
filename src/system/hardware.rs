@@ -437,16 +437,46 @@ pub(crate) fn run_command_with_timeout(
     args: &[String],
     timeout: Duration,
 ) -> io::Result<Output> {
+    use std::io::Read;
+
     let mut child = Command::new(program)
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+
+    // Drain both pipes while the child runs. Reading them only after exit
+    // deadlocks once the output exceeds the pipe buffer, which Linux shrinks
+    // to a single 4 KiB page when the user already holds many pipe pages (as
+    // it does with several encodes running): `ffmpeg -encoders` prints about
+    // 13 KiB and then blocks forever.
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buffer = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buffer);
+            }
+            buffer
+        })
+    };
+    let stdout_reader = drain(
+        child
+            .stdout
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+    );
+    let stderr_reader = drain(
+        child
+            .stderr
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
+    );
     let start = std::time::Instant::now();
 
-    loop {
-        if let Some(_status) = child.try_wait()? {
-            return child.wait_with_output();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
         }
 
         if start.elapsed() >= timeout {
@@ -463,7 +493,15 @@ pub(crate) fn run_command_with_timeout(
         }
 
         std::thread::sleep(Duration::from_millis(50));
-    }
+    };
+
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 pub fn probe_backend_encoder_verbose(
@@ -1532,6 +1570,20 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
     use std::process::Output;
+
+    #[cfg(unix)]
+    #[test]
+    fn timed_commands_with_large_output_do_not_deadlock() {
+        // More than any pipe buffer: reading only after exit would hang here.
+        let output = run_command_with_timeout(
+            "sh",
+            &["-c".to_string(), "head -c 300000 /dev/zero".to_string()],
+            Duration::from_secs(10),
+        )
+        .unwrap_or_else(|err| panic!("command failed: {err}"));
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), 300_000);
+    }
 
     #[derive(Default)]
     struct FakeRunner {
