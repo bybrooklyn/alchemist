@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     #[test]
-    fn vaapi_cq_mode_sets_inverted_global_quality() {
+    fn vaapi_cq_mode_passes_quality_through_uninverted() {
         let metadata = metadata();
         let mut plan = plan_for(Encoder::HevcVaapi);
         plan.rate_control = Some(RateControl::Cq { value: 23 });
@@ -1191,7 +1191,30 @@ mod tests {
             .iter()
             .position(|arg| arg == "-global_quality")
             .unwrap_or_else(|| panic!("missing -global_quality"));
-        assert_eq!(args.get(quality_index + 1).map(String::as_str), Some("77"));
+        assert_eq!(args.get(quality_index + 1).map(String::as_str), Some("23"));
+    }
+
+    #[test]
+    fn vaapi_quality_is_clamped_to_driver_range() {
+        let metadata = metadata();
+        let mut plan = plan_for(Encoder::Av1Vaapi);
+        plan.rate_control = Some(RateControl::Cq { value: 90 });
+        let info = hw_info("/dev/dri/renderD129");
+        let builder = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .with_hardware(Some(&info));
+        let args = builder
+            .build_args()
+            .unwrap_or_else(|err| panic!("failed to build vaapi args: {err}"));
+        let quality_index = args
+            .iter()
+            .position(|arg| arg == "-global_quality")
+            .unwrap_or_else(|| panic!("missing -global_quality"));
+        assert_eq!(args.get(quality_index + 1).map(String::as_str), Some("51"));
     }
 
     #[test]

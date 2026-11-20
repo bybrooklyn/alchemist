@@ -110,6 +110,15 @@ impl QualityProfile {
         }
     }
 
+    /// Get FFmpeg -global_quality for VAAPI (ICQ/QP, 1-51, lower is better)
+    pub fn vaapi_quality(&self) -> &'static str {
+        match self {
+            Self::Quality => "22",
+            Self::Balanced => "26",
+            Self::Speed => "30",
+        }
+    }
+
     /// Get FFmpeg preset for NVIDIA NVENC
     pub fn nvenc_preset(&self) -> &'static str {
         match self {

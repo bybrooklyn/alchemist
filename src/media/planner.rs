@@ -693,9 +693,12 @@ fn encoder_runtime_settings(
             };
             (RateControl::Crf { value: default_crf }, Some(preset))
         }
-        Encoder::Av1Vaapi | Encoder::HevcVaapi | Encoder::H264Vaapi => {
-            (RateControl::Cq { value: 26 }, None)
-        }
+        Encoder::Av1Vaapi | Encoder::HevcVaapi | Encoder::H264Vaapi => (
+            RateControl::Cq {
+                value: parse_quality_u8(quality_profile.vaapi_quality(), 26),
+            },
+            None,
+        ),
         Encoder::Av1Amf | Encoder::HevcAmf | Encoder::H264Amf => {
             (RateControl::Cq { value: 24 }, None)
         }

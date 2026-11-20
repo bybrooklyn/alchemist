@@ -26,11 +26,12 @@ pub fn append_args(
         _ => {}
     }
 
-    // VAAPI quality is set via -global_quality (0–100, higher = better).
-    // The config uses CQ-style semantics where lower value = better quality,
-    // so we invert: global_quality = 100 - cq_value.
+    // VAAPI quality goes through -global_quality. FFmpeg hands it to the driver as
+    // the ICQ quality (Intel iHD) or the constant QP (Mesa/AMD); both use the
+    // same direction as CRF: lower = better, valid band 1-51. Values above 51 are
+    // clamped by the driver to its worst quality, so never invert or exceed it.
     if let Some(RateControl::Cq { value }) = rate_control {
-        let global_quality = 100u8.saturating_sub(*value);
+        let global_quality = (*value).clamp(1, 51);
         args.extend(["-global_quality".to_string(), global_quality.to_string()]);
     }
 }

@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- VAAPI encodes (Intel Arc and other Intel GPUs, AMD on Linux) no longer come
+  out at the driver's worst quality. The quality value was inverted
+  (`100 - 26 = 74`) before going to `-global_quality`, but iHD's ICQ mode and
+  Mesa's CQP mode both read it as lower-is-better on a 1-51 scale, so HEVC
+  encodes were clamped to 51: a 1080p remux came out near 0.2 Mbit/s. The
+  value now passes through unchanged, clamped to 1-51, and follows the
+  quality profile (Quality 22, Balanced 26, Speed 30).
+- Clippy `needless_bool` on the default-audio stream rule (Rust 1.100).
+
 ## [0.3.5] - 2026-09-27
 
 ### Security hardening
