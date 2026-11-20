@@ -193,6 +193,7 @@ function Dashboard() {
 
     return (
         <div className="flex flex-col gap-5 flex-1 min-h-0 overflow-hidden">
+            <h1 className="sr-only">Dashboard</h1>
 
             {/* Engine paused banner */}
             {engineStatus === "paused" && (

@@ -48,7 +48,7 @@ function mediaBadgeTone(hint: FsDirEntry["media_hint"] | FsRecommendation["media
         case "high":
             return "text-status-success";
         case "medium":
-            return "text-status-warning";
+            return "text-helios-ink";
         case "low":
             return "text-helios-slate";
         default:
@@ -68,6 +68,19 @@ export default function ServerDirectoryPicker({
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [manualPath, setManualPath] = useState("");
+
+    // Escape closes the picker like every other dialog.
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                onClose();
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [open, onClose]);
 
     const loadBrowse = async (path?: string) => {
         setLoading(true);

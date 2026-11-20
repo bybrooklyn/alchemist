@@ -145,7 +145,7 @@ export function ToggleSwitch({ checked, onChange, disabled = false, label }: Tog
                 aria-label={label}
                 className="peer sr-only"
             />
-            <div className="h-6 w-11 rounded-full bg-helios-line/20 peer-focus-visible:ring-2 peer-focus-visible:ring-helios-solar peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-helios-surface peer-checked:bg-helios-solar after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-helios-ink after:bg-helios-ink after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-helios-ink" />
+            <div className="h-6 w-11 rounded-full bg-helios-line peer-focus-visible:ring-2 peer-focus-visible:ring-helios-solar peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-helios-surface peer-checked:bg-helios-solar after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-helios-ink after:bg-helios-ink after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-helios-ink" />
         </label>
     );
 }
