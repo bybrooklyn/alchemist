@@ -31,7 +31,7 @@ pub fn append_args(
             args.extend([
                 "-c:v".to_string(),
                 "av1_qsv".to_string(),
-                "-global_quality".to_string(),
+                "-global_quality:v".to_string(),
                 quality.to_string(),
             ]);
         }
@@ -39,7 +39,7 @@ pub fn append_args(
             args.extend([
                 "-c:v".to_string(),
                 "hevc_qsv".to_string(),
-                "-global_quality".to_string(),
+                "-global_quality:v".to_string(),
                 quality.to_string(),
                 // -look_ahead is a boolean toggle; the window size is set with
                 // -look_ahead_depth.
@@ -53,7 +53,7 @@ pub fn append_args(
             args.extend([
                 "-c:v".to_string(),
                 "h264_qsv".to_string(),
-                "-global_quality".to_string(),
+                "-global_quality:v".to_string(),
                 quality.to_string(),
                 // -look_ahead is a boolean toggle; the window size is set with
                 // -look_ahead_depth.

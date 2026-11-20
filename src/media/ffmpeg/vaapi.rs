@@ -32,6 +32,6 @@ pub fn append_args(
     // clamped by the driver to its worst quality, so never invert or exceed it.
     if let Some(RateControl::Cq { value }) = rate_control {
         let global_quality = (*value).clamp(1, 51);
-        args.extend(["-global_quality".to_string(), global_quality.to_string()]);
+        args.extend(["-global_quality:v".to_string(), global_quality.to_string()]);
     }
 }

@@ -1367,8 +1367,8 @@ mod tests {
             .unwrap_or_else(|err| panic!("failed to build vaapi cq args: {err}"));
         let quality_index = args
             .iter()
-            .position(|arg| arg == "-global_quality")
-            .unwrap_or_else(|| panic!("missing -global_quality"));
+            .position(|arg| arg == "-global_quality:v")
+            .unwrap_or_else(|| panic!("missing -global_quality:v"));
         assert_eq!(args.get(quality_index + 1).map(String::as_str), Some("23"));
     }
 
@@ -1390,8 +1390,8 @@ mod tests {
             .unwrap_or_else(|err| panic!("failed to build vaapi args: {err}"));
         let quality_index = args
             .iter()
-            .position(|arg| arg == "-global_quality")
-            .unwrap_or_else(|| panic!("missing -global_quality"));
+            .position(|arg| arg == "-global_quality:v")
+            .unwrap_or_else(|| panic!("missing -global_quality:v"));
         assert_eq!(args.get(quality_index + 1).map(String::as_str), Some("51"));
     }
 
@@ -1645,6 +1645,35 @@ mod tests {
         .build_args()
         .unwrap_or_else(|err| panic!("failed to build args: {err}"));
         assert!(!args.iter().any(|arg| arg == "-hwaccel"), "{args:?}");
+    }
+
+    #[test]
+    fn hardware_quality_applies_to_video_only() {
+        // An unqualified -global_quality also reaches audio encoders, and
+        // libopus refuses it ("Quality-based encoding not supported").
+        let metadata = metadata();
+        for encoder in [Encoder::Av1Vaapi, Encoder::Av1Qsv] {
+            let mut plan = plan_for(encoder);
+            plan.rate_control = Some(match encoder {
+                Encoder::Av1Qsv => RateControl::QsvQuality { value: 22 },
+                _ => RateControl::Cq { value: 22 },
+            });
+            let info = hw_info("/dev/dri/renderD129");
+            let args = FFmpegCommandBuilder::new(
+                Path::new("/tmp/in.mkv"),
+                Path::new("/tmp/out.mkv"),
+                &metadata,
+                &plan,
+            )
+            .with_hardware(Some(&info))
+            .build_args()
+            .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+            assert!(!args.iter().any(|arg| arg == "-global_quality"), "{args:?}");
+            assert!(
+                args.iter().any(|arg| arg == "-global_quality:v"),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]
