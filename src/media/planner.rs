@@ -812,14 +812,10 @@ fn filter_audio_streams(
                 return false;
             }
 
-            if rules.keep_only_default_audio
+            // With no language list, "keep only default" keeps just the default track.
+            !(rules.keep_only_default_audio
                 && rules.keep_audio_languages.is_empty()
-                && !stream.default
-            {
-                return false;
-            }
-
-            true
+                && !stream.default)
         })
         .map(|stream| stream.stream_index)
         .collect();
