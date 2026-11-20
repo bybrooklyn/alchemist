@@ -48,7 +48,7 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
     return (
         <div className="space-y-2">
             <h3 className="text-sm font-semibold text-helios-ink">{label}</h3>
-            <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+            <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-md border border-helios-line p-0.5">
                 {options.map((option) => {
                     const active = option.value === value;
                     return (
@@ -114,7 +114,7 @@ export function Notice({ tone, icon, children, role }: NoticeProps) {
                 "flex items-start gap-2 rounded-md border px-3 py-2.5 text-sm text-helios-ink",
                 tone === "warning" && "border-status-warning/30 bg-status-warning/10",
                 tone === "error" && "border-status-error/30 bg-status-error/10",
-                tone === "info" && "border-helios-line/30 bg-helios-surface-soft"
+                tone === "info" && "border-helios-line bg-helios-surface-soft"
             )}
         >
             <span

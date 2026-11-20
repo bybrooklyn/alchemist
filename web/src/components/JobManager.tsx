@@ -715,7 +715,7 @@ function JobManager() {
                 <button
                     type="button"
                     onClick={() => setEnqueueDialogOpen(true)}
-                    className="inline-flex h-9 items-center gap-2 rounded-md border border-helios-line/30 px-3 text-sm font-medium text-helios-ink hover:bg-helios-surface-soft"
+                    className="inline-flex h-9 items-center gap-2 rounded-md border border-helios-line px-3 text-sm font-medium text-helios-ink hover:bg-helios-surface-soft"
                 >
                     <Plus size={16} />
                     <span>Add file</span>
@@ -762,7 +762,7 @@ function JobManager() {
             )}
 
             {selected.size > 0 && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-helios-line/30 bg-helios-surface-soft px-4 py-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-helios-line bg-helios-surface-soft px-4 py-2">
                     <span className="text-sm font-medium text-helios-ink">
                         {selected.size} selected
                     </span>
@@ -867,7 +867,7 @@ function JobManager() {
                             type="button"
                             onClick={() => setPage((p) => Math.max(1, p - 1))}
                             disabled={page <= 1}
-                            className="rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="rounded-md border border-helios-line px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                             Previous
                         </button>
@@ -875,7 +875,7 @@ function JobManager() {
                             type="button"
                             onClick={() => setPage((p) => p + 1)}
                             disabled={jobs.length < JOBS_PAGE_LIMIT}
-                            className="rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="rounded-md border border-helios-line px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                             Next
                         </button>
@@ -969,15 +969,15 @@ function JobManager() {
                 <div className="mt-5 space-y-3 text-sm">
                     <div className="flex items-center justify-between gap-4">
                         <span className="text-helios-slate">Focus search</span>
-                        <kbd className="rounded-md border border-helios-line/30 bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">/</kbd>
+                        <kbd className="rounded-md border border-helios-line bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">/</kbd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
                         <span className="text-helios-slate">Show shortcuts</span>
-                        <kbd className="rounded-md border border-helios-line/30 bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">?</kbd>
+                        <kbd className="rounded-md border border-helios-line bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">?</kbd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
                         <span className="text-helios-slate">Close dialogs</span>
-                        <kbd className="rounded-md border border-helios-line/30 bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">Esc</kbd>
+                        <kbd className="rounded-md border border-helios-line bg-helios-surface-soft px-2 py-1 font-mono text-xs text-helios-ink">Esc</kbd>
                     </div>
                 </div>
             </Modal>

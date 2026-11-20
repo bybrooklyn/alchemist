@@ -199,7 +199,7 @@ export default function LibraryDoctor() {
                     type="button"
                     onClick={() => void startScan()}
                     disabled={scanning}
-                    className="rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:opacity-60"
+                    className="rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:opacity-60"
                 >
                     {scanning ? "Scanning..." : "Scan library"}
                 </button>
@@ -216,7 +216,7 @@ export default function LibraryDoctor() {
             ) : null}
 
             {issues.length > 0 ? (
-                <ul className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                <ul className="divide-y divide-helios-line/80 rounded-md border border-helios-line">
                     {issues.map((issue) => (
                         <li key={issue.job.id} className="space-y-2 px-4 py-3">
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

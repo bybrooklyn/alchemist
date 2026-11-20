@@ -155,7 +155,7 @@ export default function Modal({
                             aria-describedby={describedBy}
                             tabIndex={-1}
                             className={cn(
-                                "w-full bg-helios-surface border border-helios-line/20 rounded-lg shadow-2xl pointer-events-auto overflow-hidden outline-none",
+                                "w-full bg-helios-surface border border-helios-line/80 rounded-lg shadow-2xl pointer-events-auto overflow-hidden outline-none",
                                 maxWidth,
                                 panelClassName,
                             )}

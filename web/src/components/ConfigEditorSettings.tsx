@@ -130,7 +130,7 @@ export default function ConfigEditorSettings() {
                     setRawToml(e.target.value);
                     setValidation(null);
                 }}
-                className="min-h-[520px] w-full rounded-md border border-helios-line/30 bg-helios-main px-4 py-3 font-mono text-sm leading-6 text-helios-ink outline-none focus:border-helios-solar"
+                className="min-h-[520px] w-full rounded-md border border-helios-line bg-helios-main px-4 py-3 font-mono text-sm leading-6 text-helios-ink outline-none focus:border-helios-solar"
                 spellCheck={false}
             />
 

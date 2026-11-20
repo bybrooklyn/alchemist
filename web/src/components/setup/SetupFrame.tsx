@@ -72,7 +72,7 @@ export default function SetupFrame({ step, configMutable, canComplete, error, su
 
             {/* Navigation footer */}
             {step > 0 && step < 6 && (
-                <div className="shrink-0 border-t border-helios-line/20
+                <div className="shrink-0 border-t border-helios-line/80
                     px-6 py-4">
                     <div className="max-w-6xl mx-auto flex items-center
                         justify-between gap-4">

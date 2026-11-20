@@ -339,13 +339,13 @@ export default function AppearanceSettings() {
                                         "flex items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors outline-none focus-visible:border-helios-solar",
                                         isActive
                                             ? "border-helios-solar"
-                                            : "border-helios-line/30 hover:bg-helios-surface-soft"
+                                            : "border-helios-line hover:bg-helios-surface-soft"
                                     )}
                                 >
                                     <span
                                         aria-hidden
                                         data-color-profile={theme.id}
-                                        className="relative flex h-8 w-8 shrink-0 items-end overflow-hidden rounded border border-helios-line/30"
+                                        className="relative flex h-8 w-8 shrink-0 items-end overflow-hidden rounded border border-helios-line"
                                         style={{ backgroundColor: "rgb(var(--bg-main))" }}
                                     >
                                         <span

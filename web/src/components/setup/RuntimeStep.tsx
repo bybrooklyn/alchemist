@@ -58,7 +58,7 @@ export default function RuntimeStep({
     };
 
     const addButton =
-        "inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:cursor-not-allowed disabled:opacity-50";
+        "inline-flex items-center gap-2 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:cursor-not-allowed disabled:opacity-50";
     const removeButton =
         "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-status-error hover:bg-status-error/10";
     const chip = (selected: boolean) =>
@@ -66,7 +66,7 @@ export default function RuntimeStep({
             "rounded-md border px-2.5 py-1.5 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50",
             selected
                 ? "border-helios-solar bg-helios-solar/10 text-helios-ink"
-                : "border-helios-line/30 text-helios-slate hover:text-helios-ink"
+                : "border-helios-line text-helios-slate hover:text-helios-ink"
         );
 
     return (
@@ -109,7 +109,7 @@ export default function RuntimeStep({
                     />
                 </div>
 
-                <div className="divide-y divide-helios-line/20">
+                <div className="divide-y divide-helios-line/80">
                     <ToggleRow title="Allow CPU fallback" body="Use software encoding if the GPU path is unavailable." checked={hardware.allow_cpu_fallback} onChange={(allow_cpu_fallback) => updateHardware({ allow_cpu_fallback })} />
                     <ToggleRow title="Allow CPU encoding" body="Let CPU encoders run even when a GPU is available." checked={hardware.allow_cpu_encoding} onChange={(allow_cpu_encoding) => updateHardware({ allow_cpu_encoding })} />
                 </div>
@@ -159,7 +159,7 @@ export default function RuntimeStep({
                     Add schedule window
                 </button>
                 {schedule.windows.length > 0 ? (
-                    <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                    <ul className="divide-y divide-helios-line/80 border-y border-helios-line/80">
                         {schedule.windows.map((window, index) => (
                             <li key={`${window.start_time}-${window.end_time}-${index}`} className="flex items-center justify-between gap-4 py-2.5">
                                 <div>
@@ -212,7 +212,7 @@ export default function RuntimeStep({
                     Add notification target
                 </button>
                 {notifications.targets.length > 0 ? (
-                    <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                    <ul className="divide-y divide-helios-line/80 border-y border-helios-line/80">
                         {notifications.targets.map((target, index) => (
                             <li key={`${target.name}-${target.endpoint_url}-${index}`} className="flex items-center justify-between gap-4 py-2.5">
                                 <div className="min-w-0">

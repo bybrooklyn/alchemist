@@ -136,16 +136,16 @@ export function JobsTable({
     };
 
     return (
-        <div className="overflow-hidden rounded-lg border border-helios-line/30">
+        <div className="overflow-hidden rounded-lg border border-helios-line">
             <table className="w-full table-fixed border-collapse text-left">
-                <thead className="border-b border-helios-line/30 text-[13px] text-helios-slate">
+                <thead className="border-b border-helios-line text-[13px] text-helios-slate">
                     <tr>
                         <th className="w-10 py-3 pl-3 pr-1 sm:w-12 sm:pl-4 sm:pr-2">
                             <input type="checkbox"
                                 checked={jobs.length > 0 && jobs.every(j => selected.has(j.id))}
                                 onChange={toggleSelectAll}
                                 aria-label="Select all loaded jobs"
-                                className="rounded border-helios-line/30 bg-helios-surface-soft accent-helios-solar"
+                                className="rounded border-helios-line bg-helios-surface-soft accent-helios-solar"
                             />
                         </th>
                         <th className="px-3 py-3 font-medium">File</th>
@@ -154,7 +154,7 @@ export function JobsTable({
                         <th className="w-12 py-3 pl-1 pr-2 sm:w-14 sm:pl-2 sm:pr-4"><span className="sr-only">Actions</span></th>
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-helios-line/20">
+                <tbody className="divide-y divide-helios-line/80">
                     {loading && jobs.length === 0 ? (
                         Array.from({ length: 5 }).map((_, index) => (
                             <tr key={`loading-${index}`}>
@@ -211,7 +211,7 @@ export function JobsTable({
                                                 toggleSelect(job.id, shiftClickRef.current);
                                             }}
                                             aria-label={`Select ${fileName(job.input_path)}`}
-                                            className="mt-0.5 rounded border-helios-line/30 bg-helios-surface-soft accent-helios-solar"
+                                            className="mt-0.5 rounded border-helios-line bg-helios-surface-soft accent-helios-solar"
                                         />
                                     </td>
                                     <td className="min-w-0 px-3 py-4 align-top">
@@ -271,7 +271,7 @@ export function JobsTable({
                                                     aria-label={`Actions for job ${job.id}`}
                                                     style={menuPosition ? { left: menuPosition.x, top: menuPosition.y } : undefined}
                                                     className={cn(
-                                                        "z-20 w-48 overflow-hidden rounded-md border border-helios-line/30 bg-helios-surface py-1 shadow-lg",
+                                                        "z-20 w-48 overflow-hidden rounded-md border border-helios-line bg-helios-surface py-1 shadow-lg",
                                                         menuPosition ? "fixed" : "absolute right-0 mt-1"
                                                     )}
                                                 >
@@ -297,13 +297,13 @@ export function JobsTable({
                                                     )}
                                                     {!isJobActive(job) && (
                                                         <>
-                                                            <div className="my-1 border-t border-helios-line/20" />
+                                                            <div className="my-1 border-t border-helios-line/80" />
                                                             <button role="menuitem" onClick={() => { closeMenu(); void handlePriority(job, job.priority + 10, "Priority raised"); }} className={menuItemClass()}>Raise priority</button>
                                                             <button role="menuitem" onClick={() => { closeMenu(); void handlePriority(job, job.priority - 10, "Priority lowered"); }} className={menuItemClass()}>Lower priority</button>
                                                             {job.priority !== 0 && (
                                                                 <button role="menuitem" onClick={() => { closeMenu(); void handlePriority(job, 0, "Priority reset"); }} className={menuItemClass()}>Reset priority</button>
                                                             )}
-                                                            <div className="my-1 border-t border-helios-line/20" />
+                                                            <div className="my-1 border-t border-helios-line/80" />
                                                             <button
                                                                 role="menuitem"
                                                                 onClick={() => { closeMenu(); openConfirm({ title: "Delete job", body: "Remove this job from history? The file is not touched.", confirmLabel: "Delete", confirmTone: "danger", onConfirm: () => handleAction(job.id, "delete") }); }}

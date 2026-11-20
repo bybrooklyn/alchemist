@@ -63,7 +63,7 @@ export default function FileSettings() {
     };
 
     const impactRows = buildImpactRows(savedSettings, settings);
-    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+    const fieldClass = "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     return (
         <div className="space-y-8" aria-live="polite">
@@ -149,7 +149,7 @@ export default function FileSettings() {
                                 type="checkbox"
                                 checked={settings.delete_source}
                                 onChange={e => setSettings({ ...settings, delete_source: e.target.checked })}
-                                className="mt-0.5 rounded border-helios-line/30 accent-helios-solar"
+                                className="mt-0.5 rounded border-helios-line accent-helios-solar"
                             />
                             <span>
                                 <span className="block text-sm font-medium text-helios-ink">Delete source file after success</span>
@@ -171,7 +171,7 @@ export default function FileSettings() {
                         </ul>
                     </section>
 
-                    <div className="flex justify-end border-t border-helios-line/20 pt-4">
+                    <div className="flex justify-end border-t border-helios-line/80 pt-4">
                         <Button onClick={handleSave} disabled={saving}>
                             {saving ? "Saving..." : "Save settings"}
                         </Button>

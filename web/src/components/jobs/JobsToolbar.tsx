@@ -46,7 +46,7 @@ function FilterChip({ label, value, onClear, clearLabel }: {
     clearLabel: string;
 }) {
     return (
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-helios-line/30 py-1 pl-2.5 pr-1 text-[13px] text-helios-ink">
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-helios-line py-1 pl-2.5 pr-1 text-[13px] text-helios-ink">
             <span className="text-helios-slate">{label}</span>
             <span className="font-mono">{value}</span>
             {onClear && (
@@ -72,7 +72,7 @@ export function JobsToolbar({
 }: JobsToolbarProps) {
     return (
         <div className="space-y-4">
-            <div className="overflow-x-auto overflow-y-hidden border-b border-helios-line/30">
+            <div className="overflow-x-auto overflow-y-hidden border-b border-helios-line">
                 <div className="flex gap-1" role="group" aria-label="Filter by status">
                     {TABS.map((tab) => {
                         const active = activeTab === tab.value;
@@ -120,7 +120,7 @@ export function JobsToolbar({
                             setSearchInput(e.target.value);
                             setPage(1);
                         }}
-                        className="h-9 w-full rounded-md border border-helios-line/30 bg-transparent pl-9 pr-3 text-sm text-helios-ink outline-none placeholder:text-helios-slate focus:border-helios-solar"
+                        className="h-9 w-full rounded-md border border-helios-line bg-transparent pl-9 pr-3 text-sm text-helios-ink outline-none placeholder:text-helios-slate focus:border-helios-solar"
                     />
                 </div>
                 <div className="flex items-center gap-1">
@@ -131,7 +131,7 @@ export function JobsToolbar({
                             setSortBy(e.target.value as SortField);
                             setPage(1);
                         }}
-                        className="h-9 rounded-md border border-helios-line/30 bg-helios-main px-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="h-9 rounded-md border border-helios-line bg-helios-main px-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     >
                         {SORT_OPTIONS.map((option) => (
                             <option key={option.value} value={option.value}>
@@ -145,7 +145,7 @@ export function JobsToolbar({
                             setSortDesc((current) => !current);
                             setPage(1);
                         }}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-helios-line text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                         title={sortDesc ? "Sort descending" : "Sort ascending"}
                         aria-label={sortDesc ? "Sort descending" : "Sort ascending"}
                     >

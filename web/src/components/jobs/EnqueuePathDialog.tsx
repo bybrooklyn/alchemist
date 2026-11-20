@@ -69,7 +69,7 @@ export function EnqueuePathDialog({
                         value={path}
                         onChange={(event) => onPathChange(event.target.value)}
                         placeholder="/Volumes/Media/Movies/example.mkv"
-                        className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="w-full rounded-md border border-helios-line bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     />
                 </div>
 

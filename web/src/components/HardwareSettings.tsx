@@ -247,7 +247,7 @@ export default function HardwareSettings() {
     const details = getVendorDetails(info.vendor);
     const detectionNotes = info.detection_notes ?? [];
     const intelVaapiDetected = vendor === "intel" && (info.backends ?? []).some((backend) => backend.kind.toLowerCase() === "vaapi");
-    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+    const fieldClass = "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     const handleHardwareSettingsBlur = (event: React.FocusEvent<HTMLDivElement>) => {
         const nextTarget = event.relatedTarget as Node | null;
@@ -343,7 +343,7 @@ export default function HardwareSettings() {
                     </summary>
                     <div className="mt-2">
                         {probeLog.entries.length > 0 ? (
-                            <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                            <ul className="divide-y divide-helios-line/80 border-y border-helios-line/80">
                                 {probeLog.entries.map((entry, index) => (
                                     <li key={`${entry.encoder}-${entry.backend}-${entry.device_path ?? "auto"}-${index}`} className="py-2">
                                         <details>
@@ -424,7 +424,7 @@ export default function HardwareSettings() {
                             </div>
                         </div>
 
-                        <div className="divide-y divide-helios-line/20">
+                        <div className="divide-y divide-helios-line/80">
                             <div className="flex items-start justify-between gap-4 py-3">
                                 <div>
                                     <p className="text-sm font-medium text-helios-ink">Allow CPU encoding</p>

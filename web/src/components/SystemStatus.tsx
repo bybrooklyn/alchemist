@@ -127,7 +127,7 @@ export default function SystemStatus() {
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.96, y: 8 }}
                             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                            className="w-full max-w-sm overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface shadow-2xl outline-none"
+                            className="w-full max-w-sm overflow-hidden rounded-lg border border-helios-line bg-helios-surface shadow-2xl outline-none"
                             onClick={(e) => e.stopPropagation()}
                             tabIndex={-1}
                         >

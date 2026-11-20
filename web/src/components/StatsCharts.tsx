@@ -229,7 +229,7 @@ export default function StatsCharts() {
                 ) : (
                     <table className="w-full text-sm">
                         <thead>
-                            <tr className="border-b border-helios-line/30 text-[13px] text-helios-slate">
+                            <tr className="border-b border-helios-line text-[13px] text-helios-slate">
                                 <th className="py-2 pr-2 text-left font-medium">Code</th>
                                 <th className="px-2 py-2 text-right font-medium">Count</th>
                                 {showTrend ? (
@@ -238,7 +238,7 @@ export default function StatsCharts() {
                                 <th className="py-2 pl-2 text-right font-medium">Last seen</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-helios-line/20">
+                        <tbody className="divide-y divide-helios-line/80">
                             {rows.map((row) => (
                                 <tr key={row.code}>
                                     <td className="py-2 pr-2">
@@ -354,7 +354,7 @@ export default function StatsCharts() {
             <section className="space-y-4">
                 <div className="flex items-center justify-between gap-4">
                     <h2 className="text-sm font-semibold text-helios-ink">Most common reasons</h2>
-                    <div className="inline-flex overflow-hidden rounded-md border border-helios-line/30 text-[13px]" role="group" aria-label="Time window">
+                    <div className="inline-flex overflow-hidden rounded-md border border-helios-line text-[13px]" role="group" aria-label="Time window">
                         {(["24h", "7d", "30d"] as ReasonWindow[]).map((option) => (
                             <button
                                 key={option}
@@ -393,7 +393,7 @@ export default function StatsCharts() {
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead>
-                                <tr className="border-b border-helios-line/30 text-[13px] text-helios-slate">
+                                <tr className="border-b border-helios-line text-[13px] text-helios-slate">
                                     <th className="py-2 pr-2 text-left font-medium">File</th>
                                     <th className="px-2 py-2 text-right font-medium">Input</th>
                                     <th className="px-2 py-2 text-right font-medium">Output</th>
@@ -403,7 +403,7 @@ export default function StatsCharts() {
                                     <th className="py-2 pl-2 text-right font-medium">Time</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-helios-line/20">
+                            <tbody className="divide-y divide-helios-line/80">
                                 {detailedStats.slice(0, 10).map((job) => {
                                     const saved = job.input_size_bytes - job.output_size_bytes;
                                     const savedPercent = job.input_size_bytes > 0

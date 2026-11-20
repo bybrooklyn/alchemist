@@ -87,7 +87,7 @@ export default function QualitySettings() {
 
             <section className="space-y-4">
                 <h3 className="text-sm font-semibold text-helios-ink">Quality check</h3>
-                <div className="divide-y divide-helios-line/20">
+                <div className="divide-y divide-helios-line/80">
                     <ToggleRow
                         title="Measure VMAF"
                         body={<>Score each encode after it finishes. <a href="/help/quality" className="text-helios-solar hover:underline">How quality checks work</a></>}
@@ -111,12 +111,12 @@ export default function QualitySettings() {
                         step="0.5"
                         value={quality.min_vmaf_score}
                         onChange={(e) => setQuality({ min_vmaf_score: parseFloat(e.target.value) || 0 })}
-                        className="w-full max-w-[10rem] rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="w-full max-w-[10rem] rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     />
                 </div>
             </section>
 
-            <div className="flex justify-end border-t border-helios-line/20 pt-4">
+            <div className="flex justify-end border-t border-helios-line/80 pt-4">
                 <Button
                     onClick={() => void handleSave()}
                     disabled={saving}

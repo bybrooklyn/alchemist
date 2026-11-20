@@ -509,6 +509,15 @@
         background: rgb(var(--bg-main));
     }
 
+    :focus-visible {
+        outline: 2px solid rgb(var(--accent-primary));
+        outline-offset: 2px;
+    }
+
+    a:not([class]) {
+        color: rgb(var(--accent-primary));
+    }
+
     h1,
     h2,
     h3,

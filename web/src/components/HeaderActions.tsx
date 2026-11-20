@@ -134,7 +134,7 @@ export default function HeaderActions() {
                     <button
                         onClick={() => void handleStop()}
                         disabled={engineLoading}
-                        className="flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-[13px] text-helios-ink hover:bg-helios-surface-soft transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md border border-helios-line px-3 py-1.5 text-[13px] text-helios-ink hover:bg-helios-surface-soft transition-colors disabled:opacity-50"
                     >
                         <Square size={13} />
                         Stop
@@ -144,7 +144,7 @@ export default function HeaderActions() {
                 {status === "draining" && (
                     <button
                         disabled
-                        className="flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-[13px] text-helios-slate opacity-60 cursor-not-allowed"
+                        className="flex items-center gap-1.5 rounded-md border border-helios-line px-3 py-1.5 text-[13px] text-helios-slate opacity-60 cursor-not-allowed"
                     >
                         <Square size={13} />
                         Stopping…

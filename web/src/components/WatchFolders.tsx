@@ -444,7 +444,7 @@ export default function WatchFolders() {
     };
 
     const fieldClass =
-        "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60";
+        "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60";
     const labelClass = "text-sm text-helios-slate";
 
     const previewRows: Array<{ label: string; count: number; bytes: number }> = previewData
@@ -479,7 +479,7 @@ export default function WatchFolders() {
                             type="button"
                             onClick={() => void triggerScan(false)}
                             disabled={loading || scanning}
-                            className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
                         >
                             <Play size={14} className={scanning ? "animate-spin" : ""} />
                             {scanning ? "Scanning..." : "Scan now"}
@@ -516,7 +516,7 @@ export default function WatchFolders() {
                                 <button
                                     type="button"
                                     onClick={() => setPickerOpen(true)}
-                                    className="rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
+                                    className="rounded-md border border-helios-line px-3 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
                                 >
                                     Browse
                                 </button>
@@ -532,7 +532,7 @@ export default function WatchFolders() {
                         </div>
 
                         {dirs.length > 0 ? (
-                            <div className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                            <div className="divide-y divide-helios-line/80 rounded-md border border-helios-line">
                                 {dirs.map((dir) => (
                                     <div key={dir.path} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center">
                                         <p
@@ -553,7 +553,7 @@ export default function WatchFolders() {
                                                     );
                                                 }}
                                                 disabled={assigningDirId === dir.id || dir.id < 0}
-                                                className="mr-1 w-full rounded-md border border-helios-line/30 bg-helios-main px-2.5 py-1.5 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60 md:w-56"
+                                                className="mr-1 w-full rounded-md border border-helios-line bg-helios-main px-2.5 py-1.5 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60 md:w-56"
                                             >
                                                 <option value="">Global settings</option>
                                                 {builtinProfiles.map((profile) => (
@@ -851,7 +851,7 @@ export default function WatchFolders() {
                                         {previewData.truncated ? ". Partial preview: the folder has more files." : ""}
                                     </p>
 
-                                    <div className="max-h-72 overflow-y-auto rounded-md border border-helios-line/30">
+                                    <div className="max-h-72 overflow-y-auto rounded-md border border-helios-line">
                                         <table className="w-full text-[13px]">
                                             <thead className="sticky top-0 bg-helios-surface text-helios-slate">
                                                 <tr>
@@ -860,7 +860,7 @@ export default function WatchFolders() {
                                                     <th className="px-3 py-2 text-left font-medium">Reason</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-helios-line/20">
+                                            <tbody className="divide-y divide-helios-line/80">
                                                 {previewData.samples.map((s) => (
                                                     <tr key={s.path}>
                                                         <td

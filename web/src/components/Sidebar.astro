@@ -54,7 +54,7 @@ const navItems = [
 >
     <a
         href="/"
-        class="flex items-center px-3 pb-4 border-b border-helios-line/40"
+        class="flex items-center px-3 pb-4 border-b border-helios-line"
     >
         <span class="font-heading font-semibold text-lg text-helios-ink">
             Alchemist
@@ -81,7 +81,7 @@ const navItems = [
                         class:list={[
                             "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors whitespace-nowrap",
                             isActive
-                                ? "bg-helios-surface-soft text-helios-ink font-medium"
+                                ? "bg-helios-solar/15 text-helios-solar font-medium"
                                 : "text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink",
                         ]}
                     >
@@ -94,7 +94,7 @@ const navItems = [
     </nav>
 
     <div class="mt-auto">
-        <div class="border-t border-helios-line/30 pt-3">
+        <div class="border-t border-helios-line pt-3">
             <SystemStatus client:idle />
         </div>
     </div>

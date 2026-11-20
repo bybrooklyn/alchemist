@@ -88,7 +88,7 @@ export function SaveViewDialog({
                         placeholder="e.g. Large HEVC remuxes"
                         maxLength={60}
                         aria-invalid={Boolean(validationError)}
-                        className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="w-full rounded-md border border-helios-line bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     />
                     {validationError && (
                         <p className="text-xs text-status-error" role="alert">{validationError}</p>

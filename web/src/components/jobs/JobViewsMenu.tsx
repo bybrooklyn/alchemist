@@ -85,7 +85,7 @@ export function JobViewsMenu({
                 onClick={() => setOpen((value) => !value)}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="inline-flex h-9 max-w-[14rem] items-center gap-1.5 rounded-md border border-helios-line/30 px-3 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                className="inline-flex h-9 max-w-[14rem] items-center gap-1.5 rounded-md border border-helios-line px-3 text-sm text-helios-ink hover:bg-helios-surface-soft"
             >
                 <span className="truncate">{activeView ? activeView.label : "Views"}</span>
                 <ChevronDown size={14} className="shrink-0 text-helios-slate" />
@@ -94,12 +94,12 @@ export function JobViewsMenu({
                 <div
                     role="menu"
                     aria-label="Saved views"
-                    className="absolute right-0 z-30 mt-1 w-64 overflow-hidden rounded-md border border-helios-line/30 bg-helios-surface py-1 shadow-lg"
+                    className="absolute right-0 z-30 mt-1 w-64 overflow-hidden rounded-md border border-helios-line bg-helios-surface py-1 shadow-lg"
                 >
                     {builtInViews.map((view) => renderView(view, false))}
-                    {savedViews.length > 0 && <div className="my-1 border-t border-helios-line/20" />}
+                    {savedViews.length > 0 && <div className="my-1 border-t border-helios-line/80" />}
                     {savedViews.map((view) => renderView(view, true))}
-                    <div className="my-1 border-t border-helios-line/20" />
+                    <div className="my-1 border-t border-helios-line/80" />
                     <button
                         type="button"
                         role="menuitem"

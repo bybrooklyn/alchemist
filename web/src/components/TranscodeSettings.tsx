@@ -28,7 +28,7 @@ interface TranscodeSettingsPayload {
 }
 
 const FIELD_CLASS =
-    "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+    "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
 interface SegmentOption<T extends string> {
     value: T;
@@ -65,7 +65,7 @@ function SegmentedControl<T extends string>({
     labelledBy: string;
 }) {
     return (
-        <div role="group" aria-labelledby={labelledBy} className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+        <div role="group" aria-labelledby={labelledBy} className="inline-flex flex-wrap rounded-md border border-helios-line p-0.5">
             {options.map((option) => {
                 const selected = option.value === value;
                 return (
@@ -246,7 +246,7 @@ export default function TranscodeSettings() {
                         {PROFILE_OPTIONS.find((option) => option.value === settings.quality_profile)?.description}
                     </p>
                 </div>
-                <div className="divide-y divide-helios-line/20">
+                <div className="divide-y divide-helios-line/80">
                     <ToggleRow
                         title="Allow fallback"
                         body="Use the best available codec when the preferred one has no encoder."
@@ -278,7 +278,7 @@ export default function TranscodeSettings() {
                     )}
                 </div>
 
-                <div className="divide-y divide-helios-line/20">
+                <div className="divide-y divide-helios-line/80">
                     <ToggleRow
                         title="Strip commentary tracks"
                         body="Adds the keywords “commentary” and “director” to the list below."
@@ -481,7 +481,7 @@ export default function TranscodeSettings() {
                 </div>
             </section>
 
-            <div className="flex justify-end border-t border-helios-line/20 pt-4">
+            <div className="flex justify-end border-t border-helios-line/80 pt-4">
                 <Button onClick={handleSave} disabled={saving}>
                     {saving ? "Saving..." : "Save settings"}
                 </Button>

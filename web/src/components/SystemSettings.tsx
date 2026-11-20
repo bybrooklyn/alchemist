@@ -174,7 +174,7 @@ export default function SystemSettings() {
         return <div className="text-sm text-status-error">Failed to load system settings.</div>;
     }
 
-    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+    const fieldClass = "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
     const modeDescriptions: Record<EngineMode["mode"], string> = {
         background: "Runs few jobs so the machine stays usable.",
         balanced: "One job per source disk, to avoid seek contention on spinning drives.",
@@ -196,7 +196,7 @@ export default function SystemSettings() {
                             type="button"
                             onClick={() => void handleEngineAction(engineStatus.status === "paused" ? "resume" : "pause")}
                             disabled={engineActionLoading || engineStatus.status === "draining"}
-                            className="rounded-md border border-helios-line/30 px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
+                            className="rounded-md border border-helios-line px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
                         >
                             {engineStatus.status === "paused" ? "Start" : "Pause"}
                         </button>
@@ -204,7 +204,7 @@ export default function SystemSettings() {
 
                     <div className="space-y-1.5">
                         <p id="system-engine-mode-label" className="text-sm text-helios-slate">Mode</p>
-                        <div role="group" aria-labelledby="system-engine-mode-label" className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+                        <div role="group" aria-labelledby="system-engine-mode-label" className="inline-flex flex-wrap rounded-md border border-helios-line p-0.5">
                             {(["background", "balanced", "throughput"] as const).map((m) => {
                                 const selected = engineStatus.mode === m;
                                 return (
@@ -355,7 +355,7 @@ export default function SystemSettings() {
 
             <section className="space-y-2">
                 <h3 className="text-sm font-semibold text-helios-ink">Background</h3>
-                <div className="divide-y divide-helios-line/20">
+                <div className="divide-y divide-helios-line/80">
                     <div className="flex items-start justify-between gap-4 py-3">
                         <div>
                             <p className="text-sm font-medium text-helios-ink">Automatic update checks</p>
@@ -394,13 +394,13 @@ export default function SystemSettings() {
                 </div>
             </section>
 
-            <div className="flex justify-end border-t border-helios-line/20 pt-4">
+            <div className="flex justify-end border-t border-helios-line/80 pt-4">
                 <Button onClick={handleSave} disabled={saving}>
                     {saving ? "Saving..." : "Save settings"}
                 </Button>
             </div>
 
-            <div className="border-t border-helios-line/20 pt-8">
+            <div className="border-t border-helios-line/80 pt-8">
                 <LibraryDoctor />
             </div>
         </div>

@@ -96,7 +96,7 @@ export default function ApiTokenSettings() {
     };
 
     const fieldClass =
-        "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+        "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     return (
         <div className="space-y-8" aria-live="polite">
@@ -165,7 +165,7 @@ export default function ApiTokenSettings() {
                 ) : tokens.length === 0 ? (
                     <p className="text-sm text-helios-slate">No tokens yet.</p>
                 ) : (
-                    <ul className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                    <ul className="divide-y divide-helios-line/80 rounded-md border border-helios-line">
                         {tokens.map((token) => (
                             <li key={token.id} className="flex items-start justify-between gap-4 px-4 py-3">
                                 <div className="min-w-0 space-y-0.5">

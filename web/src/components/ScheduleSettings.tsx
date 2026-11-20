@@ -95,7 +95,7 @@ export default function ScheduleSettings() {
         }
     };
 
-    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar";
+    const fieldClass = "w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     return (
         <div className="space-y-8" aria-live="polite">
@@ -114,7 +114,7 @@ export default function ScheduleSettings() {
                     <button
                         type="button"
                         onClick={() => setShowForm(!showForm)}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                     >
                         {showForm ? <X size={14} /> : <Plus size={14} />}
                         {showForm ? "Cancel" : "Add schedule"}
@@ -130,7 +130,7 @@ export default function ScheduleSettings() {
                 {loading && <div className="text-sm text-helios-slate">Loading schedules…</div>}
 
                 {showForm && (
-                    <form onSubmit={handleAdd} className="space-y-4 border-y border-helios-line/20 py-4">
+                    <form onSubmit={handleAdd} className="space-y-4 border-y border-helios-line/80 py-4">
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div className="space-y-1.5">
                                 <label htmlFor="schedule-start" className="block text-sm text-helios-slate">Start time</label>
@@ -158,7 +158,7 @@ export default function ScheduleSettings() {
 
                         <div className="space-y-1.5">
                             <p id="schedule-days-label" className="text-sm text-helios-slate">Days</p>
-                            <div role="group" aria-labelledby="schedule-days-label" className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+                            <div role="group" aria-labelledby="schedule-days-label" className="inline-flex flex-wrap rounded-md border border-helios-line p-0.5">
                                 {DAYS.map((day, idx) => {
                                     const selected = selectedDays.includes(idx);
                                     return (
@@ -189,7 +189,7 @@ export default function ScheduleSettings() {
                 )}
 
                 {windows.length > 0 && (
-                    <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                    <ul className="divide-y divide-helios-line/80 border-y border-helios-line/80">
                         {windows.map(win => {
                             const days = parseDays(win.days_of_week);
                             return (

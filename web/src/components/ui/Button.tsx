@@ -8,7 +8,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
     primary: "bg-helios-solar text-helios-main hover:brightness-110",
-    secondary: "border border-helios-line/30 text-helios-ink hover:bg-helios-surface-soft",
+    secondary: "border border-helios-line text-helios-ink hover:bg-helios-surface-soft",
     danger: "bg-status-error/15 text-status-error hover:bg-status-error/25",
     "ghost-danger": "text-status-error hover:bg-status-error/10",
 };

@@ -333,14 +333,14 @@ export default function LogViewer() {
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Filter by text or job id…"
                         aria-label="Filter logs"
-                        className="h-9 w-full rounded-md border border-helios-line/30 bg-transparent pl-9 pr-3 text-sm text-helios-ink outline-none placeholder:text-helios-slate focus:border-helios-solar"
+                        className="h-9 w-full rounded-md border border-helios-line bg-transparent pl-9 pr-3 text-sm text-helios-ink outline-none placeholder:text-helios-slate focus:border-helios-solar"
                     />
                 </div>
                 <select
                     value={levelFilter}
                     aria-label="Log level"
                     onChange={(e) => setLevelFilter(e.target.value as typeof levelFilter)}
-                    className="h-9 rounded-md border border-helios-line/30 bg-helios-main px-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                    className="h-9 rounded-md border border-helios-line bg-helios-main px-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                 >
                     <option value="all">All levels</option>
                     <option value="info">Info</option>
@@ -351,7 +351,7 @@ export default function LogViewer() {
 
             <div
                 ref={scrollRef}
-                className="max-h-[calc(100vh-15rem)] min-h-[16rem] flex-1 overflow-y-auto rounded-md border border-helios-line/30 bg-helios-main py-2 font-mono text-[13px] leading-relaxed"
+                className="max-h-[calc(100vh-15rem)] min-h-[16rem] flex-1 overflow-y-auto rounded-md border border-helios-line bg-helios-main py-2 font-mono text-[13px] leading-relaxed"
                 aria-live="polite"
             >
                 {streamError && (
@@ -392,7 +392,7 @@ export default function LogViewer() {
                     const firstMsg = group.entries[0]?.message ?? "";
 
                     return (
-                        <div key={`job-${group.job_id}`} className="border-y border-helios-line/20">
+                        <div key={`job-${group.job_id}`} className="border-y border-helios-line/80">
                             <button
                                 onClick={() => toggleJob(group.job_id)}
                                 aria-expanded={isExpanded}

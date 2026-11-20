@@ -163,7 +163,7 @@ export default function LibraryIntelligence() {
         });
 
     const smallButton =
-        "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-60";
+        "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line px-2.5 py-1 text-[13px] text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-60";
 
     return (
         <div className="flex flex-col gap-8">
@@ -217,7 +217,7 @@ export default function LibraryIntelligence() {
                                     </button>
                                 )}
                             </div>
-                            <ul className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                            <ul className="divide-y divide-helios-line/80 rounded-md border border-helios-line">
                                 {recommendations.map((recommendation, index) => (
                                     <li key={`${recommendation.path}-${index}`} className="px-4 py-3">
                                         <div className="flex items-start justify-between gap-4">
@@ -246,7 +246,7 @@ export default function LibraryIntelligence() {
                         {data.duplicate_groups.length === 0 ? (
                             <p className="text-sm text-helios-slate">No duplicates found. Every file name in the library is unique.</p>
                         ) : (
-                            <div className="divide-y divide-helios-line/30 rounded-md border border-helios-line/30">
+                            <div className="divide-y divide-helios-line/80 rounded-md border border-helios-line">
                                 {data.duplicate_groups.map((group) => (
                                     <div key={group.stem} className="px-4 py-3">
                                         <div className="flex items-baseline justify-between gap-4">

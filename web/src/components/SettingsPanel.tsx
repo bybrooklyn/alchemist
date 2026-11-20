@@ -119,8 +119,8 @@ export default function SettingsPanel() {
                                     tabIndex={isActive ? 0 : -1}
                                     onClick={() => paginate(tab.id)}
                                     className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${isActive
-                                        ? "bg-helios-surface-soft font-medium text-helios-ink"
-                                        : "text-helios-slate hover:bg-helios-surface-soft/50 hover:text-helios-ink"
+                                        ? "bg-helios-solar/15 font-medium text-helios-solar"
+                                        : "text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                                         }`}
                                 >
                                     <tab.icon size={16} aria-hidden className={isActive ? "text-helios-solar" : undefined} />

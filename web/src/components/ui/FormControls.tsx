@@ -99,7 +99,7 @@ export function LabeledInput({ label, value, onChange, placeholder, type = "text
                     "w-full rounded-md border bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:ring-1 disabled:cursor-not-allowed",
                     error
                         ? "border-status-error/60 focus:border-status-error focus:ring-status-error"
-                        : "border-helios-line/30 focus:border-helios-solar focus:ring-helios-solar"
+                        : "border-helios-line focus:border-helios-solar focus:ring-helios-solar"
                 )}
             />
             {error && <p id={errorId} className="text-xs font-medium text-status-error">{error}</p>}
@@ -120,7 +120,7 @@ export function LabeledSelect({ label, value, onChange, options, disabled = fals
                 onChange={(e) => onChange(e.target.value)}
                 disabled={disabled}
                 aria-describedby={helperText ? helperId : undefined}
-                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar focus:ring-1 focus:ring-helios-solar disabled:cursor-not-allowed"
+                className="w-full rounded-md border border-helios-line bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar focus:ring-1 focus:ring-helios-solar disabled:cursor-not-allowed"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value}>

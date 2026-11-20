@@ -419,7 +419,7 @@ export function ConversionTool() {
                         <button
                             onClick={() => void download()}
                             disabled={!status?.download_ready}
-                            className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-md border border-helios-line px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Download size={16} />
                             Download
@@ -443,7 +443,7 @@ export function ConversionTool() {
             )}
 
             {!probe && (
-                <label className="flex min-h-[240px] cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-helios-line/40 px-6 py-12 text-center transition-colors hover:bg-helios-surface-soft/50">
+                <label className="flex min-h-[240px] cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-helios-line px-6 py-12 text-center transition-colors hover:bg-helios-surface-soft/50">
                     <Upload size={24} aria-hidden className="text-helios-slate" />
                     <div>
                         <p className="text-sm font-medium text-helios-ink">Upload a source file</p>
@@ -476,7 +476,7 @@ export function ConversionTool() {
 
             {probe && sourceSummary && (
                 <>
-                    <section className="grid overflow-hidden rounded-lg border border-helios-line/30 md:grid-cols-2 md:divide-x md:divide-helios-line/30">
+                    <section className="grid overflow-hidden rounded-lg border border-helios-line md:grid-cols-2 md:divide-x md:divide-helios-line/80">
                         <SummaryPanel
                             label="Source"
                             title={sourceSummary.fileName}
@@ -588,14 +588,14 @@ export function ConversionTool() {
                             <button
                                 onClick={() => void runPreview(settings)}
                                 disabled={previewing}
-                                className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:opacity-50"
+                                className="inline-flex items-center gap-2 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:opacity-50"
                             >
                                 <RefreshCw size={14} className={previewing ? "animate-spin" : ""} />
                                 {previewing ? "Updating..." : "Refresh preview"}
                             </button>
                             <button
                                 onClick={() => setAdvancedOpen((open) => !open)}
-                                className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                className="inline-flex items-center gap-2 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                 aria-expanded={advancedOpen}
                                 aria-controls="conversion-advanced-panel"
                             >
@@ -642,7 +642,7 @@ export function ConversionTool() {
                             <button
                                 type="button"
                                 onClick={() => setPollingLost(false)}
-                                className="inline-flex shrink-0 items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                className="inline-flex shrink-0 items-center gap-2 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                             >
                                 <RefreshCw size={14} />
                                 Retry
@@ -682,7 +682,7 @@ function AdvancedPanel({
     estimate: PreviewEstimate | null;
 }) {
     return (
-        <section className="space-y-5 border-t border-helios-line/30 pt-6">
+        <section className="space-y-5 border-t border-helios-line pt-6">
             <h2 className="text-sm font-semibold text-helios-ink">
                 Advanced settings
             </h2>
@@ -927,7 +927,7 @@ function SummaryPanel({
     footerTone?: "success" | "error" | "muted";
 }) {
     return (
-        <div className="min-w-0 border-b border-helios-line/30 p-5 last:border-b-0 md:border-b-0">
+        <div className="min-w-0 border-b border-helios-line p-5 last:border-b-0 md:border-b-0">
             <p className="text-[13px] text-helios-slate">{label}</p>
             <h2 className="mt-0.5 truncate text-base font-semibold text-helios-ink" title={title}>
                 {title}
@@ -1018,7 +1018,7 @@ function SelectField({
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 disabled={disabled}
-                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
+                className="w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value} disabled={option.disabled}>
@@ -1052,7 +1052,7 @@ function NumberField({
                 step={step}
                 disabled={disabled}
                 onChange={(event) => onChange(Number(event.target.value))}
-                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
+                className="w-full rounded-md border border-helios-line bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
             />
         </label>
     );

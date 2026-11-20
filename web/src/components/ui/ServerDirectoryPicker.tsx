@@ -130,8 +130,8 @@ export default function ServerDirectoryPicker({
             />
 
             <div className="absolute inset-0 flex items-center justify-center px-4 py-6">
-                <div className="w-full max-w-7xl rounded-lg border border-helios-line/30 bg-helios-surface shadow-2xl overflow-hidden flex flex-col max-h-[min(95vh,1000px)]">
-                    <div className="border-b border-helios-line/20 px-6 py-5 flex items-start justify-between gap-4">
+                <div className="w-full max-w-7xl rounded-lg border border-helios-line bg-helios-surface shadow-2xl overflow-hidden flex flex-col max-h-[min(95vh,1000px)]">
+                    <div className="border-b border-helios-line/80 px-6 py-5 flex items-start justify-between gap-4">
                         <div>
                             <h2 className="text-lg font-semibold text-helios-ink">{title}</h2>
                             <p className="mt-1 text-sm text-helios-slate">{description} These are folders on the server, not on this computer.</p>
@@ -146,7 +146,7 @@ export default function ServerDirectoryPicker({
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] flex-1 min-h-0 overflow-hidden">
-                        <aside className="space-y-6 border-r border-helios-line/20 px-5 py-5">
+                        <aside className="space-y-6 border-r border-helios-line/80 px-5 py-5">
                             <div className="space-y-2">
                                 <label htmlFor="server-path-input" className="text-sm text-helios-slate">
                                     Go to a path
@@ -158,12 +158,12 @@ export default function ServerDirectoryPicker({
                                         value={manualPath}
                                         onChange={(e) => setManualPath(e.target.value)}
                                         placeholder="/media/movies"
-                                        className="min-w-0 flex-1 rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar"
+                                        className="min-w-0 flex-1 rounded-md border border-helios-line bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => void loadBrowse(manualPath)}
-                                        className="rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                        className="rounded-md border border-helios-line px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                     >
                                         Open
                                     </button>
@@ -172,7 +172,7 @@ export default function ServerDirectoryPicker({
 
                             <div className="space-y-3">
                                 <h3 className="text-sm font-semibold text-helios-ink">Suggested folders</h3>
-                                <div className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                                <div className="divide-y divide-helios-line/80 border-y border-helios-line/80">
                                     {visibleRecommendations.map((recommendation) => (
                                         <button
                                             key={recommendation.path}
@@ -258,13 +258,13 @@ export default function ServerDirectoryPicker({
                                         {loading && <div className="text-[13px] text-helios-slate" aria-live="polite">Loading…</div>}
                                     </div>
 
-                                    <div className="flex-1 overflow-y-auto rounded-md border border-helios-line/30">
+                                    <div className="flex-1 overflow-y-auto rounded-md border border-helios-line">
                                         {browse.entries.length === 0 ? (
                                             <div className="flex h-full min-h-[120px] items-center justify-center px-6 text-sm text-helios-slate">
                                                 No child directories were found here.
                                             </div>
                                         ) : (
-                                            <div className="divide-y divide-helios-line/20">
+                                            <div className="divide-y divide-helios-line/80">
                                                 {browse.entries.map((entry) => (
                                                     <div
                                                         key={entry.path}
@@ -301,7 +301,7 @@ export default function ServerDirectoryPicker({
                                                         <button
                                                             type="button"
                                                             onClick={() => onSelect(entry.path)}
-                                                            className="shrink-0 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                                            className="shrink-0 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                                         >
                                                             Select
                                                         </button>

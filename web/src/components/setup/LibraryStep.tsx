@@ -222,12 +222,12 @@ export default function LibraryStep({
                     }}
                     placeholder="/path/to/media"
                     aria-label="Folder path on the server"
-                    className="flex-1 rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
+                    className="flex-1 rounded-md border border-helios-line bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
                 />
                 <button
                     type="button"
                     onClick={handleBrowseOpen}
-                    className="rounded-md border border-helios-line/30 px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
+                    className="rounded-md border border-helios-line px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
                 >
                     Browse
                 </button>
@@ -260,7 +260,7 @@ export default function LibraryStep({
             )}
 
             {pickerOpen ? (
-                <div className="flex h-[540px] flex-col gap-4 overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface p-4">
+                <div className="flex h-[540px] flex-col gap-4 overflow-hidden rounded-lg border border-helios-line bg-helios-surface p-4">
                     <div className="shrink-0 flex items-start justify-between gap-4">
                         <div className="min-w-0 space-y-3">
                             <div>
@@ -281,7 +281,7 @@ export default function LibraryStep({
                                             : void loadBrowse()
                                     }
                                     disabled={browseLoading || !browse || !parentBreadcrumb}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-helios-line/30 px-3 py-1.5 text-sm text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink disabled:cursor-not-allowed disabled:opacity-40"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-helios-line px-3 py-1.5 text-sm text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                     <ChevronLeft size={15} />
                                     Up
@@ -326,16 +326,16 @@ export default function LibraryStep({
                         <button
                             type="button"
                             onClick={handleBrowseClose}
-                            className="shrink-0 rounded-lg border border-helios-line/30 px-3 py-1.5 text-sm text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink"
+                            className="shrink-0 rounded-lg border border-helios-line px-3 py-1.5 text-sm text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink"
                             aria-label="Close folder browser"
                         >
                             <X size={16} />
                         </button>
                     </div>
 
-                    <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain border-y border-helios-line/20">
+                    <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain border-y border-helios-line/80">
                         {browse?.warnings.length ? (
-                            <div className="border-b border-helios-line/10 px-4 py-3">
+                            <div className="border-b border-helios-line/60 px-4 py-3">
                                 {browse.warnings.map((warning) => (
                                     <p
                                         key={warning}
@@ -367,7 +367,7 @@ export default function LibraryStep({
                                 No readable child folders were found here.
                             </div>
                         ) : (
-                            <div className="divide-y divide-helios-line/10">
+                            <div className="divide-y divide-helios-line/80">
                                 {parentBreadcrumb ? (
                                     <button
                                         type="button"
@@ -438,12 +438,12 @@ export default function LibraryStep({
                     </div>
                 </div>
             ) : directories.length > 0 ? (
-                <div className="overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface">
+                <div className="overflow-hidden rounded-lg border border-helios-line bg-helios-surface">
                     {directories.map((dir, index) => (
                         <div
                             key={dir}
                             className={`flex items-start gap-4 px-4 py-3 ${
-                                index < directories.length - 1 ? "border-b border-helios-line/10" : ""
+                                index < directories.length - 1 ? "border-b border-helios-line/60" : ""
                             }`}
                         >
                             <div className="min-w-0 flex-1">

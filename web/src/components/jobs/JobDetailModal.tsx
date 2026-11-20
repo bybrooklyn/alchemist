@@ -145,7 +145,7 @@ export function JobDetailModal({
         >
             {focusedJob && job && (
                 <div className="flex max-h-[85vh] flex-col">
-                    <div className="flex items-start justify-between gap-4 border-b border-helios-line/20 px-6 py-5">
+                    <div className="flex items-start justify-between gap-4 border-b border-helios-line/80 px-6 py-5">
                         <div className="min-w-0 flex-1 space-y-1.5">
                             <h2 id="job-details-title" className="truncate text-lg font-semibold text-helios-ink" title={job.input_path}>
                                 {job.input_path.split(/[/\\]/).pop()}
@@ -286,7 +286,7 @@ export function JobDetailModal({
                                 <summary className="cursor-pointer text-sm font-semibold text-helios-ink">
                                     Attempt history ({attempts.length})
                                 </summary>
-                                <ol className="mt-3 divide-y divide-helios-line/20 border-y border-helios-line/20">
+                                <ol className="mt-3 divide-y divide-helios-line/80 border-y border-helios-line/80">
                                     {attempts.map((attempt) => (
                                         <li key={attempt.id} className="flex items-start gap-3 py-2.5 text-sm">
                                             <span className="w-8 shrink-0 font-mono text-[13px] text-helios-slate">#{attempt.attempt_number}</span>
@@ -342,7 +342,7 @@ export function JobDetailModal({
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-helios-line/20 px-6 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-helios-line/80 px-6 py-3">
                         <div className="flex flex-wrap items-center gap-1">
                             {(status === "failed" || status === "cancelled") && (
                                 <button
@@ -373,7 +373,7 @@ export function JobDetailModal({
                                             onConfirm: () => handleAction(job.id, "cancel"),
                                         })
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                 >
                                     <Ban size={14} /> Cancel job
                                 </button>

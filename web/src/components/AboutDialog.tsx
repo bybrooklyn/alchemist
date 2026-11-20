@@ -155,7 +155,7 @@ export default function AboutDialog({ isOpen, onClose, originRect = null }: Abou
                     />
                 )}
 
-                <p className="border-t border-helios-line/20 pt-4 text-[13px] text-helios-slate">
+                <p className="border-t border-helios-line/80 pt-4 text-[13px] text-helios-slate">
                     &copy; {new Date().getFullYear()} Alchemist contributors. Released under AGPL-3.0.
                 </p>
             </div>
@@ -186,7 +186,7 @@ function UpdatePanel({ updateInfo, updateLoading, installing, onRefresh, onInsta
     const canInstall = updateInfo.update_available && updateInfo.can_self_update;
 
     return (
-        <section className="space-y-2 border-t border-helios-line/20 pt-4">
+        <section className="space-y-2 border-t border-helios-line/80 pt-4">
             <div className="flex items-start justify-between gap-3">
                 <div>
                     <h3 className="text-sm font-semibold text-helios-ink">Updates</h3>
@@ -237,7 +237,7 @@ function UpdatePanel({ updateInfo, updateLoading, installing, onRefresh, onInsta
                             href={updateInfo.release_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                            className="rounded-md border border-helios-line px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                         >
                             Release notes
                         </a>

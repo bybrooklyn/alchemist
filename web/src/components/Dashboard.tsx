@@ -207,9 +207,9 @@ function Dashboard() {
 
             <section
                 aria-labelledby="dashboard-active-now-title"
-                className="md:hidden rounded-lg bg-helios-surface border border-helios-line/30 overflow-hidden"
+                className="md:hidden rounded-lg bg-helios-surface border border-helios-line overflow-hidden"
             >
-                <div className="flex items-center justify-between px-4 py-3 border-b border-helios-line/20">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-helios-line/80">
                     <h3 id="dashboard-active-now-title" className="text-sm font-semibold text-helios-ink">
                         Encoding now
                     </h3>
@@ -229,7 +229,7 @@ function Dashboard() {
                             No active jobs
                         </div>
                     ) : (
-                        <div className="divide-y divide-helios-line/20">
+                        <div className="divide-y divide-helios-line/80">
                             {activeJobs.map((job) => {
                                 const progress = Math.max(0, Math.min(100, job.progress ?? 0));
                                 return (
@@ -262,7 +262,7 @@ function Dashboard() {
             </section>
 
             {/* One status line. */}
-            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border border-helios-line/30 bg-helios-surface px-5 py-3 text-sm text-helios-slate">
+            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border border-helios-line bg-helios-surface px-5 py-3 text-sm text-helios-slate">
                 <span><span className="font-semibold text-helios-ink">{stats.active}</span> encoding</span>
                 {queueEta && (
                     <span><span className="font-semibold text-helios-ink">{queueEta.remaining_jobs.toLocaleString()}</span> waiting</span>
@@ -280,8 +280,8 @@ function Dashboard() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 flex-1 min-h-0">
 
                 {/* Recent Activity — takes 2/3 */}
-                <div className="lg:col-span-2 rounded-lg bg-helios-surface border border-helios-line/30 flex flex-col overflow-hidden">
-                    <div className="flex items-center justify-between px-5 py-4 border-b border-helios-line/20">
+                <div className="lg:col-span-2 rounded-lg bg-helios-surface border border-helios-line flex flex-col overflow-hidden">
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-helios-line/80">
                         <h3 className="text-sm font-semibold text-helios-ink flex items-center gap-2">
                             Recent jobs
                         </h3>
@@ -341,7 +341,7 @@ function Dashboard() {
                 </div>
 
                 {/* Right column: what the queue has done and has left. */}
-                <div className="rounded-lg bg-helios-surface border border-helios-line/30 p-5 space-y-4 self-start">
+                <div className="rounded-lg bg-helios-surface border border-helios-line p-5 space-y-4 self-start">
                     <h3 className="text-sm font-semibold text-helios-ink">Progress</h3>
                     <dl className="space-y-2 text-sm">
                         <div className="flex items-center justify-between gap-3">
@@ -371,7 +371,7 @@ function Dashboard() {
             </div>
 
             {/* Resource Monitor */}
-            <div className="rounded-lg bg-helios-surface border border-helios-line/30 p-5">
+            <div className="rounded-lg bg-helios-surface border border-helios-line p-5">
                 <h3 className="text-sm font-semibold text-helios-ink mb-4">System</h3>
                 <ResourceMonitor />
             </div>

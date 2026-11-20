@@ -123,7 +123,7 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
                     </div>
                 </div>
 
-                <div className="max-w-3xl divide-y divide-helios-line/20">
+                <div className="max-w-3xl divide-y divide-helios-line/80">
                     <ToggleRow title="Allow encoder fallback" body="Use another encoder if the preferred one is unavailable." checked={transcode.allow_fallback} onChange={(allow_fallback) => updateTranscode({ allow_fallback })} />
                     <ToggleRow title="Check quality with VMAF" body="Score each output after encoding." checked={quality.enable_vmaf} onChange={(enable_vmaf) => updateQuality({ enable_vmaf })} />
                     <ToggleRow title="Delete source after success" body="Remove the original once the new file passes its checks." checked={files.delete_source} onChange={(delete_source) => updateFiles({ delete_source })} />
