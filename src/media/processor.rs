@@ -733,6 +733,7 @@ impl Agent {
             };
             let idle = lane_limit == 0
                 || !cpu_allowed
+                || crate::media::pipeline::cpu_lane_paused()
                 || self.is_paused()
                 || self.is_boot_analyzing()
                 || self.is_draining()

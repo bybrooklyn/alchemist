@@ -738,6 +738,28 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
     }
 }
 
+static CPU_LANE_PAUSED_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn unix_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+/// Stops the CPU lane from claiming jobs for a while (it handed one back).
+pub(crate) fn pause_cpu_lane_for(duration: std::time::Duration) {
+    CPU_LANE_PAUSED_UNTIL.store(
+        unix_now_secs().saturating_add(duration.as_secs()),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+}
+
+/// Whether the CPU lane is in such a pause.
+pub(crate) fn cpu_lane_paused() -> bool {
+    unix_now_secs() < CPU_LANE_PAUSED_UNTIL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The CPU lane's encoder settings: SVT-AV1 (or x265/x264) at the lane preset
 /// and a CRF matched to the GPU's quality profile. Measured on Big Hero 6
 /// against an Arc A380 at ICQ 22 (XPSNR 40.2, 6.4 Mbit/s): SVT-AV1 preset 8
@@ -2022,8 +2044,18 @@ impl Pipeline {
                 }
             }
         } else {
-            let planner_hw = if self.cpu_lane { None } else { hw_info.clone() };
-            let planner = BasicPlanner::new(Arc::new(config_snapshot.clone()), planner_hw);
+            // The CPU lane plans without the GPU. "CPU fallback" is about rescuing
+            // failed GPU encodes; the lane is its own choice, so it does not
+            // depend on that switch (without this, a GPU-only config found
+            // "no available encoders" and skipped the job).
+            let (planner_config, planner_hw) = if self.cpu_lane {
+                let mut lane_config = config_snapshot.clone();
+                lane_config.hardware.allow_cpu_fallback = true;
+                (lane_config, None)
+            } else {
+                (config_snapshot.clone(), hw_info.clone())
+            };
+            let planner = BasicPlanner::new(Arc::new(planner_config), planner_hw);
             let profile = match self.db.get_profile_for_path(&job.input_path).await {
                 Ok(profile) => profile,
                 Err(err) => {
@@ -2048,6 +2080,27 @@ impl Pipeline {
                 }
             }
         };
+
+        // Never let the CPU lane skip a file for lacking an encoder: that is a
+        // property of the lane, not of the file. Hand the job back instead.
+        if self.cpu_lane
+            && let TranscodeDecision::Skip { reason } = &plan.decision
+            && reason.starts_with("no_available_encoders")
+        {
+            tracing::warn!(
+                job.id,
+                "CPU lane has no usable encoder; returning the job to the queue and pausing the lane for 10 minutes"
+            );
+            pause_cpu_lane_for(std::time::Duration::from_secs(600));
+            if let Err(err) = self
+                .db
+                .update_job_status(job.id, crate::db::JobState::Queued)
+                .await
+            {
+                tracing::error!(job.id, "Failed to requeue job from the CPU lane: {err}");
+            }
+            return Ok(());
+        }
 
         if !matches!(plan.decision, TranscodeDecision::Skip { .. }) {
             plan.output_path = Some(temp_output_path.clone());

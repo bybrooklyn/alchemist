@@ -1442,6 +1442,28 @@ mod tests {
     }
 
     #[test]
+    fn gpu_only_config_has_no_cpu_encoder_unless_fallback_is_allowed() {
+        // The CPU lane plans with allow_cpu_fallback forced on; a GPU-only
+        // config (fallback off) otherwise finds no encoder without a GPU.
+        let caps = crate::media::ffmpeg::EncoderCapabilities {
+            video_encoders: ["libsvtav1".to_string()].into_iter().collect(),
+            audio_encoders: std::collections::HashSet::new(),
+        };
+        let mut config = Config::default();
+        config.transcode.output_codec = crate::config::OutputCodec::Av1;
+        config.hardware.allow_cpu_encoding = true;
+        config.hardware.allow_cpu_fallback = false;
+        assert!(build_available_encoders(&config, None, &caps).is_empty());
+        config.hardware.allow_cpu_fallback = true;
+        assert!(
+            build_available_encoders(&config, None, &caps)
+                .cpu
+                .contains(&Encoder::Av1Svt),
+            "the CPU lane needs SVT-AV1"
+        );
+    }
+
+    #[test]
     fn lossless_detection_uses_the_dts_profile() {
         use crate::media::pipeline::is_lossless_audio;
         assert!(is_lossless_audio("truehd", None));
