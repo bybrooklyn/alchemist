@@ -798,13 +798,38 @@ impl FFmpegProgressState {
     }
 }
 
-fn encoder_caps() -> &'static EncoderCapabilities {
-    static CAPS: OnceLock<EncoderCapabilities> = OnceLock::new();
-    CAPS.get_or_init(|| EncoderCapabilities::detect().unwrap_or_default())
+/// Detected FFmpeg encoders. Only a successful, non-empty scan is cached: a
+/// scan that fails (seen once at container start under load) used to be
+/// cached as "no encoders" for the life of the process, which silently turned
+/// off every software audio encoder, libopus included.
+fn encoder_caps() -> EncoderCapabilities {
+    static CAPS: OnceLock<std::sync::RwLock<Option<EncoderCapabilities>>> = OnceLock::new();
+    let cell = CAPS.get_or_init(|| std::sync::RwLock::new(None));
+    if let Ok(cached) = cell.read()
+        && let Some(caps) = cached.as_ref()
+    {
+        return caps.clone();
+    }
+    match EncoderCapabilities::detect() {
+        Ok(caps) if !caps.video_encoders.is_empty() || !caps.audio_encoders.is_empty() => {
+            if let Ok(mut cached) = cell.write() {
+                *cached = Some(caps.clone());
+            }
+            caps
+        }
+        Ok(_) => {
+            tracing::warn!("ffmpeg -encoders listed no encoders; will scan again on next use");
+            EncoderCapabilities::default()
+        }
+        Err(err) => {
+            tracing::warn!("Encoder scan failed ({err}); will scan again on next use");
+            EncoderCapabilities::default()
+        }
+    }
 }
 
 pub fn encoder_caps_clone() -> EncoderCapabilities {
-    encoder_caps().clone()
+    encoder_caps()
 }
 
 pub fn warm_encoder_cache() {
