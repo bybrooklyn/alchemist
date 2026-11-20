@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Resumable encodes no longer lose audio tracks, subtitle tracks and
+  attachments. Joining the resume segments ran `ffmpeg -f concat ... -c copy`
+  without `-map 0`, so FFmpeg's default stream selection kept one video, one
+  audio and one subtitle stream and dropped the rest: a remux with a
+  commentary track or a second language came out with only the first one.
 - VAAPI encodes (Intel Arc and other Intel GPUs, AMD on Linux) no longer come
   out at the driver's worst quality. The quality value was inverted
   (`100 - 26 = 74`) before going to `-global_quality`, but iHD's ICQ mode and

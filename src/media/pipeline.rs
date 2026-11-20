@@ -680,6 +680,38 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
     }
 }
 
+/// Arguments for joining resume segments back into one file.
+///
+/// `-map 0` is required: without it FFmpeg's default stream selection keeps
+/// only one video, one audio and one subtitle stream, silently dropping every
+/// other audio track, subtitle track and attachment the segments carry.
+fn resume_concat_args(
+    manifest_path: &Path,
+    muxer: &str,
+    output_path: &Path,
+) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = [
+        "-hide_banner",
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+    ]
+    .iter()
+    .map(Into::into)
+    .collect();
+    args.push(manifest_path.as_os_str().to_os_string());
+    for arg in ["-map", "0", "-c", "copy", "-f", muxer] {
+        args.push(arg.into());
+    }
+    args.push(output_path.as_os_str().to_os_string());
+    args
+}
+
 impl Pipeline {
     pub fn new(
         db: Arc<crate::db::Db>,
@@ -996,21 +1028,11 @@ impl Pipeline {
         }
 
         let output = tokio::process::Command::new("ffmpeg")
-            .args([
-                "-hide_banner",
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-            ])
-            .arg(&manifest_path)
-            .args(["-c", "copy", "-f"])
-            .arg(ffmpeg_muxer_for_container(container))
-            .arg(temp_output_path)
+            .args(resume_concat_args(
+                &manifest_path,
+                &ffmpeg_muxer_for_container(container),
+                temp_output_path,
+            ))
             .output()
             .await?;
 
@@ -2786,6 +2808,68 @@ mod tests {
             .map(|output| output.status.success())
             .unwrap_or(false);
         ffmpeg && ffprobe
+    }
+
+    #[test]
+    fn resume_concat_keeps_every_audio_and_subtitle_stream()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root = std::env::temp_dir().join(format!(
+            "alchemist_resume_concat_streams_{}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&temp_root)?;
+        let subtitle = temp_root.join("subs.srt");
+        std::fs::write(&subtitle, "1\n00:00:00,000 --> 00:00:00,900\nhello\n")?;
+
+        let mut manifest = String::from("ffconcat version 1.0\n");
+        for index in 0..2 {
+            let segment = temp_root.join(format!("segment-{index:05}.mkv"));
+            let status = Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y"])
+                .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=1"])
+                .args(["-f", "lavfi", "-i", "sine=f=440:d=1"])
+                .args(["-f", "lavfi", "-i", "sine=f=660:d=1"])
+                .arg("-i")
+                .arg(&subtitle)
+                .args(["-map", "0", "-map", "1", "-map", "2", "-map", "3"])
+                .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+                .args(["-c:s", "srt"])
+                .arg(&segment)
+                .status()?;
+            assert!(status.success(), "failed to build test segment");
+            manifest.push_str(&format!("file '{}'\n", segment.display()));
+        }
+        let manifest_path = temp_root.join("concat.txt");
+        std::fs::write(&manifest_path, manifest)?;
+        let output = temp_root.join("joined.mkv");
+
+        let status = Command::new("ffmpeg")
+            .args(resume_concat_args(&manifest_path, "matroska", &output))
+            .status()?;
+        assert!(status.success(), "concat failed");
+
+        let probe = Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&output)
+            .output()?;
+        let types = String::from_utf8_lossy(&probe.stdout);
+        let count = |kind: &str| types.lines().filter(|line| line.trim() == kind).count();
+        assert_eq!(count("video"), 1);
+        assert_eq!(count("audio"), 2, "second audio track was dropped");
+        assert_eq!(count("subtitle"), 1);
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+        Ok(())
     }
 
     fn set_test_resume_segment_length(value: Option<i64>) {
