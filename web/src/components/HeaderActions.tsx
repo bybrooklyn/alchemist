@@ -1,6 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Info, LogOut, Play, Square } from "lucide-react";
-import { motion, MotionConfig } from "framer-motion";
 import AboutDialog from "./AboutDialog";
 import { apiAction, apiJson } from "../lib/api";
 import {
@@ -16,13 +15,11 @@ export default function HeaderActions() {
     const { status: engineStatus } = useEngineStatus();
     const [engineLoading, setEngineLoading] = useState(false);
     const [showAbout, setShowAbout] = useState(false);
-    const [aboutOrigin, setAboutOrigin] = useState<DOMRect | null>(null);
-    const aboutButtonRef = useRef<HTMLButtonElement>(null);
     const { stats } = useSharedStats();
 
     const statusConfig = {
         running: {
-            dot: "bg-status-success animate-pulse",
+            dot: "bg-status-success",
             label: "Running",
             labelColor: "text-status-success",
         },
@@ -37,12 +34,12 @@ export default function HeaderActions() {
             labelColor: "text-helios-solar",
         },
         draining: {
-            dot: "bg-helios-solar animate-pulse",
+            dot: "bg-helios-solar",
             label: "Stopping",
             labelColor: "text-helios-solar",
         },
         disk: {
-            dot: "bg-helios-solar animate-pulse",
+            dot: "bg-helios-solar",
             label: "Low disk",
             labelColor: "text-helios-solar",
         },
@@ -101,21 +98,21 @@ export default function HeaderActions() {
     };
 
     return (
-        <MotionConfig reducedMotion="user">
+        <>
             <div className="flex items-center gap-2">
 
                 {/* Status pill */}
                 <div
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-helios-line/20 bg-helios-surface-soft/60"
+                    className="flex items-center gap-2 px-2 py-1.5"
                     title={
                         engineStatus?.disk_blocked
                             ? (engineStatus.disk_block_reason ??
-                              "Low disk space — the engine is holding jobs until space is reclaimed.")
+                              "Low disk space. Jobs are on hold until space is freed.")
                             : undefined
                     }
                 >
-                    <div className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusConfig[displayStatus].dot}`} />
-                    <span className={`text-xs font-medium ${statusConfig[displayStatus].labelColor}`}>
+                    <div aria-hidden className={`h-2 w-2 rounded-full shrink-0 ${statusConfig[displayStatus].dot}`} />
+                    <span className={`text-[13px] ${statusConfig[displayStatus].labelColor}`}>
                         {statusConfig[displayStatus].label}
                     </span>
                 </div>
@@ -125,7 +122,7 @@ export default function HeaderActions() {
                     <button
                         onClick={() => void handleStart()}
                         disabled={engineLoading}
-                        className="flex items-center gap-1.5 rounded-lg bg-helios-solar px-3 py-1.5 text-xs font-semibold text-helios-main hover:opacity-90 transition-opacity disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md bg-helios-solar px-3 py-1.5 text-[13px] font-medium text-helios-main hover:brightness-110 disabled:opacity-50"
                     >
                         <Play size={13} />
                         Start
@@ -136,7 +133,7 @@ export default function HeaderActions() {
                     <button
                         onClick={() => void handleStop()}
                         disabled={engineLoading}
-                        className="flex items-center gap-1.5 rounded-lg border border-helios-line/20 px-3 py-1.5 text-xs font-medium text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-[13px] text-helios-ink hover:bg-helios-surface-soft transition-colors disabled:opacity-50"
                     >
                         <Square size={13} />
                         Stop
@@ -146,16 +143,16 @@ export default function HeaderActions() {
                 {status === "draining" && (
                     <button
                         disabled
-                        className="flex items-center gap-1.5 rounded-lg border border-helios-line/20 px-3 py-1.5 text-xs font-medium text-helios-slate/50 opacity-60 cursor-not-allowed"
+                        className="flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-[13px] text-helios-slate opacity-60 cursor-not-allowed"
                     >
-                        <Square size={13} className="animate-pulse" />
+                        <Square size={13} />
                         Stopping…
                     </button>
                 )}
 
                 {/* Scheduler paused note */}
                 {engineStatus?.scheduler_paused && !engineStatus.manual_paused && (
-                    <span className="text-xs text-helios-slate/50 italic">
+                    <span className="text-[13px] text-helios-slate">
                         (schedule)
                     </span>
                 )}
@@ -164,29 +161,21 @@ export default function HeaderActions() {
                 <div className="w-px h-4 bg-helios-line/30 mx-1" />
 
                 {/* About */}
-                <motion.button
-                    ref={aboutButtonRef}
-                    onClick={() => {
-                        setAboutOrigin(
-                            aboutButtonRef.current?.getBoundingClientRect() ?? null,
-                        );
-                        setShowAbout(true);
-                    }}
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors"
+                <button
+                    onClick={() => setShowAbout(true)}
+                    className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors"
                 >
                     <Info size={15} />
                     <span>About</span>
-                </motion.button>
+                </button>
 
                 {/* Logout */}
                 <button
                     onClick={() => void handleLogout()}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-status-error/70 hover:bg-status-error/10 hover:text-status-error transition-colors"
+                    className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors"
                 >
                     <LogOut size={15} />
-                    <span>Logout</span>
+                    <span>Log out</span>
                 </button>
 
             </div>
@@ -194,8 +183,7 @@ export default function HeaderActions() {
             <AboutDialog
                 isOpen={showAbout}
                 onClose={() => setShowAbout(false)}
-                originRect={aboutOrigin}
             />
-        </MotionConfig>
+        </>
     );
 }

@@ -28,7 +28,7 @@ export const DEFAULT_SCHEDULE_DRAFT: ScheduleWindowConfig = {
 };
 
 export const DEFAULT_SETTINGS: SetupSettings = {
-    appearance: { active_theme_id: "helios-orange" },
+    appearance: { active_theme_id: "verdigris" },
     scanner: { directories: [], watch_enabled: true, extra_watch_dirs: [] },
     transcode: {
         concurrent_jobs: 2,

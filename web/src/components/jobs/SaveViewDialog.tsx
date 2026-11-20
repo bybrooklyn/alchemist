@@ -48,7 +48,7 @@ export function SaveViewDialog({
             onClose={onClose}
             labelledBy="save-view-title"
             maxWidth="max-w-md"
-            panelClassName="rounded-xl"
+            panelClassName="rounded-lg"
             initialFocusRef={inputRef}
             disableClose={submitting}
             zIndexBase={110}
@@ -57,11 +57,11 @@ export function SaveViewDialog({
                 onSubmit={(event) => void handleSubmit(event)}
                 className="contents"
             >
-                <div className="flex items-start justify-between gap-4 border-b border-helios-line/10 bg-helios-surface-soft/50 px-6 py-5">
+                <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5">
                     <div>
-                        <h2 id="save-view-title" className="text-lg font-bold text-helios-ink">Save view</h2>
+                        <h2 id="save-view-title" className="text-lg font-semibold text-helios-ink">Save view</h2>
                         <p className="mt-1 text-sm text-helios-slate">
-                            Save the current tab, sort, and search as a reusable view.
+                            Keeps the current tab, sort and search.
                         </p>
                     </div>
                     <button
@@ -75,8 +75,8 @@ export function SaveViewDialog({
                     </button>
                 </div>
 
-                <div className="space-y-2 px-6 py-5">
-                    <label htmlFor="save-view-name" className="block text-xs font-semibold uppercase tracking-wide text-helios-slate">
+                <div className="space-y-2 px-6 pb-5">
+                    <label htmlFor="save-view-name" className="block text-sm text-helios-slate">
                         View name
                     </label>
                     <input
@@ -88,26 +88,26 @@ export function SaveViewDialog({
                         placeholder="e.g. Large HEVC remuxes"
                         maxLength={60}
                         aria-invalid={Boolean(validationError)}
-                        className="w-full rounded-lg border border-helios-line/20 bg-helios-surface px-4 py-3 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     />
                     {validationError && (
                         <p className="text-xs text-status-error" role="alert">{validationError}</p>
                     )}
                 </div>
 
-                <div className="flex items-center justify-end gap-3 border-t border-helios-line/10 px-6 py-4">
+                <div className="flex items-center justify-end gap-2 px-6 pb-5">
                     <button
                         type="button"
                         onClick={onClose}
                         disabled={submitting}
-                        className="rounded-lg border border-helios-line/20 px-4 py-2 text-sm font-semibold text-helios-slate transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
+                        className="rounded-md px-4 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink disabled:opacity-50"
                     >
                         Cancel
                     </button>
                     <button
                         type="submit"
                         disabled={!canSubmit}
-                        className="rounded-lg bg-helios-solar px-4 py-2 text-sm font-bold text-helios-main transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                         {submitting ? "Saving..." : "Save view"}
                     </button>

@@ -33,20 +33,20 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
       return (
-        <div className="flex flex-col items-center justify-center p-8 bg-helios-background border border-helios-red/50 rounded-lg shadow-sm text-center w-full min-h-[300px]">
-          <AlertCircle className="w-12 h-12 text-helios-red mb-4" />
-          <h2 className="text-xl font-bold text-helios-ink mb-2">Something went wrong</h2>
-          <p className="text-helios-text/70 mb-4 max-w-md">
-            The {this.props.moduleName || "component"} encountered an unexpected error and could not be displayed.
+        <div className="flex w-full min-h-[300px] flex-col items-center justify-center p-8 text-center">
+          <AlertCircle aria-hidden className="mb-3 h-6 w-6 text-status-error" />
+          <h2 className="mb-1 text-lg font-semibold text-helios-ink">Something went wrong</h2>
+          <p className="mb-4 max-w-md text-sm text-helios-slate">
+            {this.props.moduleName || "This section"} hit an error and could not be shown.
           </p>
-          <div className="text-xs text-helios-red/80 font-mono bg-helios-red/10 p-4 rounded w-full overflow-auto max-w-lg mb-6 text-left break-words max-h-32">
+          <div className="mb-6 max-h-32 w-full max-w-lg overflow-auto break-words rounded-md bg-helios-main p-4 text-left font-mono text-xs text-status-error">
             {this.state.errorMessage}
           </div>
           <button
             onClick={() => window.location.reload()}
-            className="px-6 py-2 bg-helios-orange hover:bg-helios-orange/80 text-helios-main font-medium rounded transition"
+            className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110"
           >
-            Reload Page
+            Reload page
           </button>
         </div>
       );

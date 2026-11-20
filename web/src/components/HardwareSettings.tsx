@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Cpu, Zap, HardDrive, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
+import { CheckCircle2, AlertCircle, XCircle } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import { ToggleSwitch } from "./ui/FormControls";
@@ -189,28 +189,27 @@ export default function HardwareSettings() {
 
     if (loading) {
         return (
-            <div className="flex flex-col gap-4 animate-pulse">
-                <div className="h-12 bg-helios-surface-soft rounded-lg w-full" />
-                <div className="h-40 bg-helios-surface-soft rounded-lg w-full" />
+            <div className="flex flex-col gap-4">
+                <div className="h-10 w-full animate-pulse rounded-md bg-helios-surface-soft" />
+                <div className="h-32 w-full animate-pulse rounded-md bg-helios-surface-soft" />
             </div>
         );
     }
 
     if (loadError) {
         return (
-            <div className="p-6 bg-status-error/10 border border-status-error/20 text-status-error rounded-lg flex items-center gap-3" aria-live="polite">
-                <AlertCircle size={20} />
-                <span className="font-semibold">{loadError}</span>
+            <div className="flex items-center gap-2 rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error" aria-live="polite">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{loadError}</span>
             </div>
         );
     }
 
     if (hardwarePending || !info) {
         return (
-            <div className="p-6 bg-blue-500/10 border border-blue-500/20 text-blue-500 rounded-lg flex items-center gap-3" aria-live="polite">
-                <AlertCircle size={20} />
-                <span className="font-semibold">Hardware detection pending. This panel will update automatically.</span>
-            </div>
+            <p className="text-sm text-helios-slate" aria-live="polite">
+                Hardware detection is still running. This page updates when it finishes.
+            </p>
         );
     }
 
@@ -236,11 +235,11 @@ export default function HardwareSettings() {
 
     const getVendorDetails = (vendor: string) => {
         switch (normalizeVendor(vendor)) {
-            case "nvidia": return { name: "NVIDIA", tech: "NVENC", color: "text-emerald-500", bg: "bg-emerald-500/10" };
-            case "amd": return { name: "AMD", tech: "VAAPI/AMF", color: "text-red-500", bg: "bg-red-500/10" };
-            case "intel": return { name: "Intel", tech: intelTechLabel, color: "text-blue-500", bg: "bg-blue-500/10" };
-            case "apple": return { name: "Apple", tech: "VideoToolbox", color: "text-helios-slate", bg: "bg-helios-slate/10" };
-            default: return { name: "CPU", tech: "Software Fallback", color: "text-helios-solar", bg: "bg-helios-solar/10" };
+            case "nvidia": return { name: "NVIDIA", tech: "NVENC" };
+            case "amd": return { name: "AMD", tech: "VAAPI/AMF" };
+            case "intel": return { name: "Intel", tech: intelTechLabel };
+            case "apple": return { name: "Apple", tech: "VideoToolbox" };
+            default: return { name: "CPU", tech: "software encoding" };
         }
     };
 
@@ -248,6 +247,7 @@ export default function HardwareSettings() {
     const details = getVendorDetails(info.vendor);
     const detectionNotes = info.detection_notes ?? [];
     const intelVaapiDetected = vendor === "intel" && (info.backends ?? []).some((backend) => backend.kind.toLowerCase() === "vaapi");
+    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     const handleHardwareSettingsBlur = (event: React.FocusEvent<HTMLDivElement>) => {
         const nextTarget = event.relatedTarget as Node | null;
@@ -258,296 +258,223 @@ export default function HardwareSettings() {
     };
 
     return (
-        <div className="flex flex-col gap-6" aria-live="polite">
+        <div className="space-y-8" aria-live="polite">
             {saveError && (
-                <div className="p-4 bg-status-error/10 border border-status-error/20 text-status-error rounded-lg text-sm font-semibold">
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {saveError}
                 </div>
             )}
 
-            <div className="flex items-center justify-between pb-2 border-b border-helios-line/10">
-                <div>
-                    <h3 className="text-base font-bold text-helios-ink tracking-tight">Transcoding Hardware</h3>
-                    <p className="text-xs text-helios-slate mt-0.5">Detected acceleration engines and codec support.</p>
-                </div>
-                <div className={`p-2 ${details.bg} rounded-lg ${details.color}`}>
-                    {vendor === "cpu" ? <Cpu size={20} /> : <Zap size={20} />}
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-helios-surface border border-helios-line/30 rounded-lg p-5 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
-                        <div className={`p-2.5 rounded-lg ${details.bg} ${details.color}`}>
-                            <HardDrive size={18} />
-                        </div>
-                        <div>
-                            <h4 className="text-sm font-bold text-helios-ink">Active Device</h4>
-                            <p className="text-xs text-helios-slate font-bold">{details.name} {details.tech}</p>
-                        </div>
-                    </div>
-
-                    <div className="space-y-4">
-                        <div>
-                            <span className="text-xs font-medium text-helios-slate block mb-1.5 ml-0.5">Device Path</span>
-                            <div className="bg-helios-surface-soft border border-helios-line/30 rounded-lg px-3 py-2 font-mono text-xs text-helios-ink shadow-inner">
-                                {info.device_path || (vendor === "nvidia" ? "NVIDIA Driver (Direct)" : "Auto-detected Interface")}
-                            </div>
-                        </div>
-                        {info.selection_reason && (
-                            <div>
-                                <span className="text-xs font-medium text-helios-slate block mb-1.5 ml-0.5">Selection Reason</span>
-                                <div className="bg-helios-surface-soft border border-helios-line/30 rounded-lg px-3 py-2 text-xs text-helios-slate shadow-inner">
-                                    {info.selection_reason}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                <div className="bg-helios-surface border border-helios-line/30 rounded-lg p-5 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
-                        <div className="p-2.5 rounded-lg bg-purple-500/10 text-purple-500">
-                            <CheckCircle2 size={18} />
-                        </div>
-                        <div>
-                            <h4 className="text-sm font-bold text-helios-ink">Codec Support</h4>
-                            <p className="text-xs text-helios-slate font-bold">Hardware verified encoders</p>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        {info.supported_codecs.length > 0 ? info.supported_codecs.map(codec => (
-                            <div key={codec} className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs font-bold flex items-center gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                {codec}
-                            </div>
-                        )) : (
-                            <div className="text-xs text-helios-slate italic bg-helios-surface-soft w-full p-2 text-center rounded-lg">
-                                No hardware accelerated codecs found.
-                            </div>
-                        )}
-                    </div>
-
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Detected hardware</h3>
+                <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-6 gap-y-2 text-sm">
+                    <dt className="text-helios-slate">Active device</dt>
+                    <dd className="text-helios-ink">{details.name} {details.tech}</dd>
+                    <dt className="text-helios-slate">Device path</dt>
+                    <dd className="font-mono text-[13px] text-helios-ink">
+                        {info.device_path || (vendor === "nvidia" ? "NVIDIA driver (direct)" : "Auto-detected")}
+                    </dd>
+                    {info.selection_reason && (
+                        <>
+                            <dt className="text-helios-slate">Why this device</dt>
+                            <dd className="text-helios-ink">{info.selection_reason}</dd>
+                        </>
+                    )}
+                    <dt className="text-helios-slate">Hardware codecs</dt>
+                    <dd className="text-helios-ink">
+                        {info.supported_codecs.length > 0
+                            ? info.supported_codecs.join(", ")
+                            : <span className="text-helios-slate">None found</span>}
+                    </dd>
                     {info.probe_summary && (
-                        <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                            <div className="rounded-lg bg-helios-surface-soft border border-helios-line/20 px-3 py-2">
-                                <div className="text-helios-slate">Attempted</div>
-                                <div className="mt-1 font-bold text-helios-ink">{info.probe_summary.attempted}</div>
-                            </div>
-                            <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-3 py-2">
-                                <div className="text-emerald-500">Succeeded</div>
-                                <div className="mt-1 font-bold text-emerald-500">{info.probe_summary.succeeded}</div>
-                            </div>
-                            <div className="rounded-lg bg-status-error/10 border border-status-error/20 px-3 py-2">
-                                <div className="text-status-error">Failed</div>
-                                <div className="mt-1 font-bold text-status-error">{info.probe_summary.failed}</div>
-                            </div>
-                        </div>
+                        <>
+                            <dt className="text-helios-slate">Encoder probes</dt>
+                            <dd className="text-helios-ink">
+                                {info.probe_summary.attempted} tried, {info.probe_summary.succeeded} worked
+                                {info.probe_summary.failed > 0 && (
+                                    <span className="text-status-error">, {info.probe_summary.failed} failed</span>
+                                )}
+                            </dd>
+                        </>
                     )}
-                </div>
-            </div>
+                </dl>
 
-            {intelVaapiDetected && (
-                <div className="rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-3">
-                    <div className="flex gap-3">
-                        <AlertCircle className="shrink-0 text-blue-500" size={18} />
-                        <p className="text-xs leading-relaxed text-helios-slate">
-                            Intel Arc detected via VAAPI (i915/xe driver). This is the recommended path for Arc GPUs on Linux.
+                {intelVaapiDetected && (
+                    <p className="text-[13px] leading-relaxed text-helios-slate">
+                        Intel Arc found through VAAPI (i915/xe driver). This is the recommended path for Arc on Linux.
+                    </p>
+                )}
+
+                {vendor === "cpu" && (
+                    <div className="space-y-2 border-l-2 border-status-warning pl-4">
+                        <p className="text-sm font-medium text-helios-ink">Using the CPU</p>
+                        <p className="text-[13px] leading-relaxed text-helios-slate">
+                            No usable GPU encoder was found, so encodes run in software (SVT-AV1, x264). This is much slower and uses far more CPU.
                         </p>
+                        {detectionNotes.length > 0 && (
+                            <div>
+                                <p className="text-[13px] font-medium text-helios-ink">What was tried</p>
+                                <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-helios-slate">
+                                    {detectionNotes.map((note) => (
+                                        <li key={note}>{note}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
                     </div>
-                </div>
-            )}
+                )}
 
-            {vendor === "cpu" && (
-                <div className="p-4 bg-helios-solar/5 border border-helios-solar/10 rounded-lg">
-                    <div className="flex gap-3">
-                        <AlertCircle className="text-helios-solar shrink-0" size={18} />
-                        <div className="space-y-1">
-                            <h5 className="text-sm font-bold text-helios-ink">CPU Fallback Active</h5>
-                            <p className="text-xs text-helios-slate leading-relaxed">
-                                GPU acceleration was not detected or is incompatible. Alchemist will use software encoding (SVT-AV1 / x264), which is significantly more resource intensive.
-                            </p>
-                            {detectionNotes.length > 0 && (
-                                <div className="bg-amber-500/10 border border-amber-500/20 rounded-md px-4 py-3 mt-3">
-                                    <p className="text-xs font-semibold text-amber-600">What was tried:</p>
-                                    <ul className="mt-2 list-disc pl-4 space-y-1 text-xs text-helios-slate leading-relaxed">
-                                        {detectionNotes.map((note) => (
-                                            <li key={note}>{note}</li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
+                {vendor !== "cpu" && detectionNotes.length > 0 && (
+                    <details>
+                        <summary className="cursor-pointer text-sm text-helios-slate hover:text-helios-ink">
+                            Detection notes
+                        </summary>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-helios-slate">
+                            {detectionNotes.map((note) => (
+                                <li key={note}>{note}</li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
 
-            {vendor !== "cpu" && detectionNotes.length > 0 && (
-                <details className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-                    <summary className="cursor-pointer text-xs font-medium text-helios-slate hover:text-helios-ink">
-                        Detection notes
+                <details>
+                    <summary className="cursor-pointer text-sm text-helios-slate hover:text-helios-ink">
+                        Show detection log
                     </summary>
-                    <ul className="mt-3 list-disc pl-4 space-y-1 text-xs text-helios-slate leading-relaxed">
-                        {detectionNotes.map((note) => (
-                            <li key={note}>{note}</li>
-                        ))}
-                    </ul>
+                    <div className="mt-2">
+                        {probeLog.entries.length > 0 ? (
+                            <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                                {probeLog.entries.map((entry, index) => (
+                                    <li key={`${entry.encoder}-${entry.backend}-${entry.device_path ?? "auto"}-${index}`} className="py-2">
+                                        <details>
+                                            <summary className="cursor-pointer text-[13px] text-helios-slate">
+                                                <span className="inline-flex flex-wrap items-center gap-2">
+                                                    {entry.success
+                                                        ? <CheckCircle2 size={14} className="text-status-success" aria-label="Worked" />
+                                                        : <XCircle size={14} className="text-status-error" aria-label="Failed" />}
+                                                    <span className="font-medium text-helios-ink">{entry.encoder}</span>
+                                                    <span className="font-mono">{entry.codec}</span>
+                                                    {entry.selected && <span className="text-helios-solar">Selected</span>}
+                                                    <span>{entry.summary}</span>
+                                                </span>
+                                            </summary>
+                                            <div className="mt-2 space-y-2 pl-6">
+                                                <p className="text-[13px] text-helios-slate">
+                                                    {entry.vendor}, {entry.backend}
+                                                    {entry.device_path ? `, ${entry.device_path}` : ""}
+                                                </p>
+                                                {entry.stderr && (
+                                                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-helios-main p-2 font-mono text-xs text-helios-slate">
+                                                        {entry.stderr}
+                                                    </pre>
+                                                )}
+                                            </div>
+                                        </details>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-[13px] text-helios-slate">No encoder probes were recorded.</p>
+                        )}
+                    </div>
                 </details>
-            )}
-
-            <details className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/30 px-4 py-3">
-                <summary className="cursor-pointer text-xs font-medium text-helios-slate hover:text-helios-ink">
-                    Show detection log
-                </summary>
-                <div className="mt-3 space-y-2">
-                    {probeLog.entries.length > 0 ? probeLog.entries.map((entry, index) => {
-                        const iconClassName = entry.success ? "text-emerald-500" : "text-status-error";
-
-                        return (
-                            <details
-                                key={`${entry.encoder}-${entry.backend}-${entry.device_path ?? "auto"}-${index}`}
-                                className="rounded-md border border-helios-line/15 bg-helios-surface/60 px-3 py-2"
-                            >
-                                <summary className="cursor-pointer text-xs text-helios-slate">
-                                    <span className="inline-flex flex-wrap items-center gap-2">
-                                        {entry.success ? <CheckCircle2 size={12} className={iconClassName} /> : <XCircle size={12} className={iconClassName} />}
-                                        <span className="font-medium text-helios-ink">{entry.encoder}</span>
-                                        <span className="rounded bg-helios-surface-soft px-2 py-0.5 font-mono text-[11px] uppercase text-helios-slate">
-                                            {entry.codec}
-                                        </span>
-                                        {entry.selected && (
-                                            <span className="rounded bg-helios-solar/10 px-2 py-0.5 text-[11px] font-semibold text-helios-solar">
-                                                Selected
-                                            </span>
-                                        )}
-                                        <span className="text-helios-slate">{entry.summary}</span>
-                                    </span>
-                                </summary>
-                                <div className="mt-2 space-y-2">
-                                    <p className="text-xs text-helios-slate">
-                                        {entry.vendor} • {entry.backend}
-                                        {entry.device_path ? ` • ${entry.device_path}` : ""}
-                                    </p>
-                                    {entry.stderr && (
-                                        <pre className="overflow-x-auto rounded bg-helios-main/70 p-2 text-xs text-helios-slate font-mono whitespace-pre-wrap break-words">
-                                            {entry.stderr}
-                                        </pre>
-                                    )}
-                                </div>
-                            </details>
-                        );
-                    }) : (
-                        <p className="text-xs text-helios-slate">No encoder probes were recorded during detection.</p>
-                    )}
-                </div>
-            </details>
+            </section>
 
             {settings && (
                 <div
                     ref={hardwareSettingsRef}
                     onBlurCapture={handleHardwareSettingsBlur}
-                    className="bg-helios-surface border border-helios-line/30 rounded-lg p-5 shadow-sm space-y-5"
+                    className="space-y-8"
                 >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-500">
-                                <Cpu size={18} />
+                    <section className="space-y-4">
+                        <h3 className="text-sm font-semibold text-helios-ink">Encoder choice</h3>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="hardware-preferred-vendor" className="block text-sm text-helios-slate">Preferred vendor</label>
+                                <select
+                                    id="hardware-preferred-vendor"
+                                    value={settings.preferred_vendor ?? ""}
+                                    onChange={(e) => void saveImmediateSettings({
+                                        preferred_vendor: e.target.value || null,
+                                    })}
+                                    className={fieldClass}
+                                >
+                                    <option value="">Auto-detect</option>
+                                    <option value="nvidia">NVIDIA</option>
+                                    <option value="amd">AMD</option>
+                                    <option value="intel">Intel</option>
+                                    <option value="apple">Apple</option>
+                                    <option value="cpu">CPU</option>
+                                </select>
                             </div>
-                            <div>
-                                <h4 className="text-sm font-bold text-helios-ink">CPU Encoding</h4>
-                                <p className="text-xs text-helios-slate font-bold">
-                                    {settings.allow_cpu_encoding ? "Enabled - CPU can be used for encoding" : "Disabled - GPU only mode"}
-                                </p>
+
+                            <div className="space-y-1.5">
+                                <label htmlFor="hardware-cpu-preset" className="block text-sm text-helios-slate">CPU preset</label>
+                                <select
+                                    id="hardware-cpu-preset"
+                                    value={settings.cpu_preset}
+                                    onChange={(e) => void saveImmediateSettings({ cpu_preset: e.target.value })}
+                                    className={fieldClass}
+                                >
+                                    <option value="slow">Slow</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="fast">Fast</option>
+                                    <option value="faster">Faster</option>
+                                </select>
                             </div>
                         </div>
-                        <ToggleSwitch
-                            checked={settings.allow_cpu_encoding}
-                            onChange={(checked) => void saveImmediateSettings({ allow_cpu_encoding: checked })}
-                            disabled={saving}
-                            label="Allow CPU Encoding"
+
+                        <div className="divide-y divide-helios-line/20">
+                            <div className="flex items-start justify-between gap-4 py-3">
+                                <div>
+                                    <p className="text-sm font-medium text-helios-ink">Allow CPU encoding</p>
+                                    <p className="mt-0.5 text-[13px] text-helios-slate">Turn off to encode on the GPU only.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.allow_cpu_encoding}
+                                    onChange={(checked) => void saveImmediateSettings({ allow_cpu_encoding: checked })}
+                                    disabled={saving}
+                                    label="Allow CPU encoding"
+                                />
+                            </div>
+                            <div className="flex items-start justify-between gap-4 py-3">
+                                <div>
+                                    <p className="text-sm font-medium text-helios-ink">Allow CPU fallback</p>
+                                    <p className="mt-0.5 text-[13px] text-helios-slate">Use software encoding when the preferred GPU can't be used.</p>
+                                </div>
+                                <ToggleSwitch
+                                    checked={settings.allow_cpu_fallback}
+                                    onChange={(checked) => void saveImmediateSettings({ allow_cpu_fallback: checked })}
+                                    disabled={saving}
+                                    label="Allow CPU fallback"
+                                />
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className="space-y-1.5">
+                        <label htmlFor="hardware-device-path" className="block text-sm text-helios-slate">Explicit device path</label>
+                        <input
+                            id="hardware-device-path"
+                            type="text"
+                            value={draftDevicePath}
+                            onChange={(e) => {
+                                setDraftDevicePath(e.target.value);
+                                setDevicePathDirty(true);
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void commitDevicePath();
+                                }
+                            }}
+                            placeholder="/dev/dri/renderD128"
+                            className={`${fieldClass} font-mono`}
                         />
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-helios-line/10 pt-5">
-                        <div className="space-y-2">
-                            <label htmlFor="hardware-preferred-vendor" className="text-xs font-medium text-helios-slate">Preferred Vendor</label>
-                            <select
-                                id="hardware-preferred-vendor"
-                                value={settings.preferred_vendor ?? ""}
-                                onChange={(e) => void saveImmediateSettings({
-                                    preferred_vendor: e.target.value || null,
-                                })}
-                                className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                            >
-                                <option value="">Auto-detect</option>
-                                <option value="nvidia">NVIDIA</option>
-                                <option value="amd">AMD</option>
-                                <option value="intel">Intel</option>
-                                <option value="apple">Apple</option>
-                                <option value="cpu">CPU</option>
-                            </select>
-                        </div>
-
-                        <div className="space-y-2">
-                            <label htmlFor="hardware-cpu-preset" className="text-xs font-medium text-helios-slate">CPU Preset</label>
-                            <select
-                                id="hardware-cpu-preset"
-                                value={settings.cpu_preset}
-                                onChange={(e) => void saveImmediateSettings({ cpu_preset: e.target.value })}
-                                className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                            >
-                                <option value="slow">Slow</option>
-                                <option value="medium">Medium</option>
-                                <option value="fast">Fast</option>
-                                <option value="faster">Faster</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4 flex items-center justify-between">
-                        <div>
-                            <p className="text-xs font-bold text-helios-slate">Allow CPU Fallback</p>
-                            <p className="text-xs text-helios-slate mt-1">Permit software encoding when the preferred GPU path is unavailable.</p>
-                        </div>
-                        <ToggleSwitch
-                            checked={settings.allow_cpu_fallback}
-                            onChange={(checked) => void saveImmediateSettings({ allow_cpu_fallback: checked })}
-                            disabled={saving}
-                            label="Allow CPU Fallback"
-                        />
-                    </div>
-
-                    <div className="border-t border-helios-line/10 pt-5 space-y-3">
-                        <div>
-                            <h4 className="text-sm font-bold text-helios-ink">Explicit Device Path</h4>
-                            <p className="text-xs text-helios-slate font-bold mt-1">
-                                Optional — Linux only. Pin QSV or VAAPI detection to a specific render node, or leave blank to auto-detect.
-                            </p>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                            <input
-                                aria-label="Explicit Device Path"
-                                type="text"
-                                value={draftDevicePath}
-                                onChange={(e) => {
-                                    setDraftDevicePath(e.target.value);
-                                    setDevicePathDirty(true);
-                                }}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                        e.preventDefault();
-                                        void commitDevicePath();
-                                    }
-                                }}
-                                placeholder="Optional — Linux only (e.g. /dev/dri/renderD128)"
-                                className="flex-1 bg-helios-surface-soft border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink font-mono text-sm focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                            />
-                            <p className="text-xs text-helios-slate">
-                                Saves on blur or Enter. Other hardware changes will also carry the current device-path draft if you tab or click away.
-                            </p>
-                        </div>
-                    </div>
+                        <p className="text-[13px] text-helios-slate">
+                            Linux only. Pins QSV or VAAPI to one render node. Leave blank to auto-detect. Saves when you press Enter or leave the field.
+                        </p>
+                    </section>
                 </div>
             )}
         </div>

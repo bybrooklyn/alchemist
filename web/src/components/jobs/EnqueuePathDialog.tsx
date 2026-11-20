@@ -32,7 +32,7 @@ export function EnqueuePathDialog({
             onClose={onClose}
             labelledBy="enqueue-path-title"
             maxWidth="max-w-xl"
-            panelClassName="rounded-xl"
+            panelClassName="rounded-lg"
             initialFocusRef={inputRef}
             disableClose={submitting}
             zIndexBase={110}
@@ -41,11 +41,11 @@ export function EnqueuePathDialog({
                 onSubmit={(event) => void handleSubmit(event)}
                 className="contents"
             >
-                <div className="flex items-start justify-between gap-4 border-b border-helios-line/10 bg-helios-surface-soft/50 px-6 py-5">
+                <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5">
                     <div>
-                        <h2 id="enqueue-path-title" className="text-lg font-bold text-helios-ink">Add File</h2>
+                        <h2 id="enqueue-path-title" className="text-lg font-semibold text-helios-ink">Add a file</h2>
                         <p className="mt-1 text-sm text-helios-slate">
-                            Enqueue one absolute filesystem path without running a full scan.
+                            Queue one file without scanning the whole library.
                         </p>
                     </div>
                     <button
@@ -58,37 +58,35 @@ export function EnqueuePathDialog({
                     </button>
                 </div>
 
-                <div className="space-y-3 px-6 py-5">
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-helios-slate">
-                        Absolute Path
+                <div className="space-y-2 px-6 pb-5">
+                    <label htmlFor="enqueue-path-input" className="block text-sm text-helios-slate">
+                        Full path on the server
                     </label>
                     <input
+                        id="enqueue-path-input"
                         ref={inputRef}
                         type="text"
                         value={path}
                         onChange={(event) => onPathChange(event.target.value)}
                         placeholder="/Volumes/Media/Movies/example.mkv"
-                        className="w-full rounded-lg border border-helios-line/20 bg-helios-surface px-4 py-3 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                        className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                     />
-                    <p className="text-xs text-helios-slate">
-                        Supported media files only. Paths are resolved on the server before enqueue.
-                    </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 border-t border-helios-line/10 px-6 py-4">
+                <div className="flex items-center justify-end gap-2 px-6 pb-5">
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg border border-helios-line/20 px-4 py-2 text-sm font-semibold text-helios-slate transition-colors hover:bg-helios-surface-soft"
+                        className="rounded-md px-4 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                     >
                         Cancel
                     </button>
                     <button
                         type="submit"
                         disabled={submitting}
-                        className="rounded-lg bg-helios-solar px-4 py-2 text-sm font-bold text-helios-main transition-all hover:brightness-110 disabled:opacity-60"
+                        className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:opacity-60"
                     >
-                        {submitting ? "Adding..." : "Add File"}
+                        {submitting ? "Adding..." : "Add to queue"}
                     </button>
                 </div>
             </form>

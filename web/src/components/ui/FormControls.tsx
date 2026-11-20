@@ -56,8 +56,8 @@ export function RangeControl({ label, min, max, step, value, onChange, valueLabe
     return (
         <div className={clsx("space-y-2", disabled && "opacity-60")}>
             <div className="flex items-center justify-between gap-3">
-                <label htmlFor={inputId} className="text-xs font-medium text-helios-slate">{label}</label>
-                <span className="rounded-md border border-helios-line/20 bg-helios-surface-soft px-2 py-1 text-xs font-semibold text-helios-ink">
+                <label htmlFor={inputId} className="text-sm text-helios-slate">{label}</label>
+                <span className="font-mono text-[13px] text-helios-ink">
                     {valueLabel ?? value}
                 </span>
             </div>
@@ -73,7 +73,7 @@ export function RangeControl({ label, min, max, step, value, onChange, valueLabe
                 aria-describedby={helperText ? helperId : undefined}
                 className="h-1.5 w-full cursor-pointer accent-helios-solar disabled:cursor-not-allowed"
             />
-            {helperText && <p id={helperId} className="text-xs leading-relaxed text-helios-slate">{helperText}</p>}
+            {helperText && <p id={helperId} className="text-[13px] leading-relaxed text-helios-slate">{helperText}</p>}
         </div>
     );
 }
@@ -84,7 +84,7 @@ export function LabeledInput({ label, value, onChange, placeholder, type = "text
     const errorId = useId();
     return (
         <div className={clsx("space-y-2", disabled && "opacity-60")}>
-            <label htmlFor={inputId} className="text-xs font-medium text-helios-slate">{label}</label>
+            <label htmlFor={inputId} className="text-sm text-helios-slate">{label}</label>
             <input
                 id={inputId}
                 type={type}
@@ -96,14 +96,14 @@ export function LabeledInput({ label, value, onChange, placeholder, type = "text
                 aria-invalid={error ? true : undefined}
                 aria-describedby={clsx(error && errorId, helperText && helperId) || undefined}
                 className={clsx(
-                    "w-full rounded-md border bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:ring-1 disabled:cursor-not-allowed",
+                    "w-full rounded-md border bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:ring-1 disabled:cursor-not-allowed",
                     error
                         ? "border-status-error/60 focus:border-status-error focus:ring-status-error"
-                        : "border-helios-line/20 focus:border-helios-solar focus:ring-helios-solar"
+                        : "border-helios-line/30 focus:border-helios-solar focus:ring-helios-solar"
                 )}
             />
             {error && <p id={errorId} className="text-xs font-medium text-status-error">{error}</p>}
-            {helperText && <p id={helperId} className="text-xs leading-relaxed text-helios-slate">{helperText}</p>}
+            {helperText && <p id={helperId} className="text-[13px] leading-relaxed text-helios-slate">{helperText}</p>}
         </div>
     );
 }
@@ -113,14 +113,14 @@ export function LabeledSelect({ label, value, onChange, options, disabled = fals
     const helperId = useId();
     return (
         <div className={clsx("space-y-2", disabled && "opacity-60")}>
-            <label htmlFor={inputId} className="text-xs font-medium text-helios-slate">{label}</label>
+            <label htmlFor={inputId} className="text-sm text-helios-slate">{label}</label>
             <select
                 id={inputId}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 disabled={disabled}
                 aria-describedby={helperText ? helperId : undefined}
-                className="w-full rounded-md border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar focus:ring-1 focus:ring-helios-solar disabled:cursor-not-allowed"
+                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar focus:ring-1 focus:ring-helios-solar disabled:cursor-not-allowed"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -128,7 +128,7 @@ export function LabeledSelect({ label, value, onChange, options, disabled = fals
                     </option>
                 ))}
             </select>
-            {helperText && <p id={helperId} className="text-xs leading-relaxed text-helios-slate">{helperText}</p>}
+            {helperText && <p id={helperId} className="text-[13px] leading-relaxed text-helios-slate">{helperText}</p>}
         </div>
     );
 }
@@ -145,23 +145,24 @@ export function ToggleSwitch({ checked, onChange, disabled = false, label }: Tog
                 aria-label={label}
                 className="peer sr-only"
             />
-            <div className="h-6 w-11 rounded-full bg-helios-line/20 peer-focus-visible:ring-2 peer-focus-visible:ring-helios-solar peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-helios-surface peer-checked:bg-helios-solar after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-helios-ink after:bg-helios-ink after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-helios-ink" />
+            <div className="h-6 w-11 rounded-full bg-helios-line peer-focus-visible:ring-2 peer-focus-visible:ring-helios-solar peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-helios-surface peer-checked:bg-helios-solar after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-helios-ink after:bg-helios-ink after:transition-all after:content-[''] peer-checked:after:translate-x-full peer-checked:after:border-helios-ink" />
         </label>
     );
 }
 
-/** Bordered card with a title, description, switch, and optional revealed children when checked. */
+/** A plain row: title, one line of description, switch. Optional children
+ *  appear underneath. Stack several inside a `divide-y` list. */
 export function ToggleRow({ title, body, checked, onChange, children, disabled = false }: ToggleRowProps) {
     return (
-        <div className={clsx("rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-4", disabled && "opacity-70")}>
+        <div className={clsx("py-3", disabled && "opacity-70")}>
             <div className="flex items-start justify-between gap-4">
                 <div className="flex-1">
-                    <p className="text-sm font-semibold text-helios-ink">{title}</p>
-                    <p className="mt-1 text-xs text-helios-slate">{body}</p>
+                    <p className="text-sm font-medium text-helios-ink">{title}</p>
+                    <p className="mt-0.5 text-[13px] text-helios-slate">{body}</p>
                 </div>
                 <ToggleSwitch checked={checked} onChange={onChange} disabled={disabled} label={title} />
             </div>
-            {children && <div className="mt-3 border-t border-helios-line/10 pt-3">{children}</div>}
+            {children && <div className="mt-3">{children}</div>}
         </div>
     );
 }

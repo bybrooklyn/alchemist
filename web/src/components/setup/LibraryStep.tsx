@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Folder, FolderOpen, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Folder, X } from "lucide-react";
 import { apiJson, isApiError } from "../../lib/api";
 import type { FsPreviewResponse } from "./types";
 import { StepHeader } from "./SetupControls";
@@ -10,6 +10,8 @@ interface LibraryStepProps {
     directories: string[];
     directoriesError?: string;
     previewError?: string | null;
+    preview?: FsPreviewResponse | null;
+    previewLoading?: boolean;
     onDirInputChange: (value: string) => void;
     onDirectoriesChange: (value: string[]) => void;
     onPreviewChange: (value: FsPreviewResponse | null) => void;
@@ -41,6 +43,8 @@ export default function LibraryStep({
     directories,
     directoriesError,
     previewError,
+    preview = null,
+    previewLoading = false,
     onDirInputChange,
     onDirectoriesChange,
     onPreviewChange,
@@ -192,15 +196,14 @@ export default function LibraryStep({
     return (
         <motion.div
             key="library"
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             className="space-y-6"
         >
             <StepHeader
-                icon={<FolderOpen size={20} className="text-helios-solar" />}
-                title="Library Selection"
-                subtitle="Choose folders Alchemist should scan and watch for new media."
+                title="Library"
+                subtitle="The folders Alchemist scans and watches for new video."
                 className="space-y-1"
             />
 
@@ -218,12 +221,13 @@ export default function LibraryStep({
                         }
                     }}
                     placeholder="/path/to/media"
-                    className="flex-1 rounded-lg border border-helios-line/40 bg-helios-surface px-4 py-2.5 font-mono text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
+                    aria-label="Folder path on the server"
+                    className="flex-1 rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
                 />
                 <button
                     type="button"
                     onClick={handleBrowseOpen}
-                    className="rounded-lg border border-helios-line/30 bg-helios-surface px-4 py-2.5 text-sm font-medium text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink"
+                    className="rounded-md border border-helios-line/30 px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
                 >
                     Browse
                 </button>
@@ -231,26 +235,26 @@ export default function LibraryStep({
                     type="button"
                     onClick={() => void addDirectory(dirInput)}
                     disabled={dirInput.trim().length === 0 || addValidating}
-                    className="rounded-lg bg-helios-solar px-4 py-2.5 text-sm font-semibold text-helios-main transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {addValidating ? "Checking…" : "Add"}
                 </button>
             </div>
 
             {addError && (
-                <p role="alert" className="text-xs font-medium text-status-error">
+                <p role="alert" className="text-[13px] text-status-error">
                     {addError}
                 </p>
             )}
 
             {directoriesError && (
-                <p role="alert" className="text-xs font-medium text-status-error">
+                <p role="alert" className="text-[13px] text-status-error">
                     {directoriesError}
                 </p>
             )}
 
             {!directoriesError && previewError && (
-                <p role="alert" className="text-xs font-medium text-status-error">
+                <p role="alert" className="text-[13px] text-status-error">
                     {previewError}
                 </p>
             )}
@@ -259,10 +263,7 @@ export default function LibraryStep({
                 <div className="flex h-[540px] flex-col gap-4 overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface p-4">
                     <div className="shrink-0 flex items-start justify-between gap-4">
                         <div className="min-w-0 space-y-3">
-                            <div className="space-y-1">
-                                <p className="text-xs font-medium uppercase tracking-[0.12em] text-helios-slate/70">
-                                    Server Filesystem
-                                </p>
+                            <div>
                                 <div className="flex items-center gap-2">
                                     <Folder size={16} className="shrink-0 text-helios-solar" />
                                     <p className="truncate text-sm font-medium text-helios-ink">
@@ -297,7 +298,7 @@ export default function LibraryStep({
                                                         className="flex items-center gap-1.5"
                                                     >
                                                         {index > 0 && (
-                                                            <span className="text-helios-slate/50">/</span>
+                                                            <span className="text-helios-slate">/</span>
                                                         )}
                                                         <button
                                                             type="button"
@@ -332,7 +333,7 @@ export default function LibraryStep({
                         </button>
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-helios-line/20 bg-helios-surface-soft/30">
+                    <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain border-y border-helios-line/20">
                         {browse?.warnings.length ? (
                             <div className="border-b border-helios-line/10 px-4 py-3">
                                 {browse.warnings.map((warning) => (
@@ -351,7 +352,7 @@ export default function LibraryStep({
                                 {Array.from({ length: 5 }).map((_, index) => (
                                     <div
                                         key={index}
-                                        className="flex items-center gap-3 rounded-lg border border-helios-line/10 bg-helios-surface px-4 py-3"
+                                        className="flex items-center gap-3 px-4 py-3"
                                     >
                                         <div className="h-4 w-4 rounded bg-helios-line/20" />
                                         <div className="h-3 flex-1 rounded bg-helios-line/20" />
@@ -397,7 +398,7 @@ export default function LibraryStep({
                                             <span className="block truncate text-sm text-helios-ink">
                                                 {entry.name}
                                             </span>
-                                            <span className="block truncate font-mono text-xs text-helios-slate/80">
+                                            <span className="block truncate font-mono text-xs text-helios-slate">
                                                 {entry.path}
                                             </span>
                                         </div>
@@ -411,9 +412,9 @@ export default function LibraryStep({
                         )}
                     </div>
 
-                    <div className="shrink-0 flex flex-col gap-3 rounded-lg border border-helios-line/20 bg-helios-surface-soft/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="shrink-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
-                            <p className="text-xs font-medium text-helios-slate/80">
+                            <p className="text-[13px] text-helios-slate">
                                 Current folder
                             </p>
                             <p className="min-w-0 break-all font-mono text-xs text-helios-slate">
@@ -430,7 +431,7 @@ export default function LibraryStep({
                                 handleBrowseClose();
                             }}
                             disabled={!currentBrowsePath}
-                            className="shrink-0 rounded-lg bg-helios-solar px-4 py-2 text-sm font-semibold text-helios-main transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="shrink-0 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Add this folder
                         </button>
@@ -445,12 +446,17 @@ export default function LibraryStep({
                                 index < directories.length - 1 ? "border-b border-helios-line/10" : ""
                             }`}
                         >
-                            <p
-                                className="min-w-0 flex-1 break-all font-mono text-sm text-helios-slate"
-                                title={dir}
-                            >
-                                {dir}
-                            </p>
+                            <div className="min-w-0 flex-1">
+                                <p
+                                    className="break-all font-mono text-sm text-helios-slate"
+                                    title={dir}
+                                >
+                                    {dir}
+                                </p>
+                                <p className="mt-1 text-xs text-helios-slate">
+                                    {folderPreviewLine(dir, preview, previewLoading)}
+                                </p>
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => removeDirectory(dir)}
@@ -464,12 +470,27 @@ export default function LibraryStep({
                 </div>
             ) : (
                 <div className="py-8 text-center">
-                    <p className="text-sm text-helios-slate/60">No folders added yet</p>
-                    <p className="mt-1 text-sm text-helios-slate/60">
-                        Add a folder above or browse the server filesystem
+                    <p className="text-sm text-helios-ink">No folders added yet</p>
+                    <p className="mt-1 text-sm text-helios-slate">
+                        Type a path above or browse the server.
                     </p>
                 </div>
             )}
         </motion.div>
     );
+}
+
+/** One line under each folder: what the preview found there. */
+function folderPreviewLine(
+    dir: string,
+    preview: FsPreviewResponse | null,
+    loading: boolean,
+): string {
+    if (loading) return "Checking…";
+    const entry = preview?.directories.find((candidate) => candidate.path === dir);
+    if (!entry) return "";
+    if (!entry.exists) return "This folder does not exist on the server.";
+    if (!entry.readable) return "Alchemist cannot read this folder.";
+    const count = preview?.truncated ? `${entry.media_files}+` : `${entry.media_files}`;
+    return entry.media_files === 1 ? "1 video file found" : `${count} video files found`;
 }

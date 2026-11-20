@@ -186,7 +186,7 @@ test("hardware settings save, device-path blur commit, and rollback on failure",
 
   const devicePathInput = page.getByLabel("Explicit Device Path");
   await devicePathInput.fill("/dev/dri/renderD129");
-  await page.getByText("Transcoding Hardware").click();
+  await page.getByText("Detected hardware").click();
   await expect(page.getByText("Hardware settings saved.").first()).toBeVisible();
   expect(savedBodies.at(-1)).toMatchObject({
     preferred_vendor: "amd",

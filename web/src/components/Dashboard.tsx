@@ -1,14 +1,4 @@
 import { useEffect, useState } from "react";
-import {
-    Activity,
-    CheckCircle2,
-    AlertCircle,
-    HardDrive,
-    Database,
-    Zap,
-    Clock3,
-    type LucideIcon,
-} from "lucide-react";
 import { apiJson, isApiError } from "../lib/api";
 import { useEngineStatus } from "../lib/engineStatusStore";
 import { formatBytes, formatDurationHuman, formatRelativeTime } from "../lib/format";
@@ -51,13 +41,6 @@ interface QueueEtaResponse {
     sample_size: number;
 }
 
-interface StatCardProps {
-    label: string;
-    value: number;
-    icon: LucideIcon;
-    colorClass: string;
-}
-
 const DEFAULT_STATS = {
     total: 0,
     completed: 0,
@@ -65,20 +48,6 @@ const DEFAULT_STATS = {
     failed: 0,
     concurrent_limit: 1,
 };
-
-function StatCard({ label, value, icon: Icon, colorClass }: StatCardProps) {
-    return (
-        <div className="px-4 py-3 rounded-lg bg-helios-surface border border-helios-line/30 hover:bg-helios-surface-soft transition-colors">
-            <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-helios-slate flex items-center gap-1.5">
-                    <Icon size={14} className={`${colorClass} opacity-70`} />
-                    {label}
-                </span>
-                <span className={`text-xl font-bold font-mono ${colorClass}`}>{value}</span>
-            </div>
-        </div>
-    );
-}
 
 function isActiveStatus(status: string): boolean {
     return ["analyzing", "encoding", "remuxing", "resuming"].includes(status.toLowerCase());
@@ -89,7 +58,6 @@ function Dashboard() {
     const [activeJobs, setActiveJobs] = useState<Job[]>([]);
     const [jobsLoading, setJobsLoading] = useState(true);
     const [activeJobsLoading, setActiveJobsLoading] = useState(true);
-    const [bundle, setBundle] = useState<SettingsBundleResponse | null>(null);
     const [weekStats, setWeekStats] = useState<{
         bytesSaved: number;
         jobsCompleted: number;
@@ -159,7 +127,6 @@ function Dashboard() {
         void (async () => {
             try {
                 const bundleResponse = await apiJson<SettingsBundleResponse>("/api/settings/bundle");
-                setBundle(bundleResponse);
 
                 if (
                     bundleResponse.settings.scanner.directories.length === 0
@@ -226,15 +193,14 @@ function Dashboard() {
 
     return (
         <div className="flex flex-col gap-5 flex-1 min-h-0 overflow-hidden">
+            <h1 className="sr-only">Dashboard</h1>
 
             {/* Engine paused banner */}
             {engineStatus === "paused" && (
                 <div className="rounded-lg border border-helios-solar/20 bg-helios-solar/10 px-4 py-3 flex items-center gap-3">
-                    <span className="text-helios-solar shrink-0 text-xs font-semibold">ENGINE PAUSED</span>
                     <span className="text-sm text-helios-ink">
-                        Analysis runs automatically. Click{" "}
-                        <span className="font-bold">Start</span>
-                        {" "}in the header to begin encoding.
+                        Encoding is paused. Files are still scanned and analyzed. Press{" "}
+                        <span className="font-semibold">Start</span> at the top to begin.
                     </span>
                 </div>
             )}
@@ -244,9 +210,8 @@ function Dashboard() {
                 className="md:hidden rounded-lg bg-helios-surface border border-helios-line/30 overflow-hidden"
             >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-helios-line/20">
-                    <h3 id="dashboard-active-now-title" className="text-sm font-semibold text-helios-ink flex items-center gap-2">
-                        <Zap size={16} className="text-helios-solar" />
-                        Active Now
+                    <h3 id="dashboard-active-now-title" className="text-sm font-semibold text-helios-ink">
+                        Encoding now
                     </h3>
                     <a href="/jobs" className="text-xs font-medium text-helios-solar hover:underline">
                         Jobs
@@ -260,25 +225,25 @@ function Dashboard() {
                             ))}
                         </div>
                     ) : activeJobs.length === 0 ? (
-                        <div className="py-8 text-center text-sm text-helios-slate/70">
+                        <div className="py-8 text-center text-sm text-helios-slate">
                             No active jobs
                         </div>
                     ) : (
-                        <div className="space-y-2">
+                        <div className="divide-y divide-helios-line/20">
                             {activeJobs.map((job) => {
                                 const progress = Math.max(0, Math.min(100, job.progress ?? 0));
                                 return (
-                                    <div key={job.id} className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-3">
+                                    <div key={job.id} className="px-1 py-3">
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
-                                                <p className="truncate text-sm font-semibold text-helios-ink" title={job.input_path}>
+                                                <p className="truncate text-sm font-medium text-helios-ink" title={job.input_path}>
                                                     {job.input_path.split(/[/\\]/).pop()}
                                                 </p>
                                                 <p className="mt-0.5 text-xs capitalize text-helios-slate">
                                                     {job.status}
                                                 </p>
                                             </div>
-                                            <span className="font-mono text-xs text-helios-solar">
+                                            <span className="font-mono text-[13px] text-helios-slate">
                                                 {progress.toFixed(0)}%
                                             </span>
                                         </div>
@@ -296,14 +261,19 @@ function Dashboard() {
                 </div>
             </section>
 
-            {/* Stat row — compact horizontal strip */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <StatCard label="Active Jobs" value={stats.active} icon={Zap} colorClass="text-helios-solar" />
-                <StatCard label="Completed" value={stats.completed} icon={CheckCircle2} colorClass="text-helios-solar" />
-                <StatCard label="Failed" value={stats.failed} icon={AlertCircle} colorClass="text-status-error" />
-                <div className="hidden md:block">
-                    <StatCard label="Total Processed" value={stats.total} icon={Database} colorClass="text-helios-solar" />
-                </div>
+            {/* One status line. */}
+            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border border-helios-line/30 bg-helios-surface px-5 py-3 text-sm text-helios-slate">
+                <span><span className="font-semibold text-helios-ink">{stats.active}</span> encoding</span>
+                {queueEta && (
+                    <span><span className="font-semibold text-helios-ink">{queueEta.remaining_jobs.toLocaleString()}</span> waiting</span>
+                )}
+                <span><span className="font-semibold text-helios-ink">{stats.completed.toLocaleString()}</span> done</span>
+                <span>
+                    <span className={stats.failed > 0 ? "font-semibold text-status-error" : "font-semibold text-helios-ink"}>
+                        {stats.failed.toLocaleString()}
+                    </span>{" "}
+                    failed
+                </span>
             </div>
 
             {/* Main content row */}
@@ -313,8 +283,7 @@ function Dashboard() {
                 <div className="lg:col-span-2 rounded-lg bg-helios-surface border border-helios-line/30 flex flex-col overflow-hidden">
                     <div className="flex items-center justify-between px-5 py-4 border-b border-helios-line/20">
                         <h3 className="text-sm font-semibold text-helios-ink flex items-center gap-2">
-                            <Activity size={16} className="text-helios-solar" />
-                            Recent Activity
+                            Recent jobs
                         </h3>
                         <a href="/jobs" className="text-xs font-medium text-helios-solar hover:underline">
                             View all
@@ -329,7 +298,7 @@ function Dashboard() {
                             </div>
                         ) : jobs.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-10 gap-2">
-                                <span className="text-sm text-helios-slate/60">
+                                <span className="text-sm text-helios-slate">
                                     No recent activity.
                                 </span>
                                 <a href="/settings" className="text-xs text-helios-solar hover:underline">
@@ -344,24 +313,24 @@ function Dashboard() {
                                         <div className="flex items-center gap-3 min-w-0">
                                             <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                                 s === "completed"
-                                                    ? "bg-helios-solar"
+                                                    ? "bg-status-success"
                                                 : s === "failed"
                                                     ? "bg-status-error"
                                                 : s === "encoding" || s === "analyzing"
-                                                    ? "bg-helios-solar animate-pulse"
+                                                    ? "bg-helios-solar"
                                                 : "bg-helios-slate/40"
                                             }`} />
                                             <div className="flex flex-col min-w-0">
                                                 <span className="text-sm font-medium text-helios-ink truncate" title={job.input_path}>
                                                     {job.input_path.split(/[/\\]/).pop()}
                                                 </span>
-                                                <span className="text-xs text-helios-slate/70">
+                                                <span className="text-xs text-helios-slate">
                                                     {job.status} ·{" "}
                                                     {formatRelativeTime(job.created_at)}
                                                 </span>
                                             </div>
                                         </div>
-                                        <span className="text-xs font-mono text-helios-slate/50 whitespace-nowrap ml-4">
+                                        <span className="text-xs font-mono text-helios-slate whitespace-nowrap ml-4">
                                             #{job.id}
                                         </span>
                                     </div>
@@ -371,119 +340,39 @@ function Dashboard() {
                     </div>
                 </div>
 
-                {/* Right column: weekly savings + bundle stats */}
-                <div className="flex flex-col gap-4 h-full">
-                    <div className="rounded-lg bg-helios-surface border border-helios-line/40 p-6 flex-1 flex flex-col">
-                        <h3 className="text-sm font-semibold text-helios-ink mb-4 flex items-center gap-2">
-                            <HardDrive size={15} className="text-helios-solar" />
-                            Last 7 Days
-                        </h3>
-                        {weekStats ? (
-                            <div className="space-y-3">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">
-                                        Space recovered
-                                    </span>
-                                    <span className="font-bold font-mono text-helios-solar">
-                                        {formatBytes(weekStats.bytesSaved)}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">
-                                        Jobs completed
-                                    </span>
-                                    <span className="font-bold font-mono text-helios-ink">
-                                        {weekStats.jobsCompleted}
-                                    </span>
-                                </div>
-                            </div>
-                        ) : (
-                            <p className="text-xs text-helios-slate/60 italic">
-                                No data yet
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="rounded-lg bg-helios-surface border border-helios-line/40 p-6 space-y-3">
-                        <h3 className="text-sm font-semibold text-helios-ink flex items-center gap-2">
-                            <Clock3 size={15} className="text-helios-solar" />
-                            Queue ETA
-                        </h3>
-                        {queueEtaLoading ? (
-                            <div className="space-y-2">
-                                <div className="h-3 w-28 rounded bg-helios-surface-soft animate-pulse" />
-                                <div className="h-4 w-36 rounded bg-helios-surface-soft animate-pulse" />
-                            </div>
-                        ) : queueEta ? (
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">Remaining</span>
-                                    <span className="font-bold font-mono text-helios-ink">
-                                        {queueEta.remaining_jobs} jobs remaining
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between gap-3 text-xs">
-                                    <span className="text-helios-slate">Estimate</span>
-                                    <span className="text-right font-bold font-mono text-helios-solar">
-                                        {queueEta.remaining_jobs === 0
-                                            ? "Queue is clear"
-                                            : queueEta.est_seconds_remaining !== null
-                                                ? `About ${formatDurationHuman(queueEta.est_seconds_remaining)} left`
-                                                : "Unavailable"}
-                                    </span>
-                                </div>
-                                <p className="text-[11px] leading-4 text-helios-slate/70">
-                                    Based on {queueEta.sample_size} recent completed jobs.
-                                </p>
-                            </div>
-                        ) : (
-                            <p className="text-xs text-helios-slate/60 italic">
-                                ETA unavailable until completed samples exist.
-                            </p>
-                        )}
-                    </div>
-
-                    {/* Config summary */}
-                    {bundle && (
-                        <div className="rounded-lg bg-helios-surface border border-helios-line/40 p-6 space-y-3">
-                            <h3 className="text-sm font-semibold text-helios-ink">Configuration</h3>
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">
-                                        Library roots
-                                    </span>
-                                    <span className="font-medium text-helios-ink font-mono">
-                                        {bundle.settings.scanner.directories.length}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">
-                                        Notification targets
-                                    </span>
-                                    <span className="font-medium text-helios-ink font-mono">
-                                        {bundle.settings.notifications.targets.length}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="text-helios-slate">
-                                        Schedule windows
-                                    </span>
-                                    <span className="font-medium text-helios-ink font-mono">
-                                        {bundle.settings.schedule.windows.length}
-                                    </span>
-                                </div>
-                            </div>
+                {/* Right column: what the queue has done and has left. */}
+                <div className="rounded-lg bg-helios-surface border border-helios-line/30 p-5 space-y-4 self-start">
+                    <h3 className="text-sm font-semibold text-helios-ink">Progress</h3>
+                    <dl className="space-y-2 text-sm">
+                        <div className="flex items-center justify-between gap-3">
+                            <dt className="text-helios-slate">Space saved this week</dt>
+                            <dd className="font-mono text-helios-ink">
+                                {weekStats ? formatBytes(weekStats.bytesSaved) : "None yet"}
+                            </dd>
                         </div>
-                    )}
+                        <div className="flex items-center justify-between gap-3">
+                            <dt className="text-helios-slate">Finished this week</dt>
+                            <dd className="font-mono text-helios-ink">{weekStats ? weekStats.jobsCompleted : 0}</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                            <dt className="text-helios-slate">Time left</dt>
+                            <dd className="text-right font-mono text-helios-ink">
+                                {queueEtaLoading
+                                    ? "…"
+                                    : !queueEta || queueEta.remaining_jobs === 0
+                                        ? "Nothing waiting"
+                                        : queueEta.est_seconds_remaining !== null
+                                            ? `About ${formatDurationHuman(queueEta.est_seconds_remaining)}`
+                                            : "Known after the first few jobs finish"}
+                            </dd>
+                        </div>
+                    </dl>
                 </div>
             </div>
 
             {/* Resource Monitor */}
-            <div className="rounded-lg bg-helios-surface border border-helios-line/40 p-6">
-                <h3 className="text-sm font-semibold text-helios-slate mb-5 flex items-center gap-2">
-                    <Activity size={15} className="text-helios-solar" />
-                    System Health
-                </h3>
+            <div className="rounded-lg bg-helios-surface border border-helios-line/30 p-5">
+                <h3 className="text-sm font-semibold text-helios-ink mb-4">System</h3>
                 <ResourceMonitor />
             </div>
 

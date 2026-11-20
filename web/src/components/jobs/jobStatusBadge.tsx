@@ -1,27 +1,44 @@
 import { cn } from "../../lib/cn";
 
-export function getStatusBadge(status: string) {
-    const styles: Record<string, string> = {
-        queued: "bg-helios-slate/10 text-helios-slate border-helios-slate/20",
-        analyzing: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-        encoding: "bg-helios-solar/10 text-helios-solar border-helios-solar/20 animate-pulse",
-        remuxing: "bg-helios-solar/10 text-helios-solar border-helios-solar/20 animate-pulse",
-        completed: "bg-status-success/10 text-status-success border-status-success/20",
-        failed: "bg-status-error/10 text-status-error border-status-error/20",
-        cancelled: "bg-status-error/10 text-status-error border-status-error/20",
-        skipped: "bg-gray-500/10 text-gray-500 border-gray-500/20",
-        archived: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20",
-        resuming: "bg-helios-solar/10 text-helios-solar border-helios-solar/20 animate-pulse",
-    };
+const STATUS_LABELS: Record<string, string> = {
+    queued: "Queued",
+    analyzing: "Analyzing",
+    encoding: "Encoding",
+    remuxing: "Remuxing",
+    resuming: "Resuming",
+    completed: "Completed",
+    failed: "Failed",
+    cancelled: "Cancelled",
+    skipped: "Skipped",
+    archived: "Archived",
+};
 
+const DOT_STYLES: Record<string, string> = {
+    queued: "bg-helios-slate/60",
+    analyzing: "bg-helios-solar",
+    encoding: "bg-helios-solar",
+    remuxing: "bg-helios-solar",
+    resuming: "bg-helios-solar",
+    completed: "bg-status-success",
+    failed: "bg-status-error",
+    cancelled: "bg-status-warning",
+    skipped: "bg-helios-slate/60",
+    archived: "bg-helios-slate/40",
+};
+
+export function statusLabel(status: string): string {
+    return STATUS_LABELS[status] ?? status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+/** A static coloured dot plus the status word. No pill, no border. */
+export function getStatusBadge(status: string) {
     return (
-        <span
-            className={cn(
-                "px-2.5 py-1 rounded-md text-xs font-medium border capitalize",
-                styles[status] || styles.queued,
-            )}
-        >
-            {status}
+        <span className="inline-flex items-center gap-2 text-sm text-helios-ink">
+            <span
+                aria-hidden
+                className={cn("h-2 w-2 shrink-0 rounded-full", DOT_STYLES[status] ?? DOT_STYLES.queued)}
+            />
+            {statusLabel(status)}
         </span>
     );
 }

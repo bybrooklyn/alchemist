@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Folder, FolderOpen, AlertTriangle, Sparkles } from "lucide-react";
+import { Folder, AlertTriangle } from "lucide-react";
 import { apiJson, isApiError } from "../../lib/api";
 
 interface FsBreadcrumb {
@@ -46,13 +46,13 @@ interface ServerDirectoryPickerProps {
 function mediaBadgeTone(hint: FsDirEntry["media_hint"] | FsRecommendation["media_hint"]) {
     switch (hint) {
         case "high":
-            return "border-emerald-500/20 bg-emerald-500/10 text-emerald-500";
+            return "text-status-success";
         case "medium":
-            return "border-amber-500/20 bg-amber-500/10 text-amber-500";
+            return "text-helios-ink";
         case "low":
-            return "border-helios-line/30 bg-helios-surface text-helios-slate";
+            return "text-helios-slate";
         default:
-            return "border-helios-line/20 bg-helios-surface text-helios-slate/70";
+            return "text-helios-slate";
     }
 }
 
@@ -68,6 +68,19 @@ export default function ServerDirectoryPicker({
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [manualPath, setManualPath] = useState("");
+
+    // Escape closes the picker like every other dialog.
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                onClose();
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [open, onClose]);
 
     const loadBrowse = async (path?: string) => {
         setLoading(true);
@@ -113,53 +126,44 @@ export default function ServerDirectoryPicker({
                 type="button"
                 aria-label="Close directory picker"
                 onClick={onClose}
-                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                className="absolute inset-0 bg-helios-main/80"
             />
 
             <div className="absolute inset-0 flex items-center justify-center px-4 py-6">
-                <div className="w-full max-w-7xl rounded-xl border border-helios-line/30 bg-helios-surface shadow-2xl overflow-hidden flex flex-col max-h-[min(95vh,1000px)]">
+                <div className="w-full max-w-7xl rounded-lg border border-helios-line/30 bg-helios-surface shadow-2xl overflow-hidden flex flex-col max-h-[min(95vh,1000px)]">
                     <div className="border-b border-helios-line/20 px-6 py-5 flex items-start justify-between gap-4">
                         <div>
-                            <div className="flex items-center gap-3">
-                                <div className="rounded-lg bg-helios-solar/10 p-2 text-helios-solar">
-                                    <FolderOpen size={20} />
-                                </div>
-                                <div>
-                                    <h3 className="text-lg font-bold text-helios-ink">{title}</h3>
-                                    <p className="text-sm text-helios-slate">{description}</p>
-                                </div>
-                            </div>
-                            <p className="mt-3 text-xs text-helios-slate">
-                                You are browsing the <span className="font-bold text-helios-ink">server filesystem</span>, not your browser’s local machine.
-                            </p>
+                            <h2 className="text-lg font-semibold text-helios-ink">{title}</h2>
+                            <p className="mt-1 text-sm text-helios-slate">{description} These are folders on the server, not on this computer.</p>
                         </div>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded-lg border border-helios-line/20 px-4 py-2 text-sm font-semibold text-helios-slate hover:bg-helios-surface-soft"
+                            className="rounded-md px-3 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                         >
                             Close
                         </button>
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] flex-1 min-h-0 overflow-hidden">
-                        <aside className="border-r border-helios-line/20 bg-helios-surface-soft/40 px-5 py-5 space-y-5">
+                        <aside className="space-y-6 border-r border-helios-line/20 px-5 py-5">
                             <div className="space-y-2">
-                                <label className="text-xs font-medium text-helios-slate">
-                                    Jump To Server Path
+                                <label htmlFor="server-path-input" className="text-sm text-helios-slate">
+                                    Go to a path
                                 </label>
                                 <div className="flex gap-2">
                                     <input
+                                        id="server-path-input"
                                         type="text"
                                         value={manualPath}
                                         onChange={(e) => setManualPath(e.target.value)}
                                         placeholder="/media/movies"
-                                        className="flex-1 rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-2 font-mono text-sm text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none"
+                                        className="min-w-0 flex-1 rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => void loadBrowse(manualPath)}
-                                        className="rounded-lg bg-helios-solar px-4 py-2 text-sm font-semibold text-helios-main"
+                                        className="rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                     >
                                         Open
                                     </button>
@@ -167,28 +171,25 @@ export default function ServerDirectoryPicker({
                             </div>
 
                             <div className="space-y-3">
-                                <div className="flex items-center gap-2 text-xs font-medium text-helios-slate">
-                                    <Sparkles size={12} />
-                                    Recommended Media Roots
-                                </div>
-                                <div className="space-y-2">
+                                <h3 className="text-sm font-semibold text-helios-ink">Suggested folders</h3>
+                                <div className="divide-y divide-helios-line/20 border-y border-helios-line/20">
                                     {visibleRecommendations.map((recommendation) => (
                                         <button
                                             key={recommendation.path}
                                             type="button"
                                             onClick={() => void loadBrowse(recommendation.path)}
-                                            className="w-full rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-3 text-left hover:border-helios-solar/30 hover:bg-helios-surface-soft transition-all"
+                                            className="w-full px-2 py-3 text-left transition-colors hover:bg-helios-surface-soft"
                                         >
                                             <div className="flex items-start justify-between gap-3">
                                                 <div>
-                                                    <div className="text-sm font-semibold text-helios-ink">{recommendation.label}</div>
-                                                    <div className="text-xs text-helios-slate mt-1 break-all">{recommendation.path}</div>
+                                                    <div className="text-sm font-medium text-helios-ink">{recommendation.label}</div>
+                                                    <div className="mt-0.5 break-all font-mono text-[13px] text-helios-slate">{recommendation.path}</div>
                                                 </div>
-                                                <span className={`rounded-full border px-2 py-1 text-xs font-medium ${mediaBadgeTone(recommendation.media_hint)}`}>
+                                                <span className={`shrink-0 text-[13px] ${mediaBadgeTone(recommendation.media_hint)}`}>
                                                     {recommendation.media_hint}
                                                 </span>
                                             </div>
-                                            <p className="mt-2 text-xs text-helios-slate">{recommendation.reason}</p>
+                                            <p className="mt-1 text-[13px] text-helios-slate">{recommendation.reason}</p>
                                         </button>
                                     ))}
                                 </div>
@@ -197,42 +198,42 @@ export default function ServerDirectoryPicker({
 
                         <section className="px-6 py-5 flex flex-col overflow-y-auto min-h-0">
                             {error && (
-                                <div className="mb-4 rounded-lg border border-status-error/20 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                                <div role="alert" className="mb-4 rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                                     {error}
                                 </div>
                             )}
 
                             {browse && (
                                 <>
-                                    <div className="flex flex-wrap gap-2 mb-4">
+                                    <nav aria-label="Path" className="mb-4 flex flex-wrap items-center gap-1 text-sm">
                                         {browse.breadcrumbs.map((crumb) => (
                                             <button
                                                 key={crumb.path}
                                                 type="button"
                                                 onClick={() => void loadBrowse(crumb.path)}
-                                                className="rounded-full border border-helios-line/20 bg-helios-surface px-3 py-1 text-xs font-semibold text-helios-ink hover:border-helios-solar/30"
+                                                className="rounded px-1.5 py-0.5 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                                             >
                                                 {crumb.label}
                                             </button>
                                         ))}
-                                    </div>
+                                    </nav>
 
-                                    <div className="mb-4 rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-4">
+                                    <div className="mb-6">
                                         <div className="flex items-start justify-between gap-4">
                                             <div>
-                                                <p className="text-xs font-medium text-helios-slate">
-                                                    Current Server Folder
+                                                <p className="text-sm text-helios-slate">
+                                                    Current folder
                                                 </p>
-                                                <p className="mt-2 font-mono text-sm text-helios-ink break-all">
+                                                <p className="mt-1 break-all font-mono text-sm text-helios-ink">
                                                     {browse.path}
                                                 </p>
                                             </div>
                                             <button
                                                 type="button"
                                                 onClick={() => onSelect(browse.path)}
-                                                className="shrink-0 rounded-lg bg-helios-solar px-4 py-2 text-sm font-semibold text-helios-main"
+                                                className="shrink-0 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110"
                                             >
-                                                Use This Folder
+                                                Use this folder
                                             </button>
                                         </div>
                                         {browse.warnings.length > 0 && (
@@ -240,9 +241,9 @@ export default function ServerDirectoryPicker({
                                                 {browse.warnings.map((warning) => (
                                                     <div
                                                         key={warning}
-                                                        className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-500"
+                                                        className="flex items-start gap-2 text-[13px] text-helios-ink"
                                                     >
-                                                        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                                                        <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0 text-status-warning" />
                                                         <span>{warning}</span>
                                                     </div>
                                                 ))}
@@ -251,23 +252,23 @@ export default function ServerDirectoryPicker({
                                     </div>
 
                                     <div className="flex items-center justify-between mb-3">
-                                        <div className="text-xs font-medium text-helios-slate">
-                                            Child Folders
-                                        </div>
-                                        {loading && <div className="text-xs text-helios-slate animate-pulse">Loading…</div>}
+                                        <h3 className="text-sm font-semibold text-helios-ink">
+                                            Folders here
+                                        </h3>
+                                        {loading && <div className="text-[13px] text-helios-slate" aria-live="polite">Loading…</div>}
                                     </div>
 
-                                    <div className="flex-1 overflow-y-auto rounded-lg border border-helios-line/20 bg-helios-surface-soft/30">
+                                    <div className="flex-1 overflow-y-auto rounded-md border border-helios-line/30">
                                         {browse.entries.length === 0 ? (
                                             <div className="flex h-full min-h-[120px] items-center justify-center px-6 text-sm text-helios-slate">
                                                 No child directories were found here.
                                             </div>
                                         ) : (
-                                            <div className="divide-y divide-helios-line/10">
+                                            <div className="divide-y divide-helios-line/20">
                                                 {browse.entries.map((entry) => (
                                                     <div
                                                         key={entry.path}
-                                                        className="flex items-start justify-between gap-4 px-4 py-4 hover:bg-helios-surface/60 transition-colors"
+                                                        className="flex items-start justify-between gap-4 px-4 py-3 transition-colors hover:bg-helios-surface-soft/50"
                                                     >
                                                         <button
                                                             type="button"
@@ -275,26 +276,24 @@ export default function ServerDirectoryPicker({
                                                             className="min-w-0 flex-1 text-left"
                                                         >
                                                             <div className="flex items-center gap-3">
-                                                                <div className="rounded-lg bg-helios-solar/10 p-2 text-helios-solar">
-                                                                    <Folder size={16} />
-                                                                </div>
+                                                                <Folder size={16} aria-hidden className="shrink-0 text-helios-slate" />
                                                                 <div className="min-w-0">
                                                                     <div className="flex items-center gap-2">
-                                                                        <span className="truncate text-sm font-semibold text-helios-ink">{entry.name}</span>
-                                                                        <span className={`rounded-full border px-2 py-1 text-xs font-medium ${mediaBadgeTone(entry.media_hint)}`}>
+                                                                        <span className="truncate text-sm font-medium text-helios-ink">{entry.name}</span>
+                                                                        <span className={`text-[13px] ${mediaBadgeTone(entry.media_hint)}`}>
                                                                             {entry.media_hint}
                                                                         </span>
                                                                         {entry.hidden && (
-                                                                            <span className="rounded-full border border-helios-line/20 px-2 py-1 text-xs font-medium text-helios-slate">
+                                                                            <span className="text-[13px] text-helios-slate">
                                                                                 hidden
                                                                             </span>
                                                                         )}
                                                                     </div>
-                                                                    <div className="mt-1 break-all font-mono text-xs text-helios-slate">
+                                                                    <div className="mt-0.5 break-all font-mono text-[13px] text-helios-slate">
                                                                         {entry.path}
                                                                     </div>
                                                                     {entry.warning && (
-                                                                        <div className="mt-2 text-xs text-amber-500">{entry.warning}</div>
+                                                                        <div className="mt-1 text-[13px] text-status-warning">{entry.warning}</div>
                                                                     )}
                                                                 </div>
                                                             </div>
@@ -302,7 +301,7 @@ export default function ServerDirectoryPicker({
                                                         <button
                                                             type="button"
                                                             onClick={() => onSelect(entry.path)}
-                                                            className="shrink-0 rounded-lg border border-helios-line/20 px-3 py-2 text-xs font-semibold text-helios-ink hover:border-helios-solar/30"
+                                                            className="shrink-0 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                                         >
                                                             Select
                                                         </button>
@@ -315,7 +314,7 @@ export default function ServerDirectoryPicker({
                             )}
 
                             {!browse && loading && (
-                                <div className="flex flex-1 items-center justify-center text-helios-slate animate-pulse">
+                                <div className="flex flex-1 items-center justify-center text-helios-slate" aria-live="polite">
                                     Loading server folders…
                                 </div>
                             )}

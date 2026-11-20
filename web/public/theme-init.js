@@ -18,12 +18,12 @@ function initTheme() {
         var cached = localStorage.getItem("theme");
         document.documentElement.setAttribute(
             "data-color-profile",
-            cached || "helios-orange",
+            cached || "verdigris",
         );
     } catch (e) {
         document.documentElement.setAttribute(
             "data-color-profile",
-            "helios-orange",
+            "verdigris",
         );
     }
 }

@@ -3,7 +3,18 @@
 // Layout.astro so cross-page navigation doesn't flash the default.
 
 export const THEME_STORAGE_KEY = "theme";
-export const DEFAULT_THEME_ID = "helios-orange";
+export const DEFAULT_THEME_ID = "verdigris";
+
+/** Theme ids that were renamed or removed, mapped to what they show now. */
+const THEME_ALIASES: Record<string, string> = {
+    "helios-orange": DEFAULT_THEME_ID,
+};
+
+/** The theme id to show and select for a saved id (handles retired ids). */
+export function resolveThemeId(themeId: string | null | undefined): string {
+    if (!themeId) return DEFAULT_THEME_ID;
+    return THEME_ALIASES[themeId] ?? themeId;
+}
 
 export function applyRootTheme(themeId: string) {
     if (typeof document === "undefined") return;

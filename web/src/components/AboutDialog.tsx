@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, Terminal, Server, Cpu, Activity, ShieldCheck, Box, Download, RefreshCw, type LucideIcon } from "lucide-react";
+import { X, Download, RefreshCw } from "lucide-react";
 import { apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import Modal from "./ui/Modal";
@@ -39,10 +39,10 @@ interface UpdateInstallResponse {
 interface AboutDialogProps {
     isOpen: boolean;
     onClose: () => void;
-    originRect?: DOMRect | null;
+
 }
 
-export default function AboutDialog({ isOpen, onClose, originRect }: AboutDialogProps) {
+export default function AboutDialog({ isOpen, onClose }: AboutDialogProps) {
     const [info, setInfo] = useState<SystemInfo | null>(null);
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [updateLoading, setUpdateLoading] = useState(false);
@@ -109,65 +109,53 @@ export default function AboutDialog({ isOpen, onClose, originRect }: AboutDialog
             open={isOpen}
             onClose={onClose}
             labelledBy="about-dialog-title"
-            maxWidth="max-w-lg"
-            panelClassName="rounded-xl border-helios-line/30 relative"
-            originRect={originRect}
+            maxWidth="max-w-md"
             zIndexBase={50}
         >
-            <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-b from-helios-solar/10 to-transparent pointer-events-none" />
-
-            <div className="p-8 relative">
-                <div className="flex items-center justify-end mb-6">
-                    <button
-                        onClick={onClose}
-                        className="p-2 hover:bg-helios-surface-soft rounded-full text-helios-slate hover:text-helios-ink transition-colors"
-                    >
-                        <X size={20} />
-                    </button>
-                </div>
-
-                <div className="mb-8">
-                    <div className="flex items-center gap-3 mb-1">
-                        <h2 id="about-dialog-title" className="text-3xl font-extrabold text-helios-ink tracking-tight">Alchemist</h2>
-                        {info && (
-                            <span className="px-2 py-0.5 rounded-full bg-helios-solar/10 text-helios-solar text-[10px] font-bold uppercase tracking-wider border border-helios-solar/20">
-                                v{info.version}
-                            </span>
-                        )}
-                    </div>
-                    <p className="text-helios-slate font-medium">Professional Media Transcoding Agent</p>
-                </div>
-
-                {info ? (
-                    <div className="space-y-3">
-                        <InfoRow icon={Terminal} label="Version" value={`v${info.version}`} />
-                        <InfoRow icon={Activity} label="FFmpeg" value={info.ffmpeg_version} />
-                        <InfoRow icon={Server} label="System" value={info.os_version} />
-                        <InfoRow icon={Cpu} label="Hardware" value={`${info.cpu_count} Cores / ${info.total_memory_gb} GB RAM`} />
-                        <InfoRow icon={Box} label="Environment" value={info.is_docker ? "Docker Container" : "Native Host"} />
-                        <InfoRow icon={ShieldCheck} label="Telemetry" value={info.telemetry_enabled ? "Enabled" : "Disabled"} />
-                        {updateInfo && (
-                            <UpdatePanel
-                                updateInfo={updateInfo}
-                                updateLoading={updateLoading}
-                                installing={installing}
-                                onRefresh={refreshUpdateInfo}
-                                onInstall={installUpdate}
-                            />
-                        )}
-                    </div>
-                ) : (
-                    <div className="flex justify-center p-8">
-                        <div className="w-6 h-6 border-2 border-helios-solar border-t-transparent rounded-full animate-spin" />
-                    </div>
-                )}
-
-                <div className="mt-8 pt-6 border-t border-helios-line/10 text-center">
-                    <p className="text-xs text-helios-slate/60">
-                        &copy; {new Date().getFullYear()} Alchemist Contributors. <br />
-                        Released under AGPL-3.0 License.
+            <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5">
+                <div>
+                    <h2 id="about-dialog-title" className="text-lg font-semibold text-helios-ink">Alchemist</h2>
+                    <p className="mt-0.5 text-sm text-helios-slate">
+                        Self-hosted video transcoding
                     </p>
                 </div>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close about dialog"
+                    className="rounded-md p-2 text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink"
+                >
+                    <X size={18} />
+                </button>
+            </div>
+
+            <div className="space-y-5 px-6 pb-6">
+                {info ? (
+                    <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+                        <InfoRow label="Version" value={`v${info.version}`} />
+                        <InfoRow label="FFmpeg" value={info.ffmpeg_version} />
+                        <InfoRow label="System" value={info.os_version} />
+                        <InfoRow label="Hardware" value={`${info.cpu_count} cores, ${info.total_memory_gb} GB RAM`} />
+                        <InfoRow label="Runs in" value={info.is_docker ? "Docker" : "Native host"} />
+                        <InfoRow label="Telemetry" value={info.telemetry_enabled ? "On" : "Off"} />
+                    </dl>
+                ) : (
+                    <p className="text-sm text-helios-slate" aria-live="polite">Loading...</p>
+                )}
+
+                {info && updateInfo && (
+                    <UpdatePanel
+                        updateInfo={updateInfo}
+                        updateLoading={updateLoading}
+                        installing={installing}
+                        onRefresh={refreshUpdateInfo}
+                        onInstall={installUpdate}
+                    />
+                )}
+
+                <p className="border-t border-helios-line/20 pt-4 text-[13px] text-helios-slate">
+                    &copy; {new Date().getFullYear()} Alchemist contributors. Released under AGPL-3.0.
+                </p>
             </div>
         </Modal>
     );
@@ -181,39 +169,35 @@ interface UpdatePanelProps {
     onInstall: () => void;
 }
 
-function titleCase(value: string | null | undefined): string {
+function sentenceCase(value: string | null | undefined): string {
     if (!value) return "Unknown";
-    return value
-        .split("_")
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" ");
+    const words = value.split("_").join(" ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function UpdatePanel({ updateInfo, updateLoading, installing, onRefresh, onInstall }: UpdatePanelProps) {
     const statusLabel = updateInfo.update_available
         ? `v${updateInfo.latest_version ?? "unknown"} available`
         : updateInfo.latest_version
-            ? "Current"
+            ? "Up to date"
             : "No release found";
     const canInstall = updateInfo.update_available && updateInfo.can_self_update;
 
     return (
-        <div className="rounded-xl bg-helios-surface-soft border border-helios-line/10 p-3">
+        <section className="space-y-2 border-t border-helios-line/20 pt-4">
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <p className="text-xs font-medium text-helios-slate">
-                        {titleCase(updateInfo.channel)} Updates
-                    </p>
-                    <p className="text-sm font-bold text-helios-ink">{statusLabel}</p>
-                    <p className="mt-1 text-xs text-helios-slate">
-                        {titleCase(updateInfo.install_type)} install · {titleCase(updateInfo.verification_status)}
+                    <h3 className="text-sm font-semibold text-helios-ink">Updates</h3>
+                    <p className="mt-0.5 text-sm text-helios-ink">{statusLabel}</p>
+                    <p className="mt-0.5 text-[13px] text-helios-slate">
+                        {sentenceCase(updateInfo.channel)} channel, {sentenceCase(updateInfo.install_type).toLowerCase()} install, {sentenceCase(updateInfo.verification_status).toLowerCase()}
                     </p>
                 </div>
                 <button
                     type="button"
                     onClick={onRefresh}
                     disabled={updateLoading || installing}
-                    className="rounded-lg border border-helios-line/20 p-2 text-helios-slate hover:text-helios-ink disabled:opacity-50"
+                    className="rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink disabled:opacity-50"
                     aria-label="Check for updates"
                     title="Check for updates"
                 >
@@ -222,60 +206,51 @@ function UpdatePanel({ updateInfo, updateLoading, installing, onRefresh, onInsta
             </div>
 
             {updateInfo.guidance && (
-                <p className="mt-2 text-xs text-helios-slate">{updateInfo.guidance}</p>
+                <p className="text-sm text-helios-slate">{updateInfo.guidance}</p>
             )}
             {updateInfo.guidance_command && (
-                <code className="mt-2 block rounded-lg border border-helios-line/20 bg-helios-main/60 px-3 py-2 text-xs text-helios-ink break-all">
+                <code className="block break-all rounded-md bg-helios-main px-3 py-2 font-mono text-[13px] text-helios-ink">
                     {updateInfo.guidance_command}
                 </code>
             )}
             {updateInfo.verification_error && (
-                <p className="mt-2 text-xs text-amber-500">{updateInfo.verification_error}</p>
+                <p className="text-sm text-status-warning">{updateInfo.verification_error}</p>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-                {canInstall && (
-                    <button
-                        type="button"
-                        onClick={onInstall}
-                        disabled={installing}
-                        className="inline-flex items-center gap-2 rounded-lg bg-helios-solar px-3 py-2 text-xs font-bold text-helios-main hover:opacity-90 disabled:opacity-50"
-                    >
-                        <Download size={14} />
-                        {installing ? "Starting..." : "Drain and Install"}
-                    </button>
-                )}
-                {updateInfo.update_available && updateInfo.release_url && (
-                    <a
-                        href={updateInfo.release_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-lg border border-helios-line/20 px-3 py-2 text-xs font-bold text-helios-ink hover:bg-helios-surface"
-                    >
-                        Release Notes
-                    </a>
-                )}
-            </div>
-        </div>
+            {(canInstall || (updateInfo.update_available && updateInfo.release_url)) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {canInstall && (
+                        <button
+                            type="button"
+                            onClick={onInstall}
+                            disabled={installing}
+                            className="inline-flex items-center gap-2 rounded-md bg-helios-solar px-3 py-1.5 text-sm font-medium text-helios-main hover:brightness-110 disabled:opacity-50"
+                        >
+                            <Download size={14} />
+                            {installing ? "Starting..." : "Drain and install"}
+                        </button>
+                    )}
+                    {updateInfo.update_available && updateInfo.release_url && (
+                        <a
+                            href={updateInfo.release_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                        >
+                            Release notes
+                        </a>
+                    )}
+                </div>
+            )}
+        </section>
     );
 }
 
-interface InfoRowProps {
-    icon: LucideIcon;
-    label: string;
-    value: string;
-}
-
-function InfoRow({ icon: Icon, label, value }: InfoRowProps) {
+function InfoRow({ label, value }: { label: string; value: string }) {
     return (
-        <div className="flex items-center justify-between p-3 rounded-xl bg-helios-surface-soft border border-helios-line/5 hover:border-helios-line/20 hover:bg-helios-surface-soft/80 transition-all duration-200 group">
-            <div className="flex items-center gap-3">
-                <div className="p-1.5 rounded-lg bg-helios-slate/5 text-helios-slate group-hover:text-helios-solar transition-colors">
-                    <Icon size={16} />
-                </div>
-                <span className="text-sm font-semibold text-helios-slate/80">{label}</span>
-            </div>
-            <span className="text-sm font-bold text-helios-ink font-mono break-all text-right max-w-[60%] selection:bg-helios-solar/30">{value}</span>
-        </div>
+        <>
+            <dt className="text-helios-slate">{label}</dt>
+            <dd className="min-w-0 break-all font-mono text-[13px] leading-5 text-helios-ink">{value}</dd>
+        </>
     );
 }

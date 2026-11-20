@@ -141,7 +141,7 @@ test("setup shows a persistent inline alert and no telemetry control", async ({ 
   await page.getByPlaceholder("admin").fill("playwright");
   await page.getByPlaceholder("Choose a strong password").fill("playwright-password");
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("heading", { name: "Library Selection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
 
   const alert = page.getByRole("alert").first();
@@ -263,8 +263,8 @@ test("setup polls hardware until the review step can complete", async ({ page })
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
 
-  const completeButton = page.getByRole("button", { name: "Complete Setup" });
-  await expect(page.getByRole("heading", { name: "Final Review" })).toBeVisible();
+  const completeButton = page.getByRole("button", { name: "Finish setup" });
+  await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
   await expect(page.getByText("Waiting for hardware detection to finish.")).toBeVisible();
   await expect(completeButton).toBeDisabled();
   await expect(completeButton).toBeEnabled({ timeout: 10000 });
@@ -359,7 +359,7 @@ test("setup surfaces preview failures inline and blocks leaving the library step
 
   await expect(page.getByText("Preview path is not readable by the server.")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("heading", { name: "Library Selection" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Processing" })).toHaveCount(0);
 });
 
@@ -499,8 +499,8 @@ test("setup completes directly without an intermediate scan step", async ({ page
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
 
-  await expect(page.getByRole("heading", { name: "Final Review" })).toBeVisible();
-  await page.getByRole("button", { name: "Complete Setup" }).click();
+  await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Finish setup" }).click();
 
   await page.waitForURL((url) => !url.pathname.includes("/setup"));
   await expect(page.getByRole("button", { name: "Enter Dashboard" })).toHaveCount(0);
@@ -636,7 +636,7 @@ test("setup submits h264 as a valid output codec", async ({ page }) => {
   await page.getByRole("button", { name: "H.264" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Complete Setup" }).click();
+  await page.getByRole("button", { name: "Finish setup" }).click();
   await page.waitForURL((url) => !url.pathname.includes("/setup"));
 
   expect((submittedBody?.settings as { transcode?: { output_codec?: string } })?.transcode?.output_codec).toBe("h264");

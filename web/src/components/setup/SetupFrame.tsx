@@ -1,9 +1,8 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import clsx from "clsx";
 import { SETUP_STEP_COUNT } from "./constants";
-import { showToast } from "../../lib/toast";
 
 interface SetupFrameProps {
     step: number;
@@ -17,11 +16,12 @@ interface SetupFrameProps {
 }
 
 export default function SetupFrame({ step, configMutable, canComplete, error, submitting, onBack, onNext, children }: SetupFrameProps) {
+    // The banner below is the one place a setup error is shown; a toast as
+    // well only repeated it. Each step starts at the top of the page.
+    const scrollRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (error) {
-            showToast({ kind: "error", title: "Setup", message: error });
-        }
-    }, [error]);
+        scrollRef.current?.scrollTo({ top: 0 });
+    }, [step]);
 
     return (
         <div className="flex flex-col flex-1 min-h-0">
@@ -51,7 +51,7 @@ export default function SetupFrame({ step, configMutable, canComplete, error, su
             )}
 
             {/* Step content */}
-            <div className="flex-1 overflow-y-auto">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto">
                 <div className="max-w-6xl mx-auto px-6 py-8">
                     {/* Persistent error banner — the scroll/announce target */}
                     {error && step > 0 && (
@@ -73,7 +73,7 @@ export default function SetupFrame({ step, configMutable, canComplete, error, su
             {/* Navigation footer */}
             {step > 0 && step < 6 && (
                 <div className="shrink-0 border-t border-helios-line/20
-                    bg-helios-surface/50 px-6 py-4">
+                    px-6 py-4">
                     <div className="max-w-6xl mx-auto flex items-center
                         justify-between gap-4">
                         <button
@@ -81,32 +81,32 @@ export default function SetupFrame({ step, configMutable, canComplete, error, su
                             onClick={onBack}
                             disabled={step === 1 || submitting}
                             className={clsx(
-                                "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                                "rounded-md px-4 py-2 text-sm transition-colors",
                                 step === 1
-                                    ? "text-helios-slate/30 cursor-not-allowed"
+                                    ? "invisible"
                                     : "text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                             )}
                         >
                             Back
                         </button>
                         <div className="flex items-center gap-3">
-                            <span className="text-xs text-helios-slate/50">
+                            <span className="text-[13px] text-helios-slate">
                                 Step {step} of {SETUP_STEP_COUNT}
                             </span>
                             <button
                                 type="button"
                                 onClick={onNext}
                                 disabled={submitting || !configMutable || !canComplete}
-                                className="flex items-center gap-2 rounded-lg
-                                    bg-helios-solar px-6 py-2.5 text-sm
-                                    font-semibold text-helios-main
-                                    hover:opacity-90 transition-opacity
+                                className="flex items-center gap-2 rounded-md
+                                    bg-helios-solar px-5 py-2 text-sm
+                                    font-medium text-helios-main
+                                    hover:brightness-110
                                     disabled:opacity-50"
                             >
                                 {submitting
                                     ? "Working..."
                                     : step === 5
-                                        ? "Complete Setup"
+                                        ? "Finish setup"
                                         : "Next"}
                                 {!submitting && <ArrowRight size={16} />}
                             </button>

@@ -32,7 +32,7 @@ test("skipped tab shows only skipped jobs", async ({ page }) => {
   const skippedTab = page.getByRole("button", { name: /^Skipped$/i });
   await skippedTab.click();
 
-  await expect(skippedTab).toHaveClass(/bg-helios-surface-soft/);
+  await expect(skippedTab).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => requests.some((request) => request.status === "skipped")).toBe(true);
   await expect(page.getByText("No jobs found")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -193,7 +193,8 @@ test("saved job views apply filters and persist custom views", async ({ page }) 
   });
 
   await page.goto("/jobs");
-  await page.getByRole("button", { name: "Needs Review", exact: true }).click();
+  await page.getByRole("button", { name: "Views" }).click();
+  await page.getByRole("menuitem", { name: "Needs Review", exact: true }).click();
 
   await expect.poll(() =>
     requests.some((request) =>
@@ -204,12 +205,16 @@ test("saved job views apply filters and persist custom views", async ({ page }) 
     )
   ).toBe(true);
 
-  await page.getByRole("button", { name: /Save View/i }).click();
+  // The menu button now shows the applied view's name.
+  await page.getByRole("button", { name: "Needs Review", exact: true }).click();
+  await page.getByRole("menuitem", { name: /Save current view/i }).click();
   const saveViewDialog = page.getByRole("dialog", { name: "Save view" });
   await saveViewDialog.locator("#save-view-name").fill(" Review Queue ");
   await saveViewDialog.getByRole("button", { name: "Save view", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Review Queue", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Review Queue", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Review Queue", exact: true })).toBeVisible();
   await expect.poll(() => {
     if (!persistedValue) {
       return false;

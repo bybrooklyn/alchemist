@@ -1,17 +1,8 @@
 import { useState, useEffect } from "react";
-import {
-    Cpu,
-    Save,
-    Video,
-    Gauge,
-    Zap,
-    Scale,
-    Film
-} from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import { cn } from "../lib/cn";
-import { ToggleSwitch } from "./ui/FormControls";
+import { ToggleRow } from "./ui/FormControls";
 import Button from "./ui/Button";
 import SkeletonList from "./ui/Skeleton";
 
@@ -36,6 +27,68 @@ interface TranscodeSettingsPayload {
     };
 }
 
+const FIELD_CLASS =
+    "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+
+interface SegmentOption<T extends string> {
+    value: T;
+    label: string;
+    description: string;
+}
+
+const CODEC_OPTIONS: SegmentOption<TranscodeSettingsPayload["output_codec"]>[] = [
+    { value: "av1", label: "AV1", description: "Smallest files. Needs an AV1 encoder." },
+    { value: "hevc", label: "HEVC", description: "Plays almost everywhere. Fast on most GPUs." },
+    { value: "h264", label: "H.264", description: "Plays on anything. Larger files." },
+];
+
+const PROFILE_OPTIONS: SegmentOption<TranscodeSettingsPayload["quality_profile"]>[] = [
+    { value: "speed", label: "Speed", description: "Faster encodes, slightly larger files." },
+    { value: "balanced", label: "Balanced", description: "A middle ground between speed and size." },
+    { value: "quality", label: "Quality", description: "Slower encodes, best quality for the size." },
+];
+
+const HDR_OPTIONS: SegmentOption<TranscodeSettingsPayload["hdr_mode"]>[] = [
+    { value: "preserve", label: "Keep HDR", description: "HDR metadata and colour space are kept as they are." },
+    { value: "tonemap", label: "Tonemap to SDR", description: "HDR is converted to SDR so it plays on any screen." },
+];
+
+function SegmentedControl<T extends string>({
+    options,
+    value,
+    onChange,
+    labelledBy,
+}: {
+    options: SegmentOption<T>[];
+    value: T;
+    onChange: (value: T) => void;
+    labelledBy: string;
+}) {
+    return (
+        <div role="group" aria-labelledby={labelledBy} className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+            {options.map((option) => {
+                const selected = option.value === value;
+                return (
+                    <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => onChange(option.value)}
+                        className={cn(
+                            "rounded px-3 py-1.5 text-sm transition-colors",
+                            selected
+                                ? "bg-helios-surface-soft font-medium text-helios-ink"
+                                : "text-helios-slate hover:text-helios-ink"
+                        )}
+                    >
+                        {option.label}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
 const defaultStreamRules: TranscodeSettingsPayload["stream_rules"] = {
     strip_audio_by_title: [],
     keep_audio_languages: [],
@@ -51,19 +104,19 @@ function parseCommaSeparatedList(value: string): string[] {
         .filter((entry) => entry.length > 0);
 }
 
-function CommaSeparatedInput({ 
-    value, 
-    onChange, 
+function CommaSeparatedInput({
+    id,
+    value,
+    onChange,
     placeholder,
-    className 
-}: { 
-    value: string[]; 
-    onChange: (val: string[]) => void; 
+}: {
+    id?: string;
+    value: string[];
+    onChange: (val: string[]) => void;
     placeholder?: string;
-    className?: string;
 }) {
     const [draft, setDraft] = useState(value.join(", "));
-    
+
     // Sync draft if external value changes completely
     useEffect(() => {
         const currentParsed = parseCommaSeparatedList(draft);
@@ -74,6 +127,7 @@ function CommaSeparatedInput({
 
     return (
         <input
+            id={id}
             type="text"
             value={draft}
             onChange={(e) => {
@@ -82,10 +136,7 @@ function CommaSeparatedInput({
                 onChange(parseCommaSeparatedList(newVal));
             }}
             placeholder={placeholder}
-            className={cn(
-                "w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all",
-                className
-            )}
+            className={FIELD_CLASS}
         />
     );
 }
@@ -95,7 +146,6 @@ export default function TranscodeSettings() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState(false);
 
     useEffect(() => {
         void fetchSettings();
@@ -120,16 +170,13 @@ export default function TranscodeSettings() {
         if (!settings) return;
         setSaving(true);
         setError("");
-        setSuccess(false);
 
         try {
             await apiAction("/api/settings/transcode", {
                 method: "POST",
                 body: JSON.stringify(settings),
             });
-            setSuccess(true);
             showToast({ kind: "success", title: "Transcoding", message: "Transcode settings saved." });
-            setTimeout(() => setSuccess(false), 3000);
         } catch (err) {
             const message = isApiError(err) ? err.message : "Failed to save settings.";
             setError(message);
@@ -140,11 +187,11 @@ export default function TranscodeSettings() {
     };
 
     if (loading) {
-        return <SkeletonList count={5} itemClassName="h-14 w-full" className="p-8" />;
+        return <SkeletonList count={5} itemClassName="h-10 w-full" />;
     }
 
     if (!settings) {
-        return <div className="p-8 text-status-error">Failed to load settings.</div>;
+        return <div className="text-sm text-status-error">Failed to load settings.</div>;
     }
 
     const commentaryShortcutEnabled = commentaryShortcutKeywords.every((keyword) =>
@@ -166,118 +213,58 @@ export default function TranscodeSettings() {
     };
 
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex items-center justify-between pb-2 border-b border-helios-line/10">
-                <div>
-                    <h3 className="text-base font-bold text-helios-ink tracking-tight">Transcoding Engine</h3>
-                    <p className="text-xs text-helios-slate mt-0.5">Configure encoder behavior and performance limits.</p>
-                </div>
-                <div className="p-2 bg-helios-solar/10 rounded-lg text-helios-solar">
-                    <Cpu size={20} />
-                </div>
-            </div>
-
+        <div className="space-y-8">
             {error && (
-                <div className="p-4 bg-status-error/10 border border-status-error/20 text-status-error rounded-lg text-sm font-semibold">
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
                 </div>
             )}
 
-            {success && (
-                <div className="p-4 bg-green-500/10 border border-green-500/20 text-green-500 rounded-lg text-sm font-semibold">
-                    Settings saved successfully.
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Output</h3>
+                <div className="space-y-1.5">
+                    <p id="transcode-codec-label" className="text-sm text-helios-slate">Preferred codec</p>
+                    <SegmentedControl
+                        labelledBy="transcode-codec-label"
+                        options={CODEC_OPTIONS}
+                        value={settings.output_codec}
+                        onChange={(value) => setSettings({ ...settings, output_codec: value })}
+                    />
+                    <p className="text-[13px] text-helios-slate">
+                        {CODEC_OPTIONS.find((option) => option.value === settings.output_codec)?.description}
+                    </p>
                 </div>
-            )}
-
-            <div className="grid gap-6 md:grid-cols-2">
-                {/* Codec Selection */}
-                <div className="md:col-span-2 space-y-3">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Video size={14} /> Preferred Codec
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <button
-                            onClick={() => setSettings({ ...settings, output_codec: "av1" })}
-                            className={cn(
-                                "flex flex-col items-center gap-2 p-4 rounded-lg border transition-all",
-                                settings.output_codec === "av1"
-                                    ? "bg-helios-solar/10 border-helios-solar text-helios-ink shadow-sm ring-1 ring-helios-solar/20"
-                                    : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                            )}
-                        >
-                            <span className="font-bold text-lg">AV1</span>
-                            <span className="text-xs text-center opacity-70">Best compression, depends on encoder availability.</span>
-                        </button>
-                        <button
-                            onClick={() => setSettings({ ...settings, output_codec: "hevc" })}
-                            className={cn(
-                                "flex flex-col items-center gap-2 p-4 rounded-lg border transition-all",
-                                settings.output_codec === "hevc"
-                                    ? "bg-helios-solar/10 border-helios-solar text-helios-ink shadow-sm ring-1 ring-helios-solar/20"
-                                    : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                            )}
-                        >
-                            <span className="font-bold text-lg">HEVC (H.265)</span>
-                            <span className="text-xs text-center opacity-70">Broad compatibility, faster hardware encoding.</span>
-                        </button>
-                        <button
-                            onClick={() => setSettings({ ...settings, output_codec: "h264" })}
-                            className={cn(
-                                "flex flex-col items-center gap-2 p-4 rounded-lg border transition-all",
-                                settings.output_codec === "h264"
-                                    ? "bg-helios-solar/10 border-helios-solar text-helios-ink shadow-sm ring-1 ring-helios-solar/20"
-                                    : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                            )}
-                        >
-                            <span className="font-bold text-lg">H.264</span>
-                            <span className="text-xs text-center opacity-70">Maximum compatibility, larger files.</span>
-                        </button>
-                    </div>
+                <div className="space-y-1.5">
+                    <p id="transcode-profile-label" className="text-sm text-helios-slate">Quality profile</p>
+                    <SegmentedControl
+                        labelledBy="transcode-profile-label"
+                        options={PROFILE_OPTIONS}
+                        value={settings.quality_profile}
+                        onChange={(value) => setSettings({ ...settings, quality_profile: value })}
+                    />
+                    <p className="text-[13px] text-helios-slate">
+                        {PROFILE_OPTIONS.find((option) => option.value === settings.quality_profile)?.description}
+                    </p>
                 </div>
-
-                {/* Quality Profile */}
-                <div className="md:col-span-2 space-y-3 pt-4">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Gauge size={14} /> Quality Profile
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {(["speed", "balanced", "quality"] as const).map((profile) => (
-                            <button
-                                key={profile}
-                                onClick={() => setSettings({ ...settings, quality_profile: profile })}
-                                className={cn(
-                                    "flex flex-col items-center justify-center p-3 rounded-md border transition-all h-20",
-                                    settings.quality_profile === profile
-                                        ? "bg-helios-solar/10 border-helios-solar text-helios-ink font-bold shadow-sm"
-                                        : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                                )}
-                            >
-                                <span className="capitalize">{profile}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="md:col-span-2 flex items-center justify-between rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4">
-                    <div>
-                        <p className="text-xs font-medium text-helios-slate">Allow Fallback</p>
-                        <p className="text-xs text-helios-slate mt-1">If preferred codec is unavailable, use the best available fallback.</p>
-                    </div>
-                    <ToggleSwitch
+                <div className="divide-y divide-helios-line/20">
+                    <ToggleRow
+                        title="Allow fallback"
+                        body="Use the best available codec when the preferred one has no encoder."
                         checked={settings.allow_fallback}
                         onChange={(checked) => setSettings({ ...settings, allow_fallback: checked })}
-                        label="Allow Fallback"
                     />
                 </div>
+            </section>
 
-                <div className="md:col-span-2 space-y-3 pt-2">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Film size={14} /> Subtitle Handling
-                    </label>
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Subtitles and audio</h3>
+                <div className="space-y-1.5">
+                    <label htmlFor="transcode-subtitle-mode" className="block text-sm text-helios-slate">Subtitles</label>
                     <select
+                        id="transcode-subtitle-mode"
                         value={settings.subtitle_mode}
                         onChange={(e) => setSettings({ ...settings, subtitle_mode: e.target.value as TranscodeSettingsPayload["subtitle_mode"] })}
-                        className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                        className={FIELD_CLASS}
                     >
                         <option value="copy">Copy subtitles</option>
                         <option value="none">Drop subtitles</option>
@@ -285,259 +272,218 @@ export default function TranscodeSettings() {
                         <option value="extract">Extract sidecar subtitles</option>
                     </select>
                     {settings.subtitle_mode === "extract" && (
-                        <p className="text-xs text-helios-slate leading-relaxed mt-1">
-                            Text-based subtitle tracks (SRT, ASS, VTT) will be extracted as separate files alongside the output.
-                            Image-based subtitles (Blu-ray PGS, DVD) cannot be extracted and will be dropped.
+                        <p className="text-[13px] leading-relaxed text-helios-slate">
+                            Text subtitles (SRT, ASS, VTT) are saved as separate files. Image subtitles (PGS, DVD) can't be extracted and are dropped.
                         </p>
                     )}
                 </div>
 
-                <div className="md:col-span-2 space-y-4 pt-2">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Film size={14} /> Stream Rules
-                    </label>
-
-                    <div className="flex items-center justify-between rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4">
-                        <div>
-                            <p className="text-xs font-medium text-helios-slate">Strip commentary tracks</p>
-                            <p className="text-xs text-helios-slate mt-1">Adds built-in title keywords for common commentary tracks.</p>
-                        </div>
-                        <ToggleSwitch
-                            checked={commentaryShortcutEnabled}
-                            label="Strip commentary tracks"
-                            onChange={(checked) => {
-                                if (checked) {
-                                    const nextKeywords = [...settings.stream_rules.strip_audio_by_title];
-                                    for (const keyword of commentaryShortcutKeywords) {
-                                        if (
-                                            !nextKeywords.some(
-                                                (entry) => entry.trim().toLowerCase() === keyword
-                                            )
-                                        ) {
-                                            nextKeywords.push(keyword);
-                                        }
+                <div className="divide-y divide-helios-line/20">
+                    <ToggleRow
+                        title="Strip commentary tracks"
+                        body="Adds the keywords “commentary” and “director” to the list below."
+                        checked={commentaryShortcutEnabled}
+                        onChange={(checked) => {
+                            if (checked) {
+                                const nextKeywords = [...settings.stream_rules.strip_audio_by_title];
+                                for (const keyword of commentaryShortcutKeywords) {
+                                    if (
+                                        !nextKeywords.some(
+                                            (entry) => entry.trim().toLowerCase() === keyword
+                                        )
+                                    ) {
+                                        nextKeywords.push(keyword);
                                     }
-                                    updateStreamRules({ strip_audio_by_title: nextKeywords });
-                                    return;
                                 }
-
-                                updateStreamRules({
-                                    strip_audio_by_title:
-                                        settings.stream_rules.strip_audio_by_title.filter(
-                                            (entry) =>
-                                                !commentaryShortcutKeywords.includes(
-                                                    entry.trim().toLowerCase()
-                                                )
-                                        ),
-                                });
-                            }}
-                        />
-                    </div>
-
-                    <div className="space-y-3">
-                        <label className="text-xs font-medium text-helios-slate">
-                            Strip Audio Tracks By Title Keyword
-                        </label>
-                        <input
-                            type="text"
-                            value={settings.stream_rules.strip_audio_by_title.join(", ")}
-                            onChange={(e) =>
-                                updateStreamRules({
-                                    strip_audio_by_title: parseCommaSeparatedList(e.target.value),
-                                })
+                                updateStreamRules({ strip_audio_by_title: nextKeywords });
+                                return;
                             }
-                            placeholder="commentary, director's commentary"
-                            className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                        />
-                        <p className="text-xs text-helios-slate ml-1">
-                            Audio tracks whose title contains any of these words will be removed. Separate multiple keywords with commas.
-                        </p>
-                    </div>
 
-                    <div className="space-y-3">
-                        <label className="text-xs font-medium text-helios-slate">
-                            Keep Only These Audio Languages
-                        </label>
-                        <CommaSeparatedInput
-                            value={settings.stream_rules.keep_audio_languages}
-                            onChange={(val) =>
-                                updateStreamRules({
-                                    keep_audio_languages: val,
-                                })
-                            }
-                            placeholder="eng, jpn"
-                        />
-                        <p className="text-xs text-helios-slate ml-1">
-                            Only keep audio tracks matching these language codes. Tracks with no language tag are always kept. Leave blank to keep all languages.
-                        </p>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4">
-                        <div>
-                            <p className="text-xs font-medium text-helios-slate">Keep only default audio track</p>
-                            <p className="text-xs text-helios-slate mt-1">Strip all audio tracks except the one marked as default by the source file.</p>
-                        </div>
-                        <ToggleSwitch
-                            checked={settings.stream_rules.keep_only_default_audio}
-                            onChange={(checked) =>
-                                updateStreamRules({
-                                    keep_only_default_audio: checked,
-                                })
-                            }
-                            label="Keep only default audio track"
-                        />
-                    </div>
+                            updateStreamRules({
+                                strip_audio_by_title:
+                                    settings.stream_rules.strip_audio_by_title.filter(
+                                        (entry) =>
+                                            !commentaryShortcutKeywords.includes(
+                                                entry.trim().toLowerCase()
+                                            )
+                                    ),
+                            });
+                        }}
+                    />
+                    <ToggleRow
+                        title="Keep only the default audio track"
+                        body="Drop every audio track except the one the source marks as default."
+                        checked={settings.stream_rules.keep_only_default_audio}
+                        onChange={(checked) =>
+                            updateStreamRules({
+                                keep_only_default_audio: checked,
+                            })
+                        }
+                    />
                 </div>
 
-                {/* HDR + Tonemapping */}
-                <div className="md:col-span-2 space-y-3 pt-2">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Film size={14} /> HDR Handling
+                <div className="space-y-1.5">
+                    <label htmlFor="transcode-strip-titles" className="block text-sm text-helios-slate">
+                        Remove audio tracks whose title contains
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <button
-                            onClick={() => setSettings({ ...settings, hdr_mode: "preserve" })}
-                            className={cn(
-                                "flex flex-col items-center gap-2 p-4 rounded-lg border transition-all",
-                                settings.hdr_mode === "preserve"
-                                    ? "bg-helios-solar/10 border-helios-solar text-helios-ink shadow-sm ring-1 ring-helios-solar/20"
-                                    : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                            )}
-                        >
-                            <span className="font-bold text-sm">Preserve HDR</span>
-                            <span className="text-xs text-center opacity-70">Keep HDR metadata and color space intact.</span>
-                        </button>
-                        <button
-                            onClick={() => setSettings({ ...settings, hdr_mode: "tonemap" })}
-                            className={cn(
-                                "flex flex-col items-center gap-2 p-4 rounded-lg border transition-all",
-                                settings.hdr_mode === "tonemap"
-                                    ? "bg-helios-solar/10 border-helios-solar text-helios-ink shadow-sm ring-1 ring-helios-solar/20"
-                                    : "bg-helios-surface border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                            )}
-                        >
-                            <span className="font-bold text-sm">Tonemap to SDR</span>
-                            <span className="text-xs text-center opacity-70">Convert HDR to SDR for compatibility.</span>
-                        </button>
-                    </div>
+                    <input
+                        id="transcode-strip-titles"
+                        type="text"
+                        value={settings.stream_rules.strip_audio_by_title.join(", ")}
+                        onChange={(e) =>
+                            updateStreamRules({
+                                strip_audio_by_title: parseCommaSeparatedList(e.target.value),
+                            })
+                        }
+                        placeholder="commentary, director's commentary"
+                        className={FIELD_CLASS}
+                    />
+                    <p className="text-[13px] text-helios-slate">Separate keywords with commas.</p>
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="transcode-keep-languages" className="block text-sm text-helios-slate">
+                        Keep only these audio languages
+                    </label>
+                    <CommaSeparatedInput
+                        id="transcode-keep-languages"
+                        value={settings.stream_rules.keep_audio_languages}
+                        onChange={(val) =>
+                            updateStreamRules({
+                                keep_audio_languages: val,
+                            })
+                        }
+                        placeholder="eng, jpn"
+                    />
+                    <p className="text-[13px] text-helios-slate">
+                        Language codes. Untagged tracks are always kept. Leave blank to keep every language.
+                    </p>
+                </div>
+            </section>
+
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">HDR</h3>
+                <div className="space-y-1.5">
+                    <p id="transcode-hdr-label" className="text-sm text-helios-slate">HDR handling</p>
+                    <SegmentedControl
+                        labelledBy="transcode-hdr-label"
+                        options={HDR_OPTIONS}
+                        value={settings.hdr_mode}
+                        onChange={(value) => setSettings({ ...settings, hdr_mode: value })}
+                    />
+                    <p className="text-[13px] text-helios-slate">
+                        {HDR_OPTIONS.find((option) => option.value === settings.hdr_mode)?.description}
+                    </p>
                 </div>
 
                 {settings.hdr_mode === "tonemap" && (
-                    <>
-                        <div className="space-y-3">
-                            <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                                <Gauge size={14} /> Tonemap Algorithm
-                            </label>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="space-y-1.5">
+                            <label htmlFor="transcode-tonemap-algorithm" className="block text-sm text-helios-slate">Tone curve</label>
                             <select
+                                id="transcode-tonemap-algorithm"
                                 value={settings.tonemap_algorithm}
                                 onChange={(e) => setSettings({ ...settings, tonemap_algorithm: e.target.value as TranscodeSettingsPayload["tonemap_algorithm"] })}
-                                className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                                className={FIELD_CLASS}
                             >
                                 <option value="hable">Hable</option>
                                 <option value="mobius">Mobius</option>
                                 <option value="reinhard">Reinhard</option>
                                 <option value="clip">Clip</option>
                             </select>
-                            <p className="text-xs text-helios-slate ml-1">Choose the tone curve for HDR → SDR conversion.</p>
                         </div>
 
-                        <div className="space-y-3">
-                            <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                                <Scale size={14} /> Tonemap Peak (nits)
-                            </label>
+                        <div className="space-y-1.5">
+                            <label htmlFor="transcode-tonemap-peak" className="block text-sm text-helios-slate">Peak brightness (nits)</label>
                             <input
+                                id="transcode-tonemap-peak"
                                 type="number"
                                 min="50"
                                 max="1000"
                                 value={settings.tonemap_peak}
                                 onChange={(e) => setSettings({ ...settings, tonemap_peak: parseFloat(e.target.value) || 100 })}
-                                className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                                className={FIELD_CLASS}
                             />
-                            <p className="text-xs text-helios-slate ml-1">Peak brightness used for tone mapping.</p>
                         </div>
 
-                        <div className="space-y-3">
-                            <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                                <Zap size={14} /> Tonemap Desaturation
-                            </label>
+                        <div className="space-y-1.5">
+                            <label htmlFor="transcode-tonemap-desat" className="block text-sm text-helios-slate">Highlight desaturation</label>
                             <input
+                                id="transcode-tonemap-desat"
                                 type="number"
                                 min="0"
                                 max="1"
                                 step="0.1"
                                 value={settings.tonemap_desat}
                                 onChange={(e) => setSettings({ ...settings, tonemap_desat: parseFloat(e.target.value) || 0 })}
-                                className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                                className={FIELD_CLASS}
                             />
-                            <p className="text-xs text-helios-slate ml-1">Reduce oversaturated highlights after tonemapping.</p>
                         </div>
-                    </>
+                    </div>
                 )}
+            </section>
 
-                {/* Numeric Inputs */}
-                <div className="space-y-3">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Cpu size={14} /> Encoding Threads (libsvtav1/x265)
-                    </label>
-                    <input
-                        type="number"
-                        min="0"
-                        value={settings.threads}
-                        onChange={(e) => setSettings({ ...settings, threads: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                    />
-                    <p className="text-xs text-helios-slate ml-1">Number of threads to allocate for software encoding (0 = Auto).</p>
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Limits</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                        <label htmlFor="transcode-concurrent" className="block text-sm text-helios-slate">Concurrent jobs</label>
+                        <input
+                            id="transcode-concurrent"
+                            type="number"
+                            min="1"
+                            max="8"
+                            value={settings.concurrent_jobs}
+                            onChange={(e) => setSettings({ ...settings, concurrent_jobs: parseInt(e.target.value) || 1 })}
+                            className={FIELD_CLASS}
+                        />
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="transcode-threads" className="block text-sm text-helios-slate">Software encoder threads</label>
+                        <input
+                            id="transcode-threads"
+                            type="number"
+                            min="0"
+                            value={settings.threads}
+                            onChange={(e) => setSettings({ ...settings, threads: parseInt(e.target.value) || 0 })}
+                            className={FIELD_CLASS}
+                        />
+                        <p className="text-[13px] text-helios-slate">For SVT-AV1 and x265. 0 picks automatically.</p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="transcode-min-reduction" className="block text-sm text-helios-slate">Minimum size reduction (%)</label>
+                        <input
+                            id="transcode-min-reduction"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="5"
+                            value={Math.round(settings.size_reduction_threshold * 100)}
+                            onChange={(e) => setSettings({ ...settings, size_reduction_threshold: (parseInt(e.target.value) || 0) / 100 })}
+                            className={FIELD_CLASS}
+                        />
+                        <p className="text-[13px] text-helios-slate">Smaller savings are thrown away and the source is kept.</p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="transcode-min-size" className="block text-sm text-helios-slate">Minimum file size (MB)</label>
+                        <input
+                            id="transcode-min-size"
+                            type="number"
+                            min="0"
+                            value={settings.min_file_size_mb}
+                            onChange={(e) => setSettings({ ...settings, min_file_size_mb: parseInt(e.target.value) || 0 })}
+                            className={FIELD_CLASS}
+                        />
+                    </div>
                 </div>
+            </section>
 
-                <div className="space-y-3">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Zap size={14} /> Concurrent Jobs
-                    </label>
-                    <input
-                        type="number"
-                        min="1"
-                        max="8"
-                        value={settings.concurrent_jobs}
-                        onChange={(e) => setSettings({ ...settings, concurrent_jobs: parseInt(e.target.value) || 1 })}
-                        className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                    />
-                    <p className="text-xs text-helios-slate ml-1">Maximum number of files to process simultaneously.</p>
-                </div>
-
-                <div className="space-y-3">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Scale size={14} /> Min. Reduction (%)
-                    </label>
-                    <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="5"
-                        value={Math.round(settings.size_reduction_threshold * 100)}
-                        onChange={(e) => setSettings({ ...settings, size_reduction_threshold: (parseInt(e.target.value) || 0) / 100 })}
-                        className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                    />
-                    <p className="text-xs text-helios-slate ml-1">Files must shrink by at least this percentage or they are reverted.</p>
-                </div>
-
-                <div className="space-y-3">
-                    <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                        <Film size={14} /> Min. File Size (MB)
-                    </label>
-                    <input
-                        type="number"
-                        min="0"
-                        value={settings.min_file_size_mb}
-                        onChange={(e) => setSettings({ ...settings, min_file_size_mb: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-helios-surface border border-helios-line/30 rounded-lg px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                    />
-                </div>
-            </div>
-
-            <div className="flex justify-end pt-4 border-t border-helios-line/10">
+            <div className="flex justify-end border-t border-helios-line/20 pt-4">
                 <Button onClick={handleSave} disabled={saving}>
-                    <Save size={18} />
-                    {saving ? "Saving..." : "Save Settings"}
+                    {saving ? "Saving..." : "Save settings"}
                 </Button>
             </div>
         </div>

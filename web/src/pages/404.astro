@@ -1,5 +1,4 @@
 ---
-import { Home } from "lucide-react";
 import Layout from "../layouts/Layout.astro";
 import Sidebar from "../components/Sidebar.astro";
 import HeaderActions from "../components/HeaderActions.tsx";
@@ -13,21 +12,20 @@ import HeaderActions from "../components/HeaderActions.tsx";
                 <HeaderActions client:load />
             </div>
             <div class="p-6">
-                <div class="min-h-[60vh] flex items-center justify-center">
-                    <div class="flex flex-col items-center text-center">
-                        <div class="text-8xl font-bold font-mono text-helios-solar">404</div>
-                        <h2 class="mt-4 text-2xl font-semibold text-helios-ink">
+                <div class="flex min-h-[60vh] items-center justify-center">
+                    <div class="flex max-w-sm flex-col items-center text-center">
+                        <p class="font-mono text-sm text-helios-slate">404</p>
+                        <h1 class="mt-2 text-xl font-semibold text-helios-ink">
                             This page doesn't exist
-                        </h2>
-                        <p class="mt-2 max-w-sm text-center text-sm text-helios-slate">
-                            The page you're looking for couldn't be found. It may have moved or the URL might be wrong.
+                        </h1>
+                        <p class="mt-2 text-sm text-helios-slate">
+                            It may have moved, or the address is wrong.
                         </p>
                         <a
                             href="/"
-                            class="inline-flex items-center gap-2 mt-6 bg-helios-solar text-helios-main rounded-lg px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition-opacity"
+                            class="mt-6 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110"
                         >
-                            <Home size={16} />
-                            <span>Go to Dashboard</span>
+                            Go to dashboard
                         </a>
                     </div>
                 </div>

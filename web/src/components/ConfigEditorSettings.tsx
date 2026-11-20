@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, RefreshCw, Save } from "lucide-react";
+import { CheckCircle2, RefreshCw } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import Button from "./ui/Button";
@@ -97,31 +97,28 @@ export default function ConfigEditorSettings() {
     };
 
     if (loading) {
-        return <SkeletonList count={1} itemClassName="h-[520px] w-full" className="p-8" />;
+        return <SkeletonList count={1} itemClassName="h-[520px] w-full" />;
     }
 
     return (
-        <div className="space-y-6" aria-live="polite">
-            <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-wrap gap-2">
-                    <span className="rounded-full border border-helios-line/30 px-3 py-1 text-xs font-medium text-helios-slate">
-                        Source: {sourceOfTruth}
-                    </span>
-                    <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-500">
-                        Projection: {projectionStatus}
-                    </span>
-                </div>
+        <div className="space-y-4" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <p className="text-[13px] text-helios-slate">
+                    The raw config file. Source: <span className="font-mono text-helios-ink">{sourceOfTruth}</span>
+                    {" · "}Sync: <span className="font-mono text-helios-ink">{projectionStatus}</span>
+                </p>
                 <button
+                    type="button"
                     onClick={() => void fetchConfig()}
-                    className="flex items-center gap-2 rounded-lg border border-helios-line/30 bg-helios-surface px-4 py-2 text-sm font-semibold text-helios-ink hover:bg-helios-surface-soft transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink"
                 >
-                    <RefreshCw size={16} />
+                    <RefreshCw size={14} />
                     Reload
                 </button>
             </div>
 
             {error && (
-                <div className="rounded-lg border border-status-error/20 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error">
                     {error}
                 </div>
             )}
@@ -133,54 +130,47 @@ export default function ConfigEditorSettings() {
                     setRawToml(e.target.value);
                     setValidation(null);
                 }}
-                className="min-h-[520px] w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-4 font-mono text-sm leading-6 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                className="min-h-[520px] w-full rounded-md border border-helios-line/30 bg-helios-main px-4 py-3 font-mono text-sm leading-6 text-helios-ink outline-none focus:border-helios-solar"
                 spellCheck={false}
             />
 
             {validation && (
-                <section
-                    aria-labelledby="config-validation-title"
-                    className="rounded-lg border border-helios-line/20 bg-helios-surface/70 p-4"
-                >
-                    <h3 id="config-validation-title" className="flex items-center gap-2 text-sm font-bold text-helios-ink">
-                        <CheckCircle2 size={16} className="text-emerald-500" />
+                <section aria-labelledby="config-validation-title" className="space-y-3 pt-2">
+                    <h3 id="config-validation-title" className="flex items-center gap-2 text-sm font-semibold text-helios-ink">
+                        <CheckCircle2 size={16} className="text-status-success" />
                         Validation passed
                     </h3>
-                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                    <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
                         <SummaryItem label="Codec" value={validation.summary.output_codec} />
                         <SummaryItem label="Replace" value={validation.summary.replace_strategy} />
                         <SummaryItem label="Watch dirs" value={String(validation.summary.watch_dirs)} />
                         <SummaryItem label="Notifications" value={String(validation.summary.notification_targets)} />
-                    </div>
+                    </dl>
                     {validation.warnings.length > 0 ? (
-                        <ul className="mt-3 space-y-1 text-xs text-helios-slate">
+                        <ul className="list-disc space-y-1 pl-5 text-sm text-status-warning">
                             {validation.warnings.map((warning) => (
                                 <li key={warning}>{warning}</li>
                             ))}
                         </ul>
                     ) : (
-                        <p className="mt-3 text-xs text-helios-slate">
-                            No high-risk file or library warnings detected.
-                        </p>
+                        <p className="text-[13px] text-helios-slate">No risky file or library settings found.</p>
                     )}
                 </section>
             )}
 
-            <div className="flex flex-wrap justify-end gap-3">
+            <div className="flex flex-wrap justify-end gap-2">
                 <Button
                     onClick={() => void handleValidate()}
                     disabled={validating || saving}
                     variant="secondary"
                 >
-                    <CheckCircle2 size={18} />
                     {validating ? "Validating..." : "Validate"}
                 </Button>
                 <Button
                     onClick={() => void handleSave()}
                     disabled={saving}
                 >
-                    <Save size={18} />
-                    {saving ? "Saving..." : "Validate & Apply"}
+                    {saving ? "Saving..." : "Validate and apply"}
                 </Button>
             </div>
         </div>
@@ -190,8 +180,8 @@ export default function ConfigEditorSettings() {
 function SummaryItem({ label, value }: { label: string; value: string }) {
     return (
         <div>
-            <div className="text-helios-slate">{label}</div>
-            <div className="mt-1 font-mono font-bold text-helios-ink">{value}</div>
+            <dt className="text-helios-slate">{label}</dt>
+            <dd className="font-mono text-helios-ink">{value}</dd>
         </div>
     );
 }

@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { Activity, Save } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import {
     TELEMETRY_TEMPORARILY_DISABLED,
@@ -44,7 +43,6 @@ export default function SystemSettings() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState(false);
     const [engineMode, setEngineMode] = useState<EngineMode | null>(null);
     const [engineStatus, setEngineStatus] =
         useState<EngineStatus | null>(null);
@@ -70,7 +68,7 @@ export default function SystemSettings() {
                 setEngineMode(mode);
                 setEngineStatus(status);
             } catch {
-                // Non-critical — engine mode section stays hidden on error
+                // Non-critical: the engine section stays hidden on error
             }
         };
 
@@ -93,16 +91,13 @@ export default function SystemSettings() {
         if (!settings) return;
         setSaving(true);
         setError("");
-        setSuccess(false);
 
         try {
             await apiAction("/api/settings/system", {
                 method: "POST",
                 body: JSON.stringify({ ...settings, enable_telemetry: false }),
             });
-            setSuccess(true);
             showToast({ kind: "success", title: "System", message: "System settings saved." });
-            setTimeout(() => setSuccess(false), 3000);
         } catch (err) {
             const message = isApiError(err) ? err.message : "Failed to save settings.";
             setError(message);
@@ -172,170 +167,117 @@ export default function SystemSettings() {
     };
 
     if (loading) {
-        return <div className="p-8 text-helios-slate animate-pulse">Loading system settings...</div>;
+        return <div className="text-sm text-helios-slate">Loading system settings...</div>;
     }
 
     if (!settings) {
-        return <div className="p-8 text-status-error">Failed to load system settings.</div>;
+        return <div className="text-sm text-status-error">Failed to load system settings.</div>;
     }
 
+    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
+    const modeDescriptions: Record<EngineMode["mode"], string> = {
+        background: "Runs few jobs so the machine stays usable.",
+        balanced: "One job per source disk, to avoid seek contention on spinning drives.",
+        throughput: "As many jobs as the machine allows, ignoring disks.",
+    };
+
     return (
-        <div className="flex flex-col gap-6" aria-live="polite">
-            {/* Engine Mode */}
+        <div className="space-y-8" aria-live="polite">
             {engineMode && engineStatus && (
-                <div className="space-y-4">
-                    <div className="flex items-center justify-between
-                        pb-2 border-b border-helios-line/10">
+                <section className="space-y-4">
+                    <h3 className="text-sm font-semibold text-helios-ink">Engine</h3>
+
+                    <div className="flex items-center justify-between gap-4">
                         <div>
-                            <h3 className="text-base font-semibold
-                                text-helios-ink">
-                                Engine Mode
-                            </h3>
-                            <p className="text-xs text-helios-slate mt-0.5">
-                                Controls how many jobs run concurrently. Balanced
-                                also limits to one active job per source disk to
-                                avoid spinning rust seek contention; Throughput
-                                ignores disk grouping.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex gap-2">
-                        {(["background", "balanced", "throughput"] as const).map((m) => (
-                            <button
-                                key={m}
-                                type="button"
-                                onClick={() => void handleModeChange(m)}
-                                disabled={modeLoading}
-                                className={`flex-1 rounded-lg border px-3
-                                    py-2.5 text-sm font-medium capitalize
-                                    transition-all disabled:opacity-50 ${
-                                    engineStatus.mode === m
-                                        ? "border-helios-solar bg-helios-solar/10 text-helios-solar"
-                                        : "border-helios-line/20 text-helios-slate hover:border-helios-solar/30 hover:text-helios-ink"
-                                }`}
-                            >
-                                {m}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="rounded-lg border border-helios-line/20
-                        bg-helios-surface-soft/40 px-4 py-3 space-y-1.5">
-                        <p className="text-xs text-helios-slate">
-                            Computed limits on this machine
-                            ({engineMode.cpu_count} CPUs):
-                        </p>
-                        <div className="flex gap-4 text-xs font-mono">
-                            <span className="text-helios-slate/70">
-                                Background →{" "}
-                                <span className="text-helios-ink font-medium">
-                                    {engineMode.computed_limits.background}
-                                </span>
-                            </span>
-                            <span className="text-helios-slate/70">
-                                Balanced →{" "}
-                                <span className="text-helios-ink font-medium">
-                                    {engineMode.computed_limits.balanced}
-                                </span>
-                            </span>
-                            <span className="text-helios-slate/70">
-                                Throughput →{" "}
-                                <span className="text-helios-ink font-medium">
-                                    {engineMode.computed_limits.throughput}
-                                </span>
-                            </span>
-                        </div>
-                        {engineStatus.is_manual_override && (
-                            <p className="text-xs text-helios-solar/80 italic">
-                                Manual override active —{" "}
-                                {engineStatus.concurrent_limit} concurrent job
-                                {engineStatus.concurrent_limit !== 1 ? "s" : ""}.
-                                Change mode to reset.
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-wide text-helios-slate">
-                                Engine State
-                            </p>
-                            <p className="mt-1 text-sm text-helios-ink capitalize">
-                                {engineStatus.status}
-                            </p>
+                            <p className="text-sm text-helios-slate">State</p>
+                            <p className="text-sm font-medium capitalize text-helios-ink">{engineStatus.status}</p>
                         </div>
                         <button
                             type="button"
                             onClick={() => void handleEngineAction(engineStatus.status === "paused" ? "resume" : "pause")}
                             disabled={engineActionLoading || engineStatus.status === "draining"}
-                            className="rounded-lg border border-helios-line/20 bg-helios-surface px-4 py-2 text-sm font-semibold text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
+                            className="rounded-md border border-helios-line/30 px-4 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
                         >
                             {engineStatus.status === "paused" ? "Start" : "Pause"}
                         </button>
                     </div>
-                </div>
-            )}
 
-            <div className="flex items-center justify-between pb-2 border-b border-helios-line/10">
-                <div>
-                    <h3 className="text-base font-semibold text-helios-ink">
-                        System Monitoring
-                    </h3>
-                    <p className="text-xs text-helios-slate mt-0.5">Configure dashboard resource monitoring behavior.</p>
-                </div>
-                <div className="p-2 bg-helios-solar/10 rounded-lg text-helios-solar">
-                    <Activity size={20} />
-                </div>
-            </div>
+                    <div className="space-y-1.5">
+                        <p id="system-engine-mode-label" className="text-sm text-helios-slate">Mode</p>
+                        <div role="group" aria-labelledby="system-engine-mode-label" className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
+                            {(["background", "balanced", "throughput"] as const).map((m) => {
+                                const selected = engineStatus.mode === m;
+                                return (
+                                    <button
+                                        key={m}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        onClick={() => void handleModeChange(m)}
+                                        disabled={modeLoading}
+                                        className={`rounded px-3 py-1.5 text-sm capitalize transition-colors disabled:opacity-50 ${
+                                            selected
+                                                ? "bg-helios-surface-soft font-medium text-helios-ink"
+                                                : "text-helios-slate hover:text-helios-ink"
+                                        }`}
+                                    >
+                                        {m}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <p className="text-[13px] text-helios-slate">{modeDescriptions[engineStatus.mode]}</p>
+                        <p className="text-[13px] text-helios-slate">
+                            Job limits on this machine ({engineMode.cpu_count} CPUs): background{" "}
+                            <span className="font-mono text-helios-ink">{engineMode.computed_limits.background}</span>, balanced{" "}
+                            <span className="font-mono text-helios-ink">{engineMode.computed_limits.balanced}</span>, throughput{" "}
+                            <span className="font-mono text-helios-ink">{engineMode.computed_limits.throughput}</span>.
+                        </p>
+                        {engineStatus.is_manual_override && (
+                            <p className="text-[13px] text-helios-ink">
+                                Manual override active: {engineStatus.concurrent_limit} concurrent job
+                                {engineStatus.concurrent_limit !== 1 ? "s" : ""}. Pick a mode to reset it.
+                            </p>
+                        )}
+                    </div>
+                </section>
+            )}
 
             {error && (
-                <div className="p-4 bg-status-error/10 border border-status-error/20 text-status-error rounded-lg text-sm font-semibold">{error}</div>
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">{error}</div>
             )}
 
-            {success && (
-                <div className="p-4 bg-green-500/10 border border-green-500/20 text-green-500 rounded-lg text-sm font-semibold">
-                    Settings saved successfully.
-                </div>
-            )}
-
-            <div className="space-y-3">
-                <label className="text-xs font-medium text-helios-slate flex items-center gap-2">
-                    <Activity size={14} /> Monitoring Poll Interval
-                </label>
-                <div className="flex items-center gap-4 bg-helios-surface border border-helios-line/30 rounded-lg p-4">
-                    <input
-                        type="range"
-                        min="0.5"
-                        max="10"
-                        step="0.5"
-                        value={settings.monitoring_poll_interval}
-                        onChange={(e) => updateSettings("monitoring_poll_interval", parseFloat(e.target.value))}
-                        className="flex-1 h-2 bg-helios-surface-soft rounded-lg appearance-none cursor-pointer accent-helios-solar"
-                    />
-                    <span className="font-mono bg-helios-surface-soft border border-helios-line/30 rounded px-3 py-1 text-helios-ink w-20 text-center font-bold">
-                        {settings.monitoring_poll_interval.toFixed(1)}s
-                    </span>
-                </div>
-                <p className="text-xs text-helios-slate ml-1 pt-1">
-                    Determine how frequently the dashboard updates system stats. Lower values update faster but use slightly more CPU. Default is 2.0s.
-                </p>
-            </div>
-
-            <div className="space-y-4 rounded-lg border border-helios-line/20 bg-helios-surface-soft/30 p-4">
-                <div>
-                    <h4 className="text-sm font-semibold text-helios-ink">Manual Conversion</h4>
-                    <p className="mt-1 text-xs text-helios-slate">
-                        Bound upload size and control how long successfully downloaded conversion outputs are kept before automatic cleanup.
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Dashboard</h3>
+                <div className="space-y-1.5">
+                    <label htmlFor="system-poll-interval" className="block text-sm text-helios-slate">Monitoring poll interval</label>
+                    <div className="flex items-center gap-4">
+                        <input
+                            id="system-poll-interval"
+                            type="range"
+                            min="0.5"
+                            max="10"
+                            step="0.5"
+                            value={settings.monitoring_poll_interval}
+                            onChange={(e) => updateSettings("monitoring_poll_interval", parseFloat(e.target.value))}
+                            className="h-1.5 flex-1 cursor-pointer accent-helios-solar"
+                        />
+                        <span className="w-12 text-right font-mono text-sm text-helios-ink">
+                            {settings.monitoring_poll_interval.toFixed(1)}s
+                        </span>
+                    </div>
+                    <p className="text-[13px] text-helios-slate">
+                        How often system stats refresh. Lower is faster but uses a little more CPU. Default 2.0s.
                     </p>
                 </div>
+            </section>
 
-                <div className="grid gap-4 md:grid-cols-2">
-                    <label className="space-y-2">
-                        <span className="text-xs font-medium text-helios-slate">
-                            Upload Limit (GiB)
-                        </span>
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Manual conversion</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                        <label htmlFor="system-upload-limit" className="block text-sm text-helios-slate">Upload limit (GiB)</label>
                         <input
+                            id="system-upload-limit"
                             type="number"
                             min="1"
                             step="1"
@@ -346,18 +288,15 @@ export default function SystemSettings() {
                                     updateSettings("conversion_upload_limit_gb", next);
                                 }
                             }}
-                            className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-3 py-2 text-sm text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                            className={fieldClass}
                         />
-                        <p className="text-xs text-helios-slate">
-                            Requests above this size are rejected before the server accepts the upload.
-                        </p>
-                    </label>
+                        <p className="text-[13px] text-helios-slate">Larger uploads are refused.</p>
+                    </div>
 
-                    <label className="space-y-2">
-                        <span className="text-xs font-medium text-helios-slate">
-                            Post-Download Retention (hours)
-                        </span>
+                    <div className="space-y-1.5">
+                        <label htmlFor="system-retention" className="block text-sm text-helios-slate">Keep downloads for (hours)</label>
                         <input
+                            id="system-retention"
                             type="number"
                             min="1"
                             max="24"
@@ -369,44 +308,34 @@ export default function SystemSettings() {
                                     updateSettings("conversion_download_retention_hours", next);
                                 }
                             }}
-                            className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-3 py-2 text-sm text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                            className={fieldClass}
                         />
-                        <p className="text-xs text-helios-slate">
-                            Completed conversion files are kept until download, then cleaned up after this window.
-                        </p>
-                    </label>
+                        <p className="text-[13px] text-helios-slate">Finished files are deleted this long after you download them.</p>
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            <div className="space-y-4 rounded-lg border border-helios-line/20 bg-helios-surface-soft/30 p-4">
-                <div>
-                    <h4 className="text-sm font-semibold text-helios-ink">Updates</h4>
-                    <p className="mt-1 text-xs text-helios-slate">
-                        Choose which release channel Alchemist checks and how often background update checks refresh.
-                    </p>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-2">
-                    <label className="space-y-2">
-                        <span className="text-xs font-medium text-helios-slate">
-                            Release Channel
-                        </span>
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Updates</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                        <label htmlFor="system-update-channel" className="block text-sm text-helios-slate">Release channel</label>
                         <select
+                            id="system-update-channel"
                             value={settings.update_channel}
                             onChange={(e) => updateSettings("update_channel", e.target.value as SystemSettingsPayload["update_channel"])}
-                            className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-3 py-2 text-sm text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                            className={fieldClass}
                         >
                             <option value="stable">Stable</option>
-                            <option value="rc">Release Candidate</option>
+                            <option value="rc">Release candidate</option>
                             <option value="nightly">Nightly</option>
                         </select>
-                    </label>
+                    </div>
 
-                    <label className="space-y-2">
-                        <span className="text-xs font-medium text-helios-slate">
-                            Check Interval (hours)
-                        </span>
+                    <div className="space-y-1.5">
+                        <label htmlFor="system-update-interval" className="block text-sm text-helios-slate">Check every (hours)</label>
                         <input
+                            id="system-update-interval"
                             type="number"
                             min="1"
                             max="168"
@@ -418,70 +347,60 @@ export default function SystemSettings() {
                                     updateSettings("update_check_interval_hours", next);
                                 }
                             }}
-                            className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-3 py-2 text-sm text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
+                            className={fieldClass}
                         />
-                    </label>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-helios-line/10 pt-3">
-                    <div>
-                        <h4 className="text-xs font-medium text-helios-slate">
-                            Automatic Checks
-                        </h4>
-                        <p className="text-xs text-helios-slate mt-1">
-                            Refresh update metadata in the background; installs still require confirmation.
-                        </p>
                     </div>
-                    <ToggleSwitch
-                        checked={settings.update_auto_check}
-                        onChange={(checked) => updateSettings("update_auto_check", checked)}
-                        label="Automatic Checks"
-                    />
                 </div>
-            </div>
+            </section>
 
-            <div className="pt-4 border-t border-helios-line/10">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h4 className="text-xs font-medium text-helios-slate">
-                            Watch Library Folders
-                        </h4>
-                        <p className="text-xs text-helios-slate mt-1">Automatically watch the library folders configured during setup. Custom watch folders remain active separately.</p>
+            <section className="space-y-2">
+                <h3 className="text-sm font-semibold text-helios-ink">Background</h3>
+                <div className="divide-y divide-helios-line/20">
+                    <div className="flex items-start justify-between gap-4 py-3">
+                        <div>
+                            <p className="text-sm font-medium text-helios-ink">Automatic update checks</p>
+                            <p className="mt-0.5 text-[13px] text-helios-slate">Looks for new releases. Installing always asks first.</p>
+                        </div>
+                        <ToggleSwitch
+                            checked={settings.update_auto_check}
+                            onChange={(checked) => updateSettings("update_auto_check", checked)}
+                            label="Automatic update checks"
+                        />
                     </div>
-                    <ToggleSwitch
-                        checked={settings.watch_enabled}
-                        onChange={(checked) => updateSettings("watch_enabled", checked)}
-                        label="Watch Library Folders"
-                    />
-                </div>
-            </div>
-
-            <div className="pt-4 border-t border-helios-line/10">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h4 className="text-xs font-medium text-helios-slate">
-                            Anonymous Telemetry
-                        </h4>
-                        <p className="mt-1 text-xs text-helios-slate">{TELEMETRY_TEMPORARILY_DISABLED_MESSAGE}</p>
-                        <p className="mt-1 text-xs text-helios-slate/80">{TELEMETRY_USAGE_COPY}</p>
+                    <div className="flex items-start justify-between gap-4 py-3">
+                        <div>
+                            <p className="text-sm font-medium text-helios-ink">Watch library folders</p>
+                            <p className="mt-0.5 text-[13px] text-helios-slate">Pick up new files in the setup folders. Extra watch folders are separate.</p>
+                        </div>
+                        <ToggleSwitch
+                            checked={settings.watch_enabled}
+                            onChange={(checked) => updateSettings("watch_enabled", checked)}
+                            label="Watch library folders"
+                        />
                     </div>
-                    <ToggleSwitch
-                        checked={false}
-                        disabled={TELEMETRY_TEMPORARILY_DISABLED}
-                        onChange={(checked) => updateSettings("enable_telemetry", checked)}
-                        label="Anonymous Telemetry"
-                    />
+                    <div className="flex items-start justify-between gap-4 py-3">
+                        <div>
+                            <p className="text-sm font-medium text-helios-ink">Anonymous telemetry</p>
+                            <p className="mt-0.5 text-[13px] text-helios-slate">{TELEMETRY_TEMPORARILY_DISABLED_MESSAGE}</p>
+                            <p className="mt-0.5 text-[13px] text-helios-slate">{TELEMETRY_USAGE_COPY}</p>
+                        </div>
+                        <ToggleSwitch
+                            checked={false}
+                            disabled={TELEMETRY_TEMPORARILY_DISABLED}
+                            onChange={(checked) => updateSettings("enable_telemetry", checked)}
+                            label="Anonymous telemetry"
+                        />
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            <div className="flex justify-end pt-4 border-t border-helios-line/10">
+            <div className="flex justify-end border-t border-helios-line/20 pt-4">
                 <Button onClick={handleSave} disabled={saving}>
-                    <Save size={18} />
-                    {saving ? "Saving..." : "Save Settings"}
+                    {saving ? "Saving..." : "Save settings"}
                 </Button>
             </div>
 
-            <div className="border-t border-helios-line/10 pt-6">
+            <div className="border-t border-helios-line/20 pt-8">
                 <LibraryDoctor />
             </div>
         </div>

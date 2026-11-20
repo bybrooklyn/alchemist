@@ -122,6 +122,7 @@ export interface ConfirmConfig {
     body: string;
     confirmLabel: string;
     confirmTone?: "danger" | "primary";
+    cancelLabel?: string;
     onConfirm: () => Promise<void> | void;
 }
 
@@ -138,10 +139,10 @@ export interface SavedJobView {
 }
 
 export const SORT_OPTIONS: Array<{ value: SortField; label: string }> = [
-    { value: "updated_at", label: "Last Updated" },
-    { value: "created_at", label: "Date Added" },
-    { value: "input_path", label: "File Name" },
-    { value: "size", label: "File Size" },
+    { value: "updated_at", label: "Last updated" },
+    { value: "created_at", label: "Date added" },
+    { value: "input_path", label: "File name" },
+    { value: "size", label: "File size" },
 ];
 
 // Pure data utilities
@@ -215,42 +216,42 @@ export function jobDetailEmptyState(status: string): { title: string; detail: st
         case "queued":
             return {
                 title: "Waiting in queue",
-                detail: "This job is queued and waiting for an available worker slot.",
+                detail: "Waiting for a free worker.",
             };
         case "analyzing":
             return {
                 title: "Analyzing media",
-                detail: "Alchemist is reading the file metadata and planning the next action.",
+                detail: "Reading the file and planning what to do.",
             };
         case "encoding":
             return {
                 title: "Encoding in progress",
-                detail: "The transcode is running now. Detailed input metadata may appear once analysis data is fully persisted.",
+                detail: "Input details appear once analysis is saved.",
             };
         case "remuxing":
             return {
                 title: "Remuxing in progress",
-                detail: "The job is copying compatible streams into the target container without re-encoding video.",
+                detail: "Copying streams into the new container without re-encoding.",
             };
         case "resuming":
             return {
                 title: "Resuming job",
-                detail: "The job is being re-queued and prepared to continue processing.",
+                detail: "Picking up where the last attempt stopped.",
             };
         case "failed":
             return {
                 title: "No metadata captured",
-                detail: "This job failed before Alchemist could persist complete media metadata.",
+                detail: "The job failed before media details were saved.",
             };
         case "skipped":
             return {
                 title: "No metadata captured",
-                detail: "This file was skipped before full media metadata was stored in the job detail view.",
+                detail: "The file was skipped before media details were saved.",
             };
         default:
             return {
                 title: "No encode data available",
-                detail: "Detailed metadata is not available for this job yet.",
+                detail: "Media details are not available yet.",
             };
     }
 }

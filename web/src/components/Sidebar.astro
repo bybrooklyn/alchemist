@@ -28,7 +28,7 @@ const navItems = [
 
 {/* Mobile top bar */}
 <div class="lg:hidden flex items-center justify-between px-4 py-3 bg-helios-surface border-b border-helios-line/60">
-    <a href="/" class="font-bold text-lg tracking-tight text-helios-ink">Alchemist</a>
+    <a href="/" class="font-semibold text-lg text-helios-ink">Alchemist</a>
     <button
         id="sidebar-hamburger"
         aria-label="Open navigation"
@@ -41,7 +41,7 @@ const navItems = [
 {/* Mobile overlay backdrop */}
 <div
     id="sidebar-backdrop"
-    class="hidden lg:hidden fixed inset-0 z-40 bg-black/50"
+    class="hidden lg:hidden fixed inset-0 z-40 bg-helios-main/80"
     aria-hidden="true"
 ></div>
 
@@ -56,7 +56,7 @@ const navItems = [
         href="/"
         class="flex items-center px-3 pb-4 border-b border-helios-line/40"
     >
-        <span class="font-bold text-lg tracking-tight text-helios-ink">
+        <span class="font-semibold text-lg text-helios-ink">
             Alchemist
         </span>
         <button
@@ -68,7 +68,7 @@ const navItems = [
         </button>
     </a>
 
-    <nav class="flex flex-col gap-2 flex-1">
+    <nav class="flex flex-col gap-0.5 flex-1">
         {
             navItems.map(({ href, label, Icon }) => {
                 const isActive =
@@ -79,13 +79,13 @@ const navItems = [
                         href={href}
                         aria-current={isActive ? "page" : undefined}
                         class:list={[
-                            "flex items-center gap-3 px-3 py-2 rounded-md border-l-2 border-transparent transition-colors whitespace-nowrap",
+                            "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors whitespace-nowrap",
                             isActive
-                                ? "border-helios-solar bg-helios-solar/10 text-helios-ink font-semibold"
+                                ? "bg-helios-surface-soft text-helios-ink font-medium"
                                 : "text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink",
                         ]}
                     >
-                        <Icon size={18} />
+                        <Icon size={16} />
                         <span>{label}</span>
                     </a>
                 );

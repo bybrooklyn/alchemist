@@ -191,7 +191,7 @@ export default function WatchFolders() {
         } catch (e) {
             const message = isApiError(e) ? e.message : "Failed to load watch folders";
             setError(message);
-            showToast({ kind: "error", title: "Watch Folders", message });
+            showToast({ kind: "error", title: "Folders", message });
         } finally {
             setLoading(false);
         }
@@ -240,7 +240,7 @@ export default function WatchFolders() {
                 kind: "success",
                 title: "Scan",
                 message: forceFull
-                    ? "Full scan started — every file will be re-analyzed."
+                    ? "Full scan started. Every file will be re-analyzed."
                     : "Library scan started.",
             });
         } catch (e) {
@@ -256,7 +256,7 @@ export default function WatchFolders() {
         const normalized = targetPath.trim();
         if (!normalized) return;
         if (dirs.some((d) => d.path === normalized)) {
-            showToast({ kind: "error", title: "Watch Folders", message: "Folder already exists." });
+            showToast({ kind: "error", title: "Folders", message: "Folder already exists." });
             return;
         }
 
@@ -286,11 +286,11 @@ export default function WatchFolders() {
             setDirInput("");
             setError(null);
             await fetchDirs();
-            showToast({ kind: "success", title: "Watch Folders", message: "Folder added." });
+            showToast({ kind: "success", title: "Folders", message: "Folder added." });
         } catch (e) {
             const message = isApiError(e) ? e.message : "Failed to add directory";
             setError(message);
-            showToast({ kind: "error", title: "Watch Folders", message });
+            showToast({ kind: "error", title: "Folders", message });
         }
     };
 
@@ -329,11 +329,11 @@ export default function WatchFolders() {
 
             setError(null);
             await fetchDirs();
-            showToast({ kind: "success", title: "Watch Folders", message: "Folder removed." });
+            showToast({ kind: "success", title: "Folders", message: "Folder removed." });
         } catch (e) {
             const message = isApiError(e) ? e.message : "Failed to remove directory";
             setError(message);
-            showToast({ kind: "error", title: "Watch Folders", message });
+            showToast({ kind: "error", title: "Folders", message });
         }
     };
 
@@ -443,162 +443,173 @@ export default function WatchFolders() {
         }
     };
 
+    const fieldClass =
+        "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60";
+    const labelClass = "text-sm text-helios-slate";
+
+    const previewRows: Array<{ label: string; count: number; bytes: number }> = previewData
+        ? [
+            { label: "Encode", count: previewData.counts.encode, bytes: previewData.bytes_under_consideration.encode },
+            { label: "Remux", count: previewData.counts.remux, bytes: previewData.bytes_under_consideration.remux },
+            { label: "Skip", count: previewData.counts.skip, bytes: previewData.bytes_under_consideration.skip },
+        ]
+        : [];
+
     return (
-        <div className="space-y-6" aria-live="polite">
-            <div className="flex items-center justify-between gap-4">
-                <div className="space-y-1">
-                    <p className="text-sm text-helios-slate">
-                        Folders Alchemist scans and watches for new media.
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => void triggerScan(true)}
-                        disabled={loading || scanning}
-                        title="Re-analyze every file, ignoring caches. Use after profile changes or if something looks stale."
-                        className="flex items-center gap-2 px-3 py-1.5 border border-helios-line/20 text-helios-slate hover:text-helios-ink hover:border-helios-solar/30 rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
-                    >
-                        Force Full Scan
-                    </button>
-                    <button
-                        onClick={() => void triggerScan(false)}
-                        disabled={loading || scanning}
-                        className="flex items-center gap-2 px-3 py-1.5 bg-helios-solar/10 hover:bg-helios-solar/20 text-helios-solar rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
-                    >
-                        <Play size={14} className={scanning ? "animate-spin" : ""} />
-                        {scanning ? "Scanning..." : "Scan Now"}
-                    </button>
-                </div>
-            </div>
-
-            {error && (
-                <div className="p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
-                    {error}
-                </div>
-            )}
-
-            {loading ? (
-                <SkeletonList count={3} itemClassName="h-14 w-full" />
-            ) : (
-                <>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                        <input
-                            type="text"
-                            value={dirInput}
-                            onChange={(e) => setDirInput(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    void addDirectory(dirInput);
-                                }
-                            }}
-                            placeholder="/path/to/media"
-                            className="flex-1 rounded-lg border border-helios-line/40 bg-helios-surface px-4 py-2.5 font-mono text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
-                        />
+        <div className="space-y-8" aria-live="polite">
+            <section className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1">
+                        <h3 className="text-sm font-semibold text-helios-ink">Folders</h3>
+                        <p className="text-[13px] text-helios-slate">
+                            Alchemist scans these folders and watches them for new files.
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2">
                         <button
                             type="button"
-                            onClick={() => setPickerOpen(true)}
-                            className="rounded-lg border border-helios-line/30 bg-helios-surface px-4 py-2.5 text-sm font-medium text-helios-slate transition-colors hover:border-helios-solar/40 hover:text-helios-ink"
+                            onClick={() => void triggerScan(true)}
+                            disabled={loading || scanning}
+                            title="Re-analyze every file, ignoring caches."
+                            className="rounded-md px-3 py-1.5 text-sm text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink disabled:opacity-50"
                         >
-                            Browse
+                            Full rescan
                         </button>
                         <button
                             type="button"
-                            onClick={() => void addDirectory(dirInput)}
-                            disabled={!dirInput.trim()}
-                            className="rounded-lg bg-helios-solar px-4 py-2.5 text-sm font-semibold text-helios-main transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            onClick={() => void triggerScan(false)}
+                            disabled={loading || scanning}
+                            className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-50"
                         >
-                            Add
+                            <Play size={14} className={scanning ? "animate-spin" : ""} />
+                            {scanning ? "Scanning..." : "Scan now"}
                         </button>
                     </div>
+                </div>
 
-                    {dirs.length > 0 ? (
-                <div className="overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface">
-                    {dirs.map((dir, index) => (
-                        <div
-                            key={dir.path}
-                            className={`flex flex-col gap-3 px-4 py-3 ${
-                                index < dirs.length - 1 ? "border-b border-helios-line/10" : ""
-                            }`}
-                        >
-                            <div className="flex items-start gap-4">
-                                <p
-                                    className="min-w-0 flex-1 break-all font-mono text-sm text-helios-slate"
-                                    title={dir.path}
-                                >
-                                    {dir.path}
-                                </p>
+                {error && (
+                    <div className="rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error">
+                        {error}
+                    </div>
+                )}
+
+                {loading ? (
+                    <SkeletonList count={3} itemClassName="h-14 w-full" />
+                ) : (
+                    <>
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <input
+                                type="text"
+                                aria-label="Folder path"
+                                value={dirInput}
+                                onChange={(e) => setDirInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        void addDirectory(dirInput);
+                                    }
+                                }}
+                                placeholder="/path/to/media"
+                                className={`${fieldClass} flex-1 font-mono`}
+                            />
+                            <div className="flex gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setPendingRemovePath(dir.path)}
-                                    className="shrink-0 rounded-lg p-1.5 text-helios-slate transition-colors hover:text-status-error"
-                                    aria-label={`Remove ${dir.path}`}
+                                    onClick={() => setPickerOpen(true)}
+                                    className="rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
                                 >
-                                    <X size={15} />
-                                </button>
-                            </div>
-                            <div className="flex flex-col gap-2 md:flex-row md:items-center">
-                                <select
-                                    value={dir.profile_id === null ? "" : String(dir.profile_id)}
-                                    onChange={(event) => {
-                                        const value = event.target.value;
-                                        void assignProfile(
-                                            dir.id,
-                                            value === "" ? null : Number(value)
-                                        );
-                                    }}
-                                    disabled={assigningDirId === dir.id || dir.id < 0}
-                                    className="w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60"
-                                >
-                                    <option value="">No profile (use global settings)</option>
-                                    {builtinProfiles.map((profile) => (
-                                        <option key={profile.id} value={profile.id}>
-                                            {profile.name}
-                                        </option>
-                                    ))}
-                                    {customProfiles.length > 0 ? (
-                                        <option value="divider" disabled>
-                                            ──────────
-                                        </option>
-                                    ) : null}
-                                    {customProfiles.map((profile) => (
-                                        <option key={profile.id} value={profile.id}>
-                                            {profile.name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <button
-                                    type="button"
-                                    onClick={() => void openPreview(dir.path)}
-                                    className="inline-flex items-center justify-center rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-2 text-helios-slate hover:text-helios-ink hover:bg-helios-surface-soft"
-                                    title="Preview what Alchemist would do with this folder"
-                                    aria-label={`Preview ${dir.path}`}
-                                >
-                                    <Eye size={14} />
+                                    Browse
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => openCustomizeModal(dir)}
-                                    disabled={dir.id < 0}
-                                    className="inline-flex items-center justify-center rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-2 text-helios-slate hover:text-helios-ink hover:bg-helios-surface-soft disabled:opacity-50"
-                                    title="Customize profile"
+                                    onClick={() => void addDirectory(dirInput)}
+                                    disabled={!dirInput.trim()}
+                                    className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    <Pencil size={14} />
+                                    Add
                                 </button>
                             </div>
                         </div>
-                    ))}
-                </div>
-            ) : (
-                <div className="py-8 text-center">
-                    <p className="text-sm text-helios-slate/60">No folders added yet</p>
-                    <p className="mt-1 text-sm text-helios-slate/60">
-                        Add a folder above or browse the server filesystem
-                    </p>
-                </div>
-            )}
-                </>
-            )}
+
+                        {dirs.length > 0 ? (
+                            <div className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                                {dirs.map((dir) => (
+                                    <div key={dir.path} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center">
+                                        <p
+                                            className="min-w-0 flex-1 break-all font-mono text-sm text-helios-ink"
+                                            title={dir.path}
+                                        >
+                                            {dir.path}
+                                        </p>
+                                        <div className="flex items-center gap-1">
+                                            <select
+                                                aria-label={`Profile for ${dir.path}`}
+                                                value={dir.profile_id === null ? "" : String(dir.profile_id)}
+                                                onChange={(event) => {
+                                                    const value = event.target.value;
+                                                    void assignProfile(
+                                                        dir.id,
+                                                        value === "" ? null : Number(value)
+                                                    );
+                                                }}
+                                                disabled={assigningDirId === dir.id || dir.id < 0}
+                                                className="mr-1 w-full rounded-md border border-helios-line/30 bg-helios-main px-2.5 py-1.5 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60 md:w-56"
+                                            >
+                                                <option value="">Global settings</option>
+                                                {builtinProfiles.map((profile) => (
+                                                    <option key={profile.id} value={profile.id}>
+                                                        {profile.name}
+                                                    </option>
+                                                ))}
+                                                {customProfiles.length > 0 ? (
+                                                    <option value="divider" disabled>
+                                                        ──────────
+                                                    </option>
+                                                ) : null}
+                                                {customProfiles.map((profile) => (
+                                                    <option key={profile.id} value={profile.id}>
+                                                        {profile.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                onClick={() => void openPreview(dir.path)}
+                                                className="rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
+                                                title="Preview what Alchemist would do with this folder"
+                                                aria-label={`Preview ${dir.path}`}
+                                            >
+                                                <Eye size={15} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => openCustomizeModal(dir)}
+                                                disabled={dir.id < 0}
+                                                className="rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink disabled:opacity-50"
+                                                title="Customize profile"
+                                            >
+                                                <Pencil size={15} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setPendingRemovePath(dir.path)}
+                                                className="rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-status-error"
+                                                aria-label={`Remove ${dir.path}`}
+                                            >
+                                                <X size={15} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="py-6 text-center text-sm text-helios-slate">
+                                No folders yet. Type a path above or browse the server.
+                            </p>
+                        )}
+                    </>
+                )}
+            </section>
 
             <ConfirmDialog
                 open={pendingRemovePath !== null}
@@ -624,42 +635,41 @@ export default function WatchFolders() {
                 {customizeDir && profileDraft ? (
                     <>
                         <div className="flex items-start justify-between gap-4">
-                            <div>
-                                <h3 id="customize-profile-title" className="text-lg font-semibold text-helios-ink">Customize Profile</h3>
-                                <p className="text-sm text-helios-slate">
-                                    Create a custom profile for <span className="font-mono">{customizeDir.path}</span>.
+                            <div className="min-w-0">
+                                <h3 id="customize-profile-title" className="text-lg font-semibold text-helios-ink">Customize profile</h3>
+                                <p className="mt-1 break-all text-sm text-helios-slate">
+                                    New profile for <span className="font-mono">{customizeDir.path}</span>
                                 </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={closeCustomize}
-                                className="rounded-lg border border-helios-line/20 px-3 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft"
+                                className="rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
+                                aria-label="Close"
                             >
-                                Close
+                                <X size={18} />
                             </button>
                         </div>
 
                         <form onSubmit={saveCustomProfile} className="mt-6 space-y-4">
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        Name
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-name" className={labelClass}>Name</label>
                                     <input
+                                        id="profile-name"
                                         type="text"
                                         value={profileDraft.name}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     />
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        Starting preset
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-preset" className={labelClass}>Starting preset</label>
                                     <select
+                                        id="profile-preset"
                                         value={profileDraft.preset}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, preset: event.target.value as ProfileDraft["preset"] })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     >
                                         {presets.map((preset) => (
                                             <option key={preset.id} value={preset.preset}>
@@ -668,94 +678,95 @@ export default function WatchFolders() {
                                         ))}
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        Codec
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-codec" className={labelClass}>Codec</label>
                                     <select
+                                        id="profile-codec"
                                         value={profileDraft.codec}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, codec: event.target.value as ProfileDraft["codec"] })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     >
                                         <option value="av1">AV1</option>
                                         <option value="hevc">HEVC</option>
                                         <option value="h264">H.264</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        Quality profile
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-quality" className={labelClass}>Quality profile</label>
                                     <select
+                                        id="profile-quality"
                                         value={profileDraft.quality_profile}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, quality_profile: event.target.value as ProfileDraft["quality_profile"] })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     >
                                         <option value="speed">Speed</option>
                                         <option value="balanced">Balanced</option>
                                         <option value="quality">Quality</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        HDR mode
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-hdr" className={labelClass}>HDR</label>
                                     <select
+                                        id="profile-hdr"
                                         value={profileDraft.hdr_mode}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, hdr_mode: event.target.value as ProfileDraft["hdr_mode"] })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     >
                                         <option value="preserve">Preserve</option>
-                                        <option value="tonemap">Tonemap</option>
+                                        <option value="tonemap">Tonemap to SDR</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        Audio mode
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-audio" className={labelClass}>Audio</label>
                                     <select
+                                        id="profile-audio"
                                         value={profileDraft.audio_mode}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, audio_mode: event.target.value as ProfileDraft["audio_mode"] })}
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        className={fieldClass}
                                     >
                                         <option value="copy">Copy</option>
                                         <option value="aac">AAC</option>
-                                        <option value="aac_stereo">AAC Stereo</option>
+                                        <option value="aac_stereo">AAC stereo</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-bold text-helios-slate">
-                                        CRF override
-                                    </label>
+                                <div className="space-y-1.5">
+                                    <label htmlFor="profile-crf" className={labelClass}>CRF override</label>
                                     <input
+                                        id="profile-crf"
                                         type="number"
                                         value={profileDraft.crf_override}
                                         onChange={(event) => setProfileDraft({ ...profileDraft, crf_override: event.target.value })}
-                                        placeholder="Leave blank to use the preset default"
-                                        className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                        placeholder="Preset default"
+                                        className={fieldClass}
                                     />
                                 </div>
                             </div>
 
-                            <div>
-                                <label className="text-xs font-bold text-helios-slate">
-                                    Notes
-                                </label>
+                            <div className="space-y-1.5">
+                                <label htmlFor="profile-notes" className={labelClass}>Notes</label>
                                 <textarea
+                                    id="profile-notes"
                                     value={profileDraft.notes}
                                     onChange={(event) => setProfileDraft({ ...profileDraft, notes: event.target.value })}
                                     rows={3}
-                                    className="mt-2 w-full rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3 text-helios-ink outline-none focus:border-helios-solar"
+                                    className={fieldClass}
                                 />
                             </div>
 
-                            <div className="flex justify-end">
+                            <div className="flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={closeCustomize}
+                                    className="rounded-md px-4 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
+                                >
+                                    Cancel
+                                </button>
                                 <button
                                     type="submit"
                                     disabled={savingProfile}
-                                    className="rounded-lg bg-helios-solar px-5 py-3 text-sm font-semibold text-helios-main disabled:opacity-60"
+                                    className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:opacity-60"
                                 >
-                                    {savingProfile ? "Saving..." : "Save Custom Profile"}
+                                    {savingProfile ? "Saving..." : "Save profile"}
                                 </button>
                             </div>
                         </form>
@@ -765,8 +776,8 @@ export default function WatchFolders() {
 
             <ServerDirectoryPicker
                 open={pickerOpen}
-                title="Select Folder"
-                description="Choose a directory for Alchemist to scan and watch for new media."
+                title="Select folder"
+                description="Choose a folder for Alchemist to scan and watch."
                 onClose={() => setPickerOpen(false)}
                 onSelect={(selectedPath) => {
                     setDirInput(selectedPath);
@@ -779,7 +790,7 @@ export default function WatchFolders() {
                 onClose={closePreview}
                 labelledBy="preview-modal-title"
                 maxWidth="max-w-2xl"
-                panelClassName="rounded-xl p-6"
+                panelClassName="p-6"
             >
                 {previewPath !== null ? (
                     <>
@@ -787,12 +798,12 @@ export default function WatchFolders() {
                             <div className="min-w-0">
                                 <h3
                                     id="preview-modal-title"
-                                    className="text-base font-semibold text-helios-ink"
+                                    className="text-lg font-semibold text-helios-ink"
                                 >
                                     Plan preview
                                 </h3>
                                 <p
-                                    className="mt-1 break-all font-mono text-xs text-helios-slate"
+                                    className="mt-1 break-all font-mono text-[13px] text-helios-slate"
                                     title={previewPath}
                                 >
                                     {previewPath}
@@ -801,77 +812,47 @@ export default function WatchFolders() {
                             <button
                                 type="button"
                                 onClick={closePreview}
-                                className="shrink-0 rounded-lg p-1.5 text-helios-slate hover:text-helios-ink"
+                                className="shrink-0 rounded-md p-2 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                                 aria-label="Close preview"
                             >
-                                <X size={16} />
+                                <X size={18} />
                             </button>
                         </div>
 
-                        <div className="mt-4">
+                        <div className="mt-5">
                             {previewLoading ? (
-                                <div className="py-12 text-center text-sm text-helios-slate animate-pulse">
+                                <p className="py-12 text-center text-sm text-helios-slate">
                                     Probing files and running the planner...
-                                </div>
+                                </p>
                             ) : previewError ? (
-                                <div className="rounded-lg border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error">
                                     {previewError}
                                 </div>
                             ) : previewData ? (
                                 <div className="space-y-4">
-                                    <div className="grid grid-cols-3 gap-2">
-                                        <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-slate">
-                                                Skip
-                                            </p>
-                                            <p className="mt-1 text-lg font-semibold text-helios-ink">
-                                                {previewData.counts.skip}
-                                            </p>
-                                            <p className="text-[10px] text-helios-slate/70">
-                                                {formatBytes(previewData.bytes_under_consideration.skip)}
-                                            </p>
-                                        </div>
-                                        <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-slate">
-                                                Remux
-                                            </p>
-                                            <p className="mt-1 text-lg font-semibold text-helios-ink">
-                                                {previewData.counts.remux}
-                                            </p>
-                                            <p className="text-[10px] text-helios-slate/70">
-                                                {formatBytes(previewData.bytes_under_consideration.remux)}
-                                            </p>
-                                        </div>
-                                        <div className="rounded-lg border border-helios-line/20 bg-helios-solar/10 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-solar">
-                                                Encode
-                                            </p>
-                                            <p className="mt-1 text-lg font-semibold text-helios-ink">
-                                                {previewData.counts.encode}
-                                            </p>
-                                            <p className="text-[10px] text-helios-slate/70">
-                                                {formatBytes(previewData.bytes_under_consideration.encode)}
-                                            </p>
-                                        </div>
-                                    </div>
+                                    <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                                        {previewRows.map((row) => (
+                                            <div key={row.label}>
+                                                <dt className="text-helios-slate">{row.label}</dt>
+                                                <dd className="text-helios-ink">
+                                                    <span className="font-medium">{row.count}</span>
+                                                    <span className="ml-2 text-[13px] text-helios-slate">{formatBytes(row.bytes)}</span>
+                                                </dd>
+                                            </div>
+                                        ))}
+                                    </dl>
 
-                                    <div className="flex items-center justify-between text-xs text-helios-slate">
-                                        <span>
-                                            Scanned {previewData.scanned} file
-                                            {previewData.scanned === 1 ? "" : "s"}
-                                            {previewData.counts.error > 0
-                                                ? ` (${previewData.counts.error} probe error${previewData.counts.error === 1 ? "" : "s"})`
-                                                : ""}
-                                        </span>
-                                        {previewData.truncated ? (
-                                            <span className="rounded bg-helios-solar/10 px-2 py-0.5 text-helios-solar font-medium">
-                                                Partial preview — folder contains more files
-                                            </span>
-                                        ) : null}
-                                    </div>
+                                    <p className="text-[13px] text-helios-slate">
+                                        Scanned {previewData.scanned} file
+                                        {previewData.scanned === 1 ? "" : "s"}
+                                        {previewData.counts.error > 0
+                                            ? ` (${previewData.counts.error} probe error${previewData.counts.error === 1 ? "" : "s"})`
+                                            : ""}
+                                        {previewData.truncated ? ". Partial preview: the folder has more files." : ""}
+                                    </p>
 
-                                    <div className="max-h-72 overflow-y-auto rounded-lg border border-helios-line/20">
-                                        <table className="w-full text-xs">
+                                    <div className="max-h-72 overflow-y-auto rounded-md border border-helios-line/30">
+                                        <table className="w-full text-[13px]">
                                             <thead className="sticky top-0 bg-helios-surface text-helios-slate">
                                                 <tr>
                                                     <th className="px-3 py-2 text-left font-medium">Action</th>
@@ -879,28 +860,23 @@ export default function WatchFolders() {
                                                     <th className="px-3 py-2 text-left font-medium">Reason</th>
                                                 </tr>
                                             </thead>
-                                            <tbody>
+                                            <tbody className="divide-y divide-helios-line/20">
                                                 {previewData.samples.map((s) => (
-                                                    <tr
-                                                        key={s.path}
-                                                        className="border-t border-helios-line/10"
-                                                    >
-                                                        <td className="px-3 py-2 align-top">
-                                                            <span
-                                                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                                                                    s.action === "encode"
-                                                                        ? "bg-helios-solar/15 text-helios-solar"
+                                                    <tr key={s.path}>
+                                                        <td
+                                                            className={`px-3 py-2 align-top capitalize ${
+                                                                s.action === "encode"
+                                                                    ? "text-helios-solar"
+                                                                    : s.action === "error"
+                                                                        ? "text-status-error"
                                                                         : s.action === "remux"
-                                                                            ? "bg-helios-line/20 text-helios-ink"
-                                                                            : s.action === "skip"
-                                                                                ? "bg-helios-surface-soft text-helios-slate"
-                                                                                : "bg-status-error/15 text-status-error"
-                                                                }`}
-                                                            >
-                                                                {s.action}
-                                                            </span>
+                                                                            ? "text-helios-ink"
+                                                                            : "text-helios-slate"
+                                                            }`}
+                                                        >
+                                                            {s.action}
                                                         </td>
-                                                        <td className="px-3 py-2 align-top font-mono text-helios-slate break-all">
+                                                        <td className="break-all px-3 py-2 align-top font-mono text-helios-ink">
                                                             {s.path}
                                                         </td>
                                                         <td className="px-3 py-2 align-top text-helios-slate">
@@ -912,8 +888,8 @@ export default function WatchFolders() {
                                         </table>
                                     </div>
 
-                                    <p className="text-[11px] text-helios-slate/70">
-                                        Nothing has been queued. Use Scan Now to actually enqueue this folder.
+                                    <p className="text-[13px] text-helios-slate">
+                                        Nothing has been queued. Use Scan now to queue this folder.
                                     </p>
                                 </div>
                             ) : null}

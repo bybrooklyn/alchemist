@@ -424,9 +424,9 @@ test("detail modal cancel action refreshes the modal and table state", async ({ 
   await encodingRow.getByTitle("/media/encoding.mkv").click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop / Cancel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel job" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Stop / Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel job" }).click();
   await page
     .getByRole("dialog", { name: "Cancel job" })
     .getByRole("button", { name: "Cancel" })
@@ -434,7 +434,7 @@ test("detail modal cancel action refreshes the modal and table state", async ({ 
     .click();
 
   await expect(encodingRow.getByText("cancelled")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop / Cancel" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel job" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Retry Job" })).toBeVisible();
   await expect(page.getByText("Failure Reason")).toHaveCount(0);
   await expect(page.getByText(/Show FFmpeg output \(2 lines\)/)).toHaveCount(0);

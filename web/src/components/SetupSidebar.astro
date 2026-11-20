@@ -27,7 +27,7 @@ const navItems = [
 >
     <div class="flex items-center px-3 pb-3 lg:pb-4
         border-b border-helios-line/40">
-        <span class="font-bold text-lg tracking-tight text-helios-ink">
+        <span class="font-semibold text-lg text-helios-ink">
             Alchemist
         </span>
     </div>
@@ -37,16 +37,16 @@ const navItems = [
         opacity-40 pointer-events-none select-none">
         {navItems.map(({ label, Icon }) => (
             <div class="flex items-center gap-3 px-3 py-2 rounded-md
-                border-l-2 border-transparent text-helios-slate
+                text-sm text-helios-slate
                 whitespace-nowrap shrink-0">
-                <Icon size={18} />
+                <Icon size={16} />
                 <span>{label}</span>
             </div>
         ))}
     </nav>
 
     <div class="hidden lg:block">
-        <p class="text-xs text-helios-slate/60 px-3 pb-2 italic">
+        <p class="text-[13px] text-helios-slate px-3 pb-2">
             Setup in progress
         </p>
     </div>
