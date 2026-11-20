@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
-import { Activity, X, Zap, CheckCircle2, AlertTriangle, Database } from "lucide-react";
+import { X } from "lucide-react";
 import { useSharedStats } from "../lib/statsStore";
 
 function focusables(root: HTMLElement): HTMLElement[] {
@@ -73,11 +73,11 @@ export default function SystemStatus() {
 
     if (!stats) {
         return (
-            <div className="flex items-center justify-between mb-2" aria-live="polite">
-                <span className="text-xs font-bold text-helios-slate">
+            <div className="mb-2 flex items-center justify-between" aria-live="polite">
+                <span className="text-[13px] text-helios-slate">
                     {error ? "Status unavailable" : "Loading…"}
                 </span>
-                <span className={`w-2 h-2 rounded-full ${error ? "bg-status-error/70" : "bg-helios-slate/50 animate-pulse"}`}></span>
+                {error && <span className="h-2 w-2 rounded-full bg-status-error" aria-hidden></span>}
             </div>
         );
     }
@@ -88,139 +88,74 @@ export default function SystemStatus() {
 
     return (
         <MotionConfig reducedMotion="user">
-            <motion.div
+            <div
                 onClick={() => setIsExpanded(true)}
-                className="flex flex-col gap-3 cursor-pointer group p-4 rounded-lg bg-helios-surface-soft border border-helios-line/40 hover:border-helios-line transition-colors"
+                className="group flex cursor-pointer flex-col gap-2 rounded-md px-3 py-3 transition-colors hover:bg-helios-surface-soft"
             >
-                <div className="space-y-1.5">
-                    <div className="flex items-end justify-between text-helios-ink">
-                        <span className="text-xs font-medium text-helios-slate group-hover:text-helios-ink transition-colors">Encoding now</span>
-                        <div className="flex items-baseline gap-0.5">
-                            <span className={`text-lg font-bold ${isFull ? "text-status-warning" : "text-helios-solar"}`}>
-                                {stats.active}
-                            </span>
-                            <span className="text-xs text-helios-slate">/ {stats.concurrent_limit}</span>
-                        </div>
-                    </div>
-
-                    <div className="h-1.5 w-full bg-helios-line/20 rounded-full overflow-hidden relative">
-                        <div
-                            className={`h-full transition-all duration-700 ease-out rounded-full ${isFull ? "bg-status-warning" : "bg-helios-solar"}`}
-                            style={{ width: `${percentage}%` }}
-                        />
-                        {Array.from({ length: stats.concurrent_limit }).map((_, i) => (
-                            <div key={i} className="absolute top-0 bottom-0 w-[1px] bg-helios-main/20" style={{ left: `${((i + 1) / stats.concurrent_limit) * 100}%` }} />
-                        ))}
-                    </div>
+                <div className="flex items-baseline justify-between">
+                    <span className="text-[13px] text-helios-slate transition-colors group-hover:text-helios-ink">Encoding now</span>
+                    <span className="font-mono text-[13px] text-helios-ink">
+                        {stats.active}
+                        <span className="text-helios-slate"> / {stats.concurrent_limit}</span>
+                    </span>
                 </div>
-            </motion.div>
+
+                <div className="h-1 w-full overflow-hidden rounded-full bg-helios-line/30">
+                    <div
+                        className={`h-full rounded-full transition-[width] duration-500 ${isFull ? "bg-status-warning" : "bg-helios-solar"}`}
+                        style={{ width: `${percentage}%` }}
+                    />
+                </div>
+            </div>
 
             <AnimatePresence>
                 {isExpanded && (
-                    <>
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            onClick={() => setIsExpanded(false)}
-                            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.15, ease: "easeOut" }}
+                        onClick={() => setIsExpanded(false)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-helios-main/80 p-4"
+                    >
+                        <div
+                            ref={modalRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="system-status-title"
+                            className="w-full max-w-sm overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface shadow-2xl outline-none"
+                            onClick={(e) => e.stopPropagation()}
+                            tabIndex={-1}
                         >
-                            <motion.div
-                                ref={modalRef}
-                                role="dialog"
-                                aria-modal="true"
-                                aria-labelledby="system-status-title"
-                                initial={{ opacity: 0, scale: 0.96, y: 8 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                                className="w-full max-w-lg bg-helios-surface border border-helios-line/30 rounded-xl shadow-2xl overflow-hidden relative outline-none"
-                                onClick={(e) => e.stopPropagation()}
-                                tabIndex={-1}
-                            >
-                                
-
-                                <div className="p-8 relative">
-                                    <div className="flex items-center justify-between mb-8">
-                                        <div className="flex items-center gap-3">
-                                            <div className="p-2.5 bg-helios-surface-soft rounded-xl border border-helios-line/20 shadow-sm">
-                                                <Activity className="text-helios-solar" size={24} />
-                                            </div>
-                                            <div>
-                                                <h2 id="system-status-title" className="text-xl font-bold text-helios-ink tracking-tight">System Status</h2>
-                                                <div className="flex items-center gap-2 mt-0.5">
-                                                    <span className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-status-success" : "bg-helios-slate"}`}></span>
-                                                    <span className="text-xs font-medium text-helios-slate">
-                                                        {isActive ? "Engine Running" : "Engine Idle"}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <button
-                                            ref={closeRef}
-                                            onClick={() => setIsExpanded(false)}
-                                            className="p-2 hover:bg-helios-surface-soft rounded-full text-helios-slate hover:text-helios-ink transition-colors"
-                                            aria-label="Close system status dialog"
-                                        >
-                                            <X size={20} />
-                                        </button>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
-                                        <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
-                                            <Zap size={20} className="text-helios-solar opacity-80" />
-                                            <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slate">Concurrency</span>
-                                                <div className="flex items-baseline justify-center gap-1 mt-1">
-                                                    <span className="text-3xl font-bold text-helios-ink">{stats.active}</span>
-                                                    <span className="text-sm font-medium text-helios-slate opacity-60">/ {stats.concurrent_limit}</span>
-                                                </div>
-                                            </div>
-                                            <div className="w-full h-2 bg-helios-line/10 rounded-full mt-2 overflow-hidden relative">
-                                                <div
-                                                    className={`h-full rounded-full ${isFull ? "bg-status-warning" : "bg-helios-solar"}`}
-                                                    style={{ width: `${percentage}%` }}
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
-                                            <Database size={20} className="text-blue-400 opacity-80" />
-                                            <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slate">Total Jobs</span>
-                                                <span className="text-3xl font-bold text-helios-ink mt-1">{stats.total}</span>
-                                            </div>
-                                            <div className="text-xs text-helios-slate mt-1 px-2 py-0.5 bg-helios-line/10 rounded-md">Lifetime</div>
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                        <div className="p-3 rounded-xl bg-status-success/5 border border-status-success/10 flex flex-col items-center justify-center text-center">
-                                            <CheckCircle2 size={16} className="text-status-success mb-1" />
-                                            <span className="text-lg font-bold text-helios-ink">{stats.completed}</span>
-                                            <span className="text-xs font-bold text-status-successr">Completed</span>
-                                        </div>
-
-                                        <div className="p-3 rounded-xl bg-status-error/5 border border-status-error/10 flex flex-col items-center justify-center text-center">
-                                            <AlertTriangle size={16} className="text-status-error mb-1" />
-                                            <span className="text-lg font-bold text-helios-ink">{stats.failed}</span>
-                                            <span className="text-xs font-bold text-status-errorr">Failed</span>
-                                        </div>
-
-                                        <div className="p-3 rounded-xl bg-helios-surface-soft border border-helios-line/10 flex flex-col items-center justify-center text-center opacity-60">
-                                            <Activity size={16} className="text-helios-slate mb-1" />
-                                            <span className="text-lg font-bold text-helios-ink">--</span>
-                                            <span className="text-xs font-bold text-helios-slate">Est. Time</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="mt-6 pt-6 border-t border-helios-line/10 text-center">
-                                        <p className="text-xs text-helios-slate/60">System metrics update automatically while this tab is active.</p>
-                                    </div>
+                            <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5">
+                                <div>
+                                    <h2 id="system-status-title" className="text-lg font-semibold text-helios-ink">System status</h2>
+                                    <p className="mt-0.5 text-sm text-helios-slate">
+                                        {isActive ? "Encoding" : "Nothing encoding right now"}
+                                    </p>
                                 </div>
-                            </motion.div>
-                        </motion.div>
-                    </>
+                                <button
+                                    ref={closeRef}
+                                    onClick={() => setIsExpanded(false)}
+                                    className="rounded-md p-2 text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink"
+                                    aria-label="Close system status dialog"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 px-6 pb-6 text-sm">
+                                <dt className="text-helios-slate">Encoding now</dt>
+                                <dd className="font-mono text-helios-ink">{stats.active} of {stats.concurrent_limit}</dd>
+                                <dt className="text-helios-slate">Completed</dt>
+                                <dd className="font-mono text-helios-ink">{stats.completed}</dd>
+                                <dt className="text-helios-slate">Failed</dt>
+                                <dd className={`font-mono ${stats.failed > 0 ? "text-status-error" : "text-helios-ink"}`}>{stats.failed}</dd>
+                                <dt className="text-helios-slate">All jobs</dt>
+                                <dd className="font-mono text-helios-ink">{stats.total}</dd>
+                            </dl>
+                        </div>
+                    </motion.div>
                 )}
             </AnimatePresence>
         </MotionConfig>

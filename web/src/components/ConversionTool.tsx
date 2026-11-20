@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { withErrorBoundary } from "./ErrorBoundary";
 import {
-    ArrowRight,
-    CheckCircle2,
     ChevronDown,
     Download,
-    FileVideo,
     Play,
     RefreshCw,
-    Settings2,
-    SlidersHorizontal,
     Trash2,
     Upload,
 } from "lucide-react";
@@ -411,50 +406,48 @@ export function ConversionTool() {
     const estimate = previewSummary?.estimate ?? null;
 
     return (
-        <div className="space-y-5">
+        <div className="max-w-5xl space-y-8">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                    <h1 className="text-xl font-bold text-helios-ink">Convert</h1>
+                    <h1 className="text-xl font-semibold text-helios-ink">Convert</h1>
                     <p className="mt-1 text-sm text-helios-slate">
-                        Prepare one file with safe defaults, then tune details when needed.
+                        Convert one file outside the library.
                     </p>
                 </div>
                 {probe && (
                     <div className="flex flex-wrap gap-2">
                         <button
-                            onClick={() => void start()}
-                            disabled={starting || previewing || !commandPreview || Boolean(previewError)}
-                            className="inline-flex items-center gap-2 rounded-lg bg-helios-solar px-4 py-2 text-sm font-bold text-helios-main disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                            <Play size={16} />
-                            {starting ? "Starting..." : "Start Job"}
-                        </button>
-                        <button
                             onClick={() => void download()}
                             disabled={!status?.download_ready}
-                            className="inline-flex items-center gap-2 rounded-lg border border-helios-line/30 px-4 py-2 text-sm font-semibold text-helios-ink disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-2 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Download size={16} />
                             Download
+                        </button>
+                        <button
+                            onClick={() => void start()}
+                            disabled={starting || previewing || !commandPreview || Boolean(previewError)}
+                            className="inline-flex items-center gap-2 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <Play size={16} />
+                            {starting ? "Starting..." : "Start job"}
                         </button>
                     </div>
                 )}
             </div>
 
             {error && (
-                <div className="rounded-lg border border-status-error/20 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                <div role="alert" className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
                 </div>
             )}
 
             {!probe && (
-                <label className="flex min-h-[280px] cursor-pointer flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-helios-line/40 bg-helios-surface px-6 py-12 text-center transition-colors hover:bg-helios-surface-soft">
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft p-3 text-helios-solar">
-                        <Upload size={28} />
-                    </div>
+                <label className="flex min-h-[240px] cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-helios-line/40 px-6 py-12 text-center transition-colors hover:bg-helios-surface-soft/50">
+                    <Upload size={24} aria-hidden className="text-helios-slate" />
                     <div>
-                        <p className="text-base font-semibold text-helios-ink">Upload a source file</p>
-                        <p className="mt-1 text-sm text-helios-slate">MKV, MP4, MOV, WebM, and other FFmpeg-readable media.</p>
+                        <p className="text-sm font-medium text-helios-ink">Upload a source file</p>
+                        <p className="mt-1 text-sm text-helios-slate">Any file FFmpeg can read, such as MKV, MP4, MOV or WebM.</p>
                     </div>
                     <input
                         type="file"
@@ -467,13 +460,13 @@ export function ConversionTool() {
                         }}
                         disabled={uploading}
                     />
-                    <span className="rounded-lg bg-helios-solar px-4 py-2 text-sm font-bold text-helios-main">
-                        {uploading ? `Uploading... ${uploadProgress}%` : "Choose File"}
+                    <span className="mt-1 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main">
+                        {uploading ? `Uploading... ${uploadProgress}%` : "Choose file"}
                     </span>
                     {uploading && (
-                        <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-helios-line/20">
+                        <div className="mt-1 h-1 w-full max-w-xs overflow-hidden rounded-full bg-helios-line/30">
                             <div
-                                className="h-full rounded-full bg-helios-solar transition-all duration-200"
+                                className="h-full rounded-full bg-helios-solar transition-[width] duration-200"
                                 style={{ width: `${uploadProgress}%` }}
                             />
                         </div>
@@ -483,11 +476,10 @@ export function ConversionTool() {
 
             {probe && sourceSummary && (
                 <>
-                    <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_72px_minmax(0,1fr)] xl:items-stretch">
+                    <section className="grid overflow-hidden rounded-lg border border-helios-line/30 md:grid-cols-2 md:divide-x md:divide-helios-line/30">
                         <SummaryPanel
-                            eyebrow="Source"
+                            label="Source"
                             title={sourceSummary.fileName}
-                            icon={<FileVideo size={18} />}
                             rows={[
                                 ["Container", sourceSummary.container],
                                 ["Video", sourceSummary.videoCodec],
@@ -499,42 +491,37 @@ export function ConversionTool() {
                                 ["Subtitles", `${sourceSummary.subtitleCount}`],
                             ]}
                         />
-                        <div className="flex items-center justify-center text-helios-solar">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-helios-solar/30 bg-helios-solar/10">
-                                <ArrowRight size={24} className="rotate-90 xl:rotate-0" />
-                            </div>
-                        </div>
                         <SummaryPanel
-                            eyebrow={previewing ? "Planning..." : "Planned Output"}
+                            label={previewing ? "Planning..." : "Planned output"}
                             title={outputSummary ? `${outputSummary.container.toUpperCase()} ${formatCodec(outputSummary.video_codec)}` : "Waiting for preview"}
-                            icon={previewError ? <Settings2 size={18} /> : <CheckCircle2 size={18} />}
                             rows={[
-                                ["Mode", outputSummary ? humanize(outputSummary.mode) : "--"],
+                                ["Mode", outputSummary ? humanize(outputSummary.mode) : "Unknown"],
                                 ["Container", outputSummary?.container.toUpperCase() ?? settings.output_container.toUpperCase()],
                                 ["Video", outputSummary ? formatCodec(outputSummary.video_codec) : formatCodec(settings.video.codec)],
                                 ["Resolution", outputSummary?.resolution ?? `${probe.metadata.width}x${probe.metadata.height}`],
                                 ["HDR", outputSummary ? humanize(outputSummary.hdr_mode) : humanize(settings.video.hdr_mode)],
                                 ["Audio", outputSummary ? humanize(outputSummary.audio) : humanize(settings.audio.codec)],
                                 ["Subtitles", outputSummary ? humanize(outputSummary.subtitles) : humanize(settings.subtitles.mode)],
-                                ["Est. size", estimate ? formatBytes(estimate.estimated_output_bytes) : "--"],
+                                ["Estimated size", estimate ? formatBytes(estimate.estimated_output_bytes) : "Unknown"],
                             ]}
                             footer={
                                 estimate
                                     ? `${formatBytes(estimate.estimated_savings_bytes)} saved (${estimate.estimated_savings_percent.toFixed(1)}%)`
-                                    : previewError ?? "Estimated savings will appear after preview."
+                                    : previewError ?? "The estimate appears after the preview runs."
                             }
-                            footerTone={previewError ? "error" : "accent"}
+                            footerTone={previewError ? "error" : estimate ? "success" : "muted"}
                         />
                     </section>
 
-                    <section className="rounded-lg border border-helios-line/20 bg-helios-surface p-5">
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    <section className="space-y-5">
+                        <h2 className="text-sm font-semibold text-helios-ink">Settings</h2>
+                        <div className="grid gap-4 md:grid-cols-3">
                             <SelectField
                                 label="Mode"
                                 value={settings.remux_only ? "remux" : "compress"}
                                 options={[
-                                    { value: "compress", label: "Balanced Compress" },
-                                    { value: "remux", label: "Remux Only" },
+                                    { value: "compress", label: "Compress" },
+                                    { value: "remux", label: "Remux only" },
                                 ]}
                                 onChange={(value) => setMode(value, setSettings)}
                             />
@@ -544,8 +531,8 @@ export function ConversionTool() {
                                 disabled={settings.remux_only}
                                 options={[
                                     { value: "balanced", label: "Balanced" },
-                                    { value: "high", label: "Higher Quality" },
-                                    { value: "small", label: "Smallest File" },
+                                    { value: "high", label: "Higher quality" },
+                                    { value: "small", label: "Smallest file" },
                                     { value: "custom", label: "Custom", disabled: true },
                                 ]}
                                 onChange={(value) => setQualityPreset(value as QualityKey, setSettings)}
@@ -561,7 +548,7 @@ export function ConversionTool() {
                             />
                         </div>
 
-                        <div className="mt-5 grid gap-3 md:grid-cols-3">
+                        <div className="flex flex-wrap gap-x-8 gap-y-3">
                             <ToggleControl
                                 label="Preserve HDR"
                                 checked={settings.video.hdr_mode === "preserve"}
@@ -574,7 +561,7 @@ export function ConversionTool() {
                                 }
                             />
                             <ToggleControl
-                                label="Copy Audio"
+                                label="Copy audio"
                                 checked={settings.audio.codec === "copy"}
                                 disabled={settings.remux_only}
                                 onChange={(checked) =>
@@ -585,7 +572,7 @@ export function ConversionTool() {
                                 }
                             />
                             <ToggleControl
-                                label="Keep Subtitles"
+                                label="Keep subtitles"
                                 checked={settings.subtitles.mode === "copy"}
                                 disabled={settings.remux_only}
                                 onChange={(checked) =>
@@ -597,81 +584,83 @@ export function ConversionTool() {
                             />
                         </div>
 
-                        <div className="mt-5 flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
                                 onClick={() => void runPreview(settings)}
                                 disabled={previewing}
-                                className="inline-flex items-center gap-2 rounded-lg border border-helios-line/30 px-4 py-2 text-sm font-semibold text-helios-ink disabled:opacity-50"
+                                className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft disabled:opacity-50"
                             >
-                                <RefreshCw size={16} className={previewing ? "animate-spin" : ""} />
-                                {previewing ? "Updating..." : "Refresh Preview"}
+                                <RefreshCw size={14} className={previewing ? "animate-spin" : ""} />
+                                {previewing ? "Updating..." : "Refresh preview"}
                             </button>
                             <button
                                 onClick={() => setAdvancedOpen((open) => !open)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-helios-line/30 px-4 py-2 text-sm font-semibold text-helios-ink"
+                                className="inline-flex items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                                 aria-expanded={advancedOpen}
                                 aria-controls="conversion-advanced-panel"
                             >
-                                <SlidersHorizontal size={16} />
                                 Advanced
-                                <ChevronDown size={16} className={advancedOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+                                <ChevronDown size={14} className={advancedOpen ? "rotate-180 transition-transform" : "transition-transform"} />
                             </button>
                             <button
                                 onClick={() => setConfirmRemoveOpen(true)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-status-error/30 px-4 py-2 text-sm font-semibold text-status-error"
+                                className="ml-auto inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-status-error hover:bg-status-error/10"
                             >
-                                <Trash2 size={16} />
+                                <Trash2 size={14} />
                                 Remove
                             </button>
                             <ConfirmDialog
                                 open={confirmRemoveOpen}
                                 title="Remove conversion job"
-                                description="This will delete the conversion job and any uploaded file. Continue?"
+                                description="Delete this conversion job and the uploaded file?"
                                 confirmLabel="Remove"
                                 tone="danger"
                                 onClose={() => setConfirmRemoveOpen(false)}
                                 onConfirm={async () => { await remove(); }}
                             />
-                            {previewError && <span className="text-sm text-status-error">{previewError}</span>}
                         </div>
+                        {previewError && <p className="text-sm text-status-error">{previewError}</p>}
                     </section>
 
                     {advancedOpen && (
-                        <div id="conversion-advanced-panel" className="animate-in fade-in slide-in-from-top-2 duration-200">
-                        <AdvancedPanel
-                            probe={probe}
-                            settings={settings}
-                            setSettings={setSettings}
-                            commandPreview={commandPreview}
-                            estimate={estimate}
-                        />
+                        <div id="conversion-advanced-panel">
+                            <AdvancedPanel
+                                probe={probe}
+                                settings={settings}
+                                setSettings={setSettings}
+                                commandPreview={commandPreview}
+                                estimate={estimate}
+                            />
                         </div>
                     )}
 
                     {pollingLost && (
-                        <section className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-5 flex items-center justify-between gap-4">
-                            <span className="text-sm text-status-warning">
-                                Lost contact with this conversion. It may have expired or the server restarted.
+                        <div role="alert" className="flex items-center justify-between gap-4 rounded-md border border-status-warning/30 bg-status-warning/10 px-4 py-3">
+                            <span className="text-sm text-helios-ink">
+                                Lost contact with this conversion. It may have expired, or the server restarted.
                             </span>
                             <button
                                 type="button"
                                 onClick={() => setPollingLost(false)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-status-warning/40 px-3 py-1.5 text-sm font-semibold text-status-warning shrink-0"
+                                className="inline-flex shrink-0 items-center gap-2 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
                             >
                                 <RefreshCw size={14} />
                                 Retry
                             </button>
-                        </section>
+                        </div>
                     )}
 
                     {status && (
-                        <section className="rounded-lg border border-helios-line/20 bg-helios-surface p-5">
-                            <div className="grid gap-3 md:grid-cols-4">
-                                <Stat label="State" value={humanize(status.status)} />
-                                <Stat label="Progress" value={`${status.progress.toFixed(1)}%`} />
-                                <Stat label="Linked Job" value={status.linked_job_id ? `#${status.linked_job_id}` : "None"} />
-                                <Stat label="Download" value={status.download_ready ? "Ready" : "Pending"} />
-                            </div>
+                        <section className="space-y-3">
+                            <h2 className="text-sm font-semibold text-helios-ink">Job</h2>
+                            <Facts
+                                rows={[
+                                    ["State", humanize(status.status)],
+                                    ["Progress", `${status.progress.toFixed(1)}%`],
+                                    ["Linked job", status.linked_job_id ? `#${status.linked_job_id}` : "None"],
+                                    ["Download", status.download_ready ? "Ready" : "Not ready yet"],
+                                ]}
+                            />
                         </section>
                     )}
                 </>
@@ -679,7 +668,6 @@ export function ConversionTool() {
         </div>
     );
 }
-
 function AdvancedPanel({
     probe,
     settings,
@@ -694,17 +682,16 @@ function AdvancedPanel({
     estimate: PreviewEstimate | null;
 }) {
     return (
-        <section className="rounded-lg border border-helios-line/20 bg-helios-surface p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-helios-ink">
-                <Settings2 size={16} className="text-helios-solar" />
-                Power Controls
-            </div>
+        <section className="space-y-5 border-t border-helios-line/30 pt-6">
+            <h2 className="text-sm font-semibold text-helios-ink">
+                Advanced settings
+            </h2>
 
-            <div className="mt-5 grid gap-5 xl:grid-cols-2">
-                <div className="space-y-5">
+            <div className="grid gap-8 xl:grid-cols-2">
+                <div className="space-y-6">
                     <FieldGroup title="Video">
                         <SelectField
-                            label="Video Codec"
+                            label="Video codec"
                             value={settings.video.codec}
                             disabled={settings.remux_only}
                             options={["copy", "h264", "hevc", "av1"].map((value) => ({ value, label: formatCodec(value) }))}
@@ -731,7 +718,7 @@ function AdvancedPanel({
                             }
                         />
                         <NumberField
-                            label={settings.video.mode === "bitrate" ? "Bitrate (kbps)" : "Quality Value"}
+                            label={settings.video.mode === "bitrate" ? "Bitrate (kbps)" : "Quality value"}
                             value={settings.video.value ?? 0}
                             disabled={settings.remux_only || settings.video.codec === "copy"}
                             onChange={(value) =>
@@ -763,7 +750,7 @@ function AdvancedPanel({
                             options={[
                                 { value: "original", label: "Original" },
                                 { value: "custom", label: "Custom" },
-                                { value: "scale_factor", label: "Scale Factor" },
+                                { value: "scale_factor", label: "Scale factor" },
                             ]}
                             onChange={(value) =>
                                 setSettings((current) => ({
@@ -782,7 +769,7 @@ function AdvancedPanel({
                             options={[
                                 { value: "preserve", label: "Preserve" },
                                 { value: "tonemap", label: "Tonemap" },
-                                { value: "strip_metadata", label: "Strip Metadata" },
+                                { value: "strip_metadata", label: "Strip metadata" },
                             ]}
                             onChange={(value) =>
                                 setSettings((current) => ({
@@ -825,7 +812,7 @@ function AdvancedPanel({
                         )}
                         {settings.video.resolution.mode === "scale_factor" && (
                             <NumberField
-                                label="Scale Factor"
+                                label="Scale factor"
                                 value={settings.video.resolution.scale_factor ?? 1}
                                 disabled={settings.remux_only || settings.video.codec === "copy"}
                                 step="0.1"
@@ -842,9 +829,9 @@ function AdvancedPanel({
                         )}
                     </FieldGroup>
 
-                    <FieldGroup title="Audio & Subtitles">
+                    <FieldGroup title="Audio and subtitles">
                         <SelectField
-                            label="Audio Codec"
+                            label="Audio codec"
                             value={settings.audio.codec}
                             disabled={settings.remux_only}
                             options={["copy", "aac", "opus", "mp3", "remove"].map((value) => ({ value, label: humanize(value) }))}
@@ -856,7 +843,7 @@ function AdvancedPanel({
                             }
                         />
                         <NumberField
-                            label="Audio Bitrate (kbps)"
+                            label="Audio bitrate (kbps)"
                             value={settings.audio.bitrate_kbps ?? 160}
                             disabled={settings.remux_only || settings.audio.codec === "copy" || settings.audio.codec === "remove"}
                             onChange={(value) =>
@@ -867,7 +854,7 @@ function AdvancedPanel({
                             }
                         />
                         <SelectField
-                            label="Audio Channels"
+                            label="Audio channels"
                             value={settings.audio.channels ?? "auto"}
                             disabled={settings.remux_only || settings.audio.codec === "copy" || settings.audio.codec === "remove"}
                             options={["auto", "stereo", "5.1"].map((value) => ({ value, label: humanize(value) }))}
@@ -883,8 +870,8 @@ function AdvancedPanel({
                             value={settings.subtitles.mode}
                             disabled={settings.remux_only}
                             options={[
-                                { value: "copy", label: "Copy Compatible" },
-                                { value: "burn", label: "Burn In" },
+                                { value: "copy", label: "Copy compatible" },
+                                { value: "burn", label: "Burn in" },
                                 { value: "remove", label: "Remove" },
                             ]}
                             onChange={(value) => setSettings((current) => ({ ...current, subtitles: { mode: value } }))}
@@ -892,28 +879,32 @@ function AdvancedPanel({
                     </FieldGroup>
                 </div>
 
-                <div className="space-y-4">
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-4">
-                        <div className="text-xs font-semibold text-helios-slate">Estimate</div>
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <Stat label="Output Size" value={estimate ? formatBytes(estimate.estimated_output_bytes) : "--"} />
-                            <Stat label="Savings" value={estimate ? `${formatBytes(estimate.estimated_savings_bytes)} (${estimate.estimated_savings_percent.toFixed(1)}%)` : "--"} />
-                            <Stat label="Confidence" value={estimate ? humanize(estimate.confidence) : "--"} />
-                            <Stat label="Container" value={settings.output_container.toUpperCase()} />
+                <div className="space-y-6">
+                    <div>
+                        <h3 className="text-sm font-semibold text-helios-ink">Estimate</h3>
+                        <div className="mt-3">
+                            <Facts
+                                rows={[
+                                    ["Output size", estimate ? formatBytes(estimate.estimated_output_bytes) : "Unknown"],
+                                    ["Saved", estimate ? `${formatBytes(estimate.estimated_savings_bytes)} (${estimate.estimated_savings_percent.toFixed(1)}%)` : "Unknown"],
+                                    ["Confidence", estimate ? humanize(estimate.confidence) : "Unknown"],
+                                    ["Container", settings.output_container.toUpperCase()],
+                                ]}
+                            />
                         </div>
-                        {estimate && <p className="mt-3 text-xs leading-relaxed text-helios-slate">{estimate.note}</p>}
+                        {estimate && <p className="mt-3 text-[13px] leading-relaxed text-helios-slate">{estimate.note}</p>}
                     </div>
 
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-4">
-                        <div className="text-xs font-semibold text-helios-slate">FFmpeg Command</div>
+                    <div>
+                        <h3 className="text-sm font-semibold text-helios-ink">FFmpeg command</h3>
                         {commandPreview ? (
-                            <pre className="mt-3 max-h-[360px] overflow-auto whitespace-pre-wrap rounded-lg border border-helios-line/20 bg-helios-main/60 p-4 font-mono text-xs leading-5 text-helios-ink">
+                            <pre className="mt-3 max-h-[360px] overflow-auto whitespace-pre-wrap rounded-md bg-helios-main p-4 font-mono text-xs leading-5 text-helios-ink">
                                 {commandPreview}
                             </pre>
                         ) : (
-                            <div className="mt-3 rounded-lg border border-helios-line/20 bg-helios-main/40 px-4 py-8 text-center text-sm text-helios-slate">
-                                Preview is not available yet.
-                            </div>
+                            <p className="mt-3 text-sm text-helios-slate">
+                                No preview yet.
+                            </p>
                         )}
                     </div>
                 </div>
@@ -923,46 +914,37 @@ function AdvancedPanel({
 }
 
 function SummaryPanel({
-    eyebrow,
+    label,
     title,
-    icon,
     rows,
     footer,
-    footerTone = "accent",
+    footerTone = "muted",
 }: {
-    eyebrow: string;
+    label: string;
     title: string;
-    icon: React.ReactNode;
     rows: Array<[string, string]>;
     footer?: string;
-    footerTone?: "accent" | "error";
+    footerTone?: "success" | "error" | "muted";
 }) {
     return (
-        <div className="rounded-lg border border-helios-line/20 bg-helios-surface p-5">
-            <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                    <p className="text-xs font-semibold text-helios-slate">{eyebrow}</p>
-                    <h2 className="mt-1 truncate text-lg font-bold text-helios-ink" title={title}>
-                        {title}
-                    </h2>
-                </div>
-                <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft p-2 text-helios-solar">
-                    {icon}
-                </div>
-            </div>
-            <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                {rows.map(([label, value]) => (
-                    <InfoRow key={label} label={label} value={value} />
-                ))}
+        <div className="min-w-0 border-b border-helios-line/30 p-5 last:border-b-0 md:border-b-0">
+            <p className="text-[13px] text-helios-slate">{label}</p>
+            <h2 className="mt-0.5 truncate text-base font-semibold text-helios-ink" title={title}>
+                {title}
+            </h2>
+            <div className="mt-4">
+                <Facts rows={rows} />
             </div>
             {footer && (
-                <div className={`mt-4 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                <p className={`mt-4 text-sm ${
                     footerTone === "error"
-                        ? "border-status-error/20 bg-status-error/10 text-status-error"
-                        : "border-helios-solar/20 bg-helios-solar/10 text-helios-solar"
+                        ? "text-status-error"
+                        : footerTone === "success"
+                            ? "font-medium text-status-success"
+                            : "text-helios-slate"
                 }`}>
                     {footer}
-                </div>
+                </p>
             )}
         </div>
     );
@@ -971,29 +953,23 @@ function SummaryPanel({
 function FieldGroup({ title, children }: { title: string; children: React.ReactNode }) {
     return (
         <div>
-            <h3 className="text-xs font-semibold text-helios-slate">{title}</h3>
+            <h3 className="text-sm font-semibold text-helios-ink">{title}</h3>
             <div className="mt-3 grid gap-4 md:grid-cols-2">{children}</div>
         </div>
     );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
+/** Label/value rows with no boxes around them. */
+function Facts({ rows }: { rows: Array<[string, string]> }) {
     return (
-        <div className="rounded-lg border border-helios-line/15 bg-helios-surface-soft/40 px-3 py-2">
-            <div className="text-xs font-medium text-helios-slate">{label}</div>
-            <div className="mt-0.5 truncate text-sm font-semibold text-helios-ink" title={value}>
-                {value}
-            </div>
-        </div>
-    );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-            <div className="text-xs text-helios-slate">{label}</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-helios-ink">{value}</div>
-        </div>
+        <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-6 gap-y-1.5 text-sm">
+            {rows.map(([label, value]) => (
+                <div key={label} className="contents">
+                    <dt className="text-helios-slate">{label}</dt>
+                    <dd className="min-w-0 truncate text-helios-ink" title={value}>{value}</dd>
+                </div>
+            ))}
+        </dl>
     );
 }
 
@@ -1009,15 +985,15 @@ function ToggleControl({
     disabled?: boolean;
 }) {
     return (
-        <label className="flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3 text-sm font-semibold text-helios-ink">
-            <span>{label}</span>
+        <label className={`inline-flex items-center gap-2 text-sm text-helios-ink ${disabled ? "opacity-50" : "cursor-pointer"}`}>
             <input
                 type="checkbox"
                 checked={checked}
                 disabled={disabled}
                 onChange={(event) => onChange(event.target.checked)}
-                className="h-5 w-5 accent-helios-solar disabled:opacity-50"
+                className="h-4 w-4 accent-helios-solar"
             />
+            <span>{label}</span>
         </label>
     );
 }
@@ -1037,12 +1013,12 @@ function SelectField({
 }) {
     return (
         <label className="block">
-            <span className="mb-1 block text-xs font-medium text-helios-slate">{label}</span>
+            <span className="mb-1.5 block text-sm text-helios-slate">{label}</span>
             <select
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 disabled={disabled}
-                className="w-full rounded border border-helios-line/20 bg-helios-surface-soft p-2 text-sm text-helios-ink disabled:opacity-50"
+                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value} disabled={option.disabled}>
@@ -1069,14 +1045,14 @@ function NumberField({
 }) {
     return (
         <label className="block">
-            <span className="mb-1 block text-xs font-medium text-helios-slate">{label}</span>
+            <span className="mb-1.5 block text-sm text-helios-slate">{label}</span>
             <input
                 type="number"
                 value={value}
                 step={step}
                 disabled={disabled}
                 onChange={(event) => onChange(Number(event.target.value))}
-                className="w-full rounded border border-helios-line/20 bg-helios-surface-soft p-2 text-sm text-helios-ink disabled:opacity-50"
+                className="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-50"
             />
         </label>
     );

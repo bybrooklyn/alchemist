@@ -1,6 +1,5 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import { AlertTriangle } from "lucide-react";
 
 interface Props {
   error: unknown;
@@ -10,28 +9,23 @@ const { error } = Astro.props;
 ---
 
 <Layout title="Alchemist | Server Error">
-    <div class="min-h-screen bg-helios-background flex items-center justify-center p-6 pb-24">
-        <div class="max-w-md w-full flex flex-col items-center text-center">
-            <div class="w-16 h-16 rounded-full bg-helios-red/10 flex items-center justify-center mb-6">
-                <AlertTriangle className="w-8 h-8 text-helios-red" />
-            </div>
-            
-            <h1 class="text-3xl font-bold text-helios-ink mb-3">500 Server Error</h1>
-            <p class="text-helios-text mb-8">
-                Alchemist encountered an internal error. Please check the backend logs.
+    <div class="flex min-h-screen items-center justify-center bg-helios-main p-6 pb-24">
+        <div class="flex w-full max-w-md flex-col items-center text-center">
+            <p class="font-mono text-sm text-helios-slate">500</p>
+            <h1 class="mt-2 text-xl font-semibold text-helios-ink">Something went wrong on the server</h1>
+            <p class="mt-2 text-sm text-helios-slate">
+                Check the Alchemist logs for details.
             </p>
-            
+
             {error instanceof Error ? (
-              <div class="bg-black/50 border border-helios-line/10 rounded-lg p-4 mb-8 w-full overflow-auto text-left">
-                  <p class="text-helios-red/90 font-mono text-sm break-words">{error.message}</p>
-              </div>
+              <pre class="mt-6 w-full overflow-auto whitespace-pre-wrap break-words rounded-md bg-helios-surface p-4 text-left font-mono text-[13px] text-status-error">{error.message}</pre>
             ) : null}
 
             <a
                 href="/"
-                class="px-6 py-2.5 bg-helios-solar hover:bg-helios-solar/90 text-helios-main font-medium rounded-md transition-colors"
+                class="mt-6 rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110"
             >
-                Return to Dashboard
+                Go to dashboard
             </a>
         </div>
     </div>

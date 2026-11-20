@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { apiJson, isApiError } from "../lib/api";
-import { Cpu, HardDrive, Clock } from "lucide-react";
 
 interface SystemResources {
     cpu_percent: number;
@@ -110,9 +109,9 @@ export default function ResourceMonitor() {
     };
 
     const getUsageColor = (percent: number) => {
-        if (percent > 90) return "text-status-error bg-status-error/10";
-        if (percent > 70) return "text-helios-solar bg-helios-solar/10";
-        return "text-helios-solar bg-helios-solar/10";
+        if (percent > 90) return "text-status-error";
+        if (percent > 70) return "text-helios-ink";
+        return "text-helios-ink";
     };
 
     const getBarColor = (percent: number) => {
@@ -147,7 +146,7 @@ export default function ResourceMonitor() {
             <div className="h-24 flex items-center justify-center">
                 <div className="text-center" aria-live="polite">
                     <div className="text-sm text-status-error">Unable to load system stats.</div>
-                    <div className="text-xs text-helios-slate/60 mt-2">{error} Retrying automatically...</div>
+                    <div className="text-xs text-helios-slate mt-2">{error} Retrying automatically...</div>
                 </div>
             </div>
         );
@@ -159,23 +158,23 @@ export default function ResourceMonitor() {
                 className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
-                        <Cpu size={16} /> CPU Usage
+                    <div className="text-sm text-helios-slate">
+                        CPU
                     </div>
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${getUsageColor(stats.cpu_percent)}`}>
+                    <span className={`font-mono text-sm ${getUsageColor(stats.cpu_percent)}`}>
                         {stats.cpu_percent.toFixed(1)}%
                     </span>
                 </div>
                 <div className="space-y-1">
-                    <div className="h-2 w-full bg-helios-surface-soft/50 rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-helios-line/30 rounded-full overflow-hidden">
                         <div
                             className={`h-full rounded-full transition-all duration-500 ${getBarColor(stats.cpu_percent)}`}
                             style={{ width: `${Math.min(stats.cpu_percent, 100)}%` }}
                         />
                     </div>
-                    <div className="flex justify-between text-xs text-helios-slate/60">
-                        <span>CPU Cores</span>
-                        <span>{stats.cpu_count} Logical</span>
+                    <div className="flex justify-between text-xs text-helios-slate">
+                        <span>Cores</span>
+                        <span>{stats.cpu_count} logical</span>
                     </div>
                 </div>
             </div>
@@ -184,21 +183,21 @@ export default function ResourceMonitor() {
                 className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
-                        <HardDrive size={16} /> Memory
+                    <div className="text-sm text-helios-slate">
+                        Memory
                     </div>
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${getUsageColor(stats.memory_percent)}`}>
+                    <span className={`font-mono text-sm ${getUsageColor(stats.memory_percent)}`}>
                         {stats.memory_percent.toFixed(1)}%
                     </span>
                 </div>
                 <div className="space-y-1">
-                    <div className="h-2 w-full bg-helios-surface-soft/50 rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-helios-line/30 rounded-full overflow-hidden">
                         <div
                             className={`h-full rounded-full transition-all duration-500 ${getBarColor(stats.memory_percent)}`}
                             style={{ width: `${Math.min(stats.memory_percent, 100)}%` }}
                         />
                     </div>
-                    <div className="flex justify-between text-xs text-helios-slate/60">
+                    <div className="flex justify-between text-xs text-helios-slate">
                         <span>{(stats.memory_used_mb / 1024).toFixed(1)} GB used</span>
                         <span>{(stats.memory_total_mb / 1024).toFixed(0)} GB total</span>
                     </div>
@@ -209,19 +208,19 @@ export default function ResourceMonitor() {
                 className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
-                        <Cpu size={16} /> GPU
+                    <div className="text-sm text-helios-slate">
+                        GPU
                     </div>
                     {stats.gpu_utilization != null ? (
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${getUsageColor(stats.gpu_utilization)}`}>
+                        <span className={`font-mono text-sm ${getUsageColor(stats.gpu_utilization)}`}>
                             {stats.gpu_utilization.toFixed(1)}%
                         </span>
                     ) : (
-                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-helios-surface-soft/50 text-helios-slate/60">N/A</span>
+                        <span className="text-xs text-helios-slate">Not available</span>
                     )}
                 </div>
                 <div className="space-y-1">
-                    <div className="h-2 w-full bg-helios-surface-soft/50 rounded-full overflow-hidden">
+                    <div className="h-1.5 w-full bg-helios-line/30 rounded-full overflow-hidden">
                         {stats.gpu_utilization != null && (
                             <div
                                 className={`h-full rounded-full transition-all duration-500 ${getBarColor(stats.gpu_utilization)}`}
@@ -229,7 +228,7 @@ export default function ResourceMonitor() {
                             />
                         )}
                     </div>
-                    <div className="flex justify-between text-xs text-helios-slate/60">
+                    <div className="flex justify-between text-xs text-helios-slate">
                         <span>VRAM</span>
                         <span>{stats.gpu_memory_percent?.toFixed(0) || "-"}% used</span>
                     </div>
@@ -240,11 +239,11 @@ export default function ResourceMonitor() {
                 className="min-w-0 flex flex-col justify-between"
             >
                 <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
-                        <Clock size={16} /> Uptime
+                    <div className="text-sm text-helios-slate">
+                        Uptime
                     </div>
                 </div>
-                <div className="text-2xl font-bold text-helios-ink">{formatUptime(stats.uptime_seconds)}</div>
+                <div className="font-mono text-sm text-helios-ink">{formatUptime(stats.uptime_seconds)}</div>
             </div>
         </div>
     );

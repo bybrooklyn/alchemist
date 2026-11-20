@@ -1,6 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import { ArrowRight } from "lucide-react";
+
 ---
 
 <Layout title="Alchemist | Login">
@@ -8,19 +8,19 @@ import { ArrowRight } from "lucide-react";
         <div class="w-full max-w-sm">
 
             <div class="text-center mb-8">
-                <span class="text-2xl font-bold tracking-tight text-helios-ink">
+                <h1 class="text-xl font-semibold text-helios-ink">
                     Alchemist
-                </span>
+                </h1>
                 <p class="text-sm text-helios-slate mt-1">
                     Sign in to continue
                 </p>
             </div>
 
-            <div class="bg-helios-surface border border-helios-line/40 rounded-xl p-6 shadow-xl">
+            <div class="rounded-lg border border-helios-line/30 bg-helios-surface p-6">
 
                 <form id="login-form" class="space-y-4">
                     <div>
-                        <label for="username" class="block text-xs font-medium text-helios-slate mb-1.5">
+                        <label for="username" class="mb-1.5 block text-sm text-helios-slate">
                             Username
                         </label>
                         <input
@@ -29,13 +29,13 @@ import { ArrowRight } from "lucide-react";
                             name="username"
                             required
                             autocomplete="username"
-                            class="w-full bg-helios-surface-soft border border-helios-line/40 rounded-lg px-3 py-2.5 text-sm text-helios-ink focus:border-helios-solar outline-none transition-colors placeholder:text-helios-slate/40"
-                            placeholder="admin"
+                            class="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
+
                         />
                     </div>
 
                     <div>
-                        <label for="password" class="block text-xs font-medium text-helios-slate mb-1.5">
+                        <label for="password" class="mb-1.5 block text-sm text-helios-slate">
                             Password
                         </label>
                         <input
@@ -44,21 +44,20 @@ import { ArrowRight } from "lucide-react";
                             name="password"
                             required
                             autocomplete="current-password"
-                            class="w-full bg-helios-surface-soft border border-helios-line/40 rounded-lg px-3 py-2.5 text-sm text-helios-ink focus:border-helios-solar outline-none transition-colors placeholder:text-helios-slate/40"
-                            placeholder="••••••••"
+                            class="w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2.5 text-sm text-helios-ink outline-none transition-colors focus:border-helios-solar"
+
                         />
                     </div>
 
-                    <div id="error-msg" role="alert" class="hidden px-3 py-2.5 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
+                    <div id="error-msg" role="alert" class="hidden rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2.5 text-sm text-status-error">
                         <span>Invalid credentials</span>
                     </div>
 
                     <button
                         type="submit"
-                        class="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-helios-solar text-helios-main text-sm font-semibold hover:opacity-90 transition-opacity mt-2"
+                        class="mt-2 flex w-full items-center justify-center rounded-md bg-helios-solar py-2.5 text-sm font-medium text-helios-main hover:brightness-110"
                     >
-                        Sign In
-                        <ArrowRight size={16} />
+                        Sign in
                     </button>
                 </form>
             </div>

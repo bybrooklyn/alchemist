@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Zap } from "lucide-react";
 import { apiJson, isApiError } from "../lib/api";
 import { useEngineStatus } from "../lib/engineStatusStore";
 import { formatBytes, formatDurationHuman, formatRelativeTime } from "../lib/format";
@@ -210,8 +209,7 @@ function Dashboard() {
                 className="md:hidden rounded-lg bg-helios-surface border border-helios-line/30 overflow-hidden"
             >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-helios-line/20">
-                    <h3 id="dashboard-active-now-title" className="text-sm font-semibold text-helios-ink flex items-center gap-2">
-                        <Zap size={16} className="text-helios-solar" />
+                    <h3 id="dashboard-active-now-title" className="text-sm font-semibold text-helios-ink">
                         Encoding now
                     </h3>
                     <a href="/jobs" className="text-xs font-medium text-helios-solar hover:underline">
@@ -226,25 +224,25 @@ function Dashboard() {
                             ))}
                         </div>
                     ) : activeJobs.length === 0 ? (
-                        <div className="py-8 text-center text-sm text-helios-slate/70">
+                        <div className="py-8 text-center text-sm text-helios-slate">
                             No active jobs
                         </div>
                     ) : (
-                        <div className="space-y-2">
+                        <div className="divide-y divide-helios-line/20">
                             {activeJobs.map((job) => {
                                 const progress = Math.max(0, Math.min(100, job.progress ?? 0));
                                 return (
-                                    <div key={job.id} className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-3">
+                                    <div key={job.id} className="px-1 py-3">
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
-                                                <p className="truncate text-sm font-semibold text-helios-ink" title={job.input_path}>
+                                                <p className="truncate text-sm font-medium text-helios-ink" title={job.input_path}>
                                                     {job.input_path.split(/[/\\]/).pop()}
                                                 </p>
                                                 <p className="mt-0.5 text-xs capitalize text-helios-slate">
                                                     {job.status}
                                                 </p>
                                             </div>
-                                            <span className="font-mono text-xs text-helios-solar">
+                                            <span className="font-mono text-[13px] text-helios-slate">
                                                 {progress.toFixed(0)}%
                                             </span>
                                         </div>
@@ -299,7 +297,7 @@ function Dashboard() {
                             </div>
                         ) : jobs.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-10 gap-2">
-                                <span className="text-sm text-helios-slate/60">
+                                <span className="text-sm text-helios-slate">
                                     No recent activity.
                                 </span>
                                 <a href="/settings" className="text-xs text-helios-solar hover:underline">
@@ -325,13 +323,13 @@ function Dashboard() {
                                                 <span className="text-sm font-medium text-helios-ink truncate" title={job.input_path}>
                                                     {job.input_path.split(/[/\\]/).pop()}
                                                 </span>
-                                                <span className="text-xs text-helios-slate/70">
+                                                <span className="text-xs text-helios-slate">
                                                     {job.status} ·{" "}
                                                     {formatRelativeTime(job.created_at)}
                                                 </span>
                                             </div>
                                         </div>
-                                        <span className="text-xs font-mono text-helios-slate/50 whitespace-nowrap ml-4">
+                                        <span className="text-xs font-mono text-helios-slate whitespace-nowrap ml-4">
                                             #{job.id}
                                         </span>
                                     </div>

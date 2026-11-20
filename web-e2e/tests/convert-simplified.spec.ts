@@ -129,6 +129,9 @@ test("convert page shows a simple summary first and hides precise controls behin
   page,
 }) => {
   await page.goto("/convert");
+  // Astro drops the `ssr` attribute once the island has hydrated. Setting
+  // the file before that fires a change event React never sees.
+  await expect(page.locator("astro-island[component-url*='ConversionTool']")).not.toHaveAttribute("ssr", /.*/);
 
   await page
     .locator('input[type="file"]')
@@ -150,7 +153,7 @@ test("convert page shows a simple summary first and hides precise controls behin
 
   await page.getByRole("button", { name: /Advanced/i }).click();
 
-  await expect(page.getByText("Power Controls")).toBeVisible();
+  await expect(page.getByText("Advanced settings")).toBeVisible();
   await expect(page.getByLabel("Video Codec")).toBeVisible();
   await expect(page.getByText("FFmpeg Command")).toBeVisible();
   await expect(page.getByText("ffmpeg -i input.mkv")).toBeVisible();
