@@ -298,6 +298,28 @@ impl<'a> FFmpegCommandBuilder<'a> {
         // file up to the start point (quadratic over resume segments); input
         // seeking alone starts stream-copied audio at that earlier keyframe,
         // which duplicates audio and freezes video at every segment join.
+        // Decode on the GPU when the only filters are the VAAPI upload chain.
+        // A CPU filter (tonemap, subtitle burn, scale) needs software frames.
+        // Codecs the GPU cannot decode fall back to software decoding inside
+        // FFmpeg, and the "|vaapi" format step uploads those frames.
+        if self.plan.backend == Some(crate::media::pipeline::EncoderBackend::Vaapi)
+            && !self.plan.copy_video
+            && self
+                .plan
+                .filters
+                .iter()
+                .all(|step| matches!(step, FilterStep::Format { .. } | FilterStep::HwUpload))
+            && let Some(device) = self.hw_info.and_then(|hw| hw.device_path.as_deref())
+        {
+            args.extend([
+                "-hwaccel".to_string(),
+                "vaapi".to_string(),
+                "-hwaccel_device".to_string(),
+                device.to_string(),
+                "-hwaccel_output_format".to_string(),
+                "vaapi".to_string(),
+            ]);
+        }
         let (input_seek, output_seek) = split_clip_seek(self.clip_start_seconds);
         if let Some(seconds) = input_seek {
             args.push("-ss".to_string());
@@ -1578,6 +1600,51 @@ mod tests {
             "copied track gets no codec: {args:?}"
         );
         assert!(has(["-c:s", "copy"]));
+    }
+
+    #[test]
+    fn vaapi_decodes_on_the_gpu_unless_a_cpu_filter_is_planned() {
+        let metadata = metadata();
+        let info = hw_info("/dev/dri/renderD129");
+        let mut plan = plan_for(Encoder::Av1Vaapi);
+        plan.filters = vec![
+            FilterStep::Format {
+                pixel_format: "p010|vaapi".to_string(),
+            },
+            FilterStep::HwUpload,
+        ];
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .with_hardware(Some(&info))
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        let hwaccel = args.iter().position(|arg| arg == "-hwaccel");
+        let input = args.iter().position(|arg| arg == "-i");
+        assert!(
+            hwaccel.is_some() && hwaccel < input,
+            "GPU decode before -i: {args:?}"
+        );
+        assert!(
+            args.iter()
+                .any(|arg| arg.contains("format=p010|vaapi,hwupload"))
+        );
+
+        // plan_for() starts with a tonemap step: CPU frames needed, no GPU decode.
+        let tonemapped = plan_for(Encoder::Av1Vaapi);
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &tonemapped,
+        )
+        .with_hardware(Some(&info))
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        assert!(!args.iter().any(|arg| arg == "-hwaccel"), "{args:?}");
     }
 
     #[test]

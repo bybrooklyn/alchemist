@@ -1307,8 +1307,14 @@ fn plan_filters(
     }
 
     if encoder.backend() == crate::media::pipeline::EncoderBackend::Vaapi {
+        // Keep 10-bit sources 10-bit where the encoder can (AV1/HEVC); forcing
+        // nv12 dropped them to 8-bit. "|vaapi" lets GPU-decoded frames pass
+        // straight through while software-decoded frames are uploaded.
+        let ten_bit = analysis.metadata.bit_depth.is_some_and(|depth| depth >= 10)
+            && matches!(encoder, Encoder::Av1Vaapi | Encoder::HevcVaapi);
+        let surface = if ten_bit { "p010" } else { "nv12" };
         filters.push(FilterStep::Format {
-            pixel_format: "nv12".to_string(),
+            pixel_format: format!("{surface}|vaapi"),
         });
         filters.push(FilterStep::HwUpload);
     }
