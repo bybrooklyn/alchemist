@@ -1167,8 +1167,8 @@ impl Pipeline {
         job_id: i64,
         session: &crate::db::JobResumeSession,
         segments: &[ResumeSegment],
-        source: Option<&Path>,
-        subtitles: &SubtitleStreamPlan,
+        // The original file and the subtitle plan whose tracks it supplies.
+        join_source: Option<(&Path, &SubtitleStreamPlan)>,
         temp_output_path: &Path,
         container: &str,
     ) -> Result<()> {
@@ -1188,8 +1188,8 @@ impl Pipeline {
         let output = tokio::process::Command::new("ffmpeg")
             .args(resume_concat_args(
                 &manifest_path,
-                source,
-                subtitles,
+                join_source.map(|(source, _)| source),
+                join_source.map_or(&SubtitleStreamPlan::Drop, |(_, subtitles)| subtitles),
                 &ffmpeg_muxer_for_container(container),
                 temp_output_path,
             ))
@@ -1365,8 +1365,7 @@ impl Pipeline {
             job.id,
             &session,
             &completed_segments,
-            Some(Path::new(&job.input_path)),
-            &plan.subtitles,
+            Some((Path::new(&job.input_path), &plan.subtitles)),
             temp_output_path,
             &plan.container,
         )
@@ -4831,15 +4830,7 @@ mod tests {
         // This will fail because FFmpeg isn't actually running and the segment is a dummy,
         // but we can verify the manifest content before it tries to run.
         let result = pipeline
-            .concat_resume_segments(
-                1,
-                &session,
-                &segments,
-                None,
-                &SubtitleStreamPlan::Drop,
-                &temp_output,
-                "mkv",
-            )
+            .concat_resume_segments(1, &session, &segments, None, &temp_output, "mkv")
             .await;
         assert!(result.is_err()); // Expected failure since dummy segment isn't a real MKV
 
