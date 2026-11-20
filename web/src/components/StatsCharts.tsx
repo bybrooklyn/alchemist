@@ -1,18 +1,6 @@
 import { useEffect, useState } from "react";
 import { withErrorBoundary } from "./ErrorBoundary";
-import {
-    TrendingDown,
-    Clock,
-    HardDrive,
-    Zap,
-    BarChart3,
-    Activity,
-    Gauge,
-    FileVideo,
-    Timer,
-    type LucideIcon,
-} from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { apiJson, isApiError } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { Skeleton } from "./ui/Skeleton";
@@ -145,81 +133,47 @@ export default function StatsCharts() {
     if (loading) {
         return (
             <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                    {Array.from({ length: 4 }).map((_, i) => (
-                        <Skeleton key={i} className="h-24 w-full" />
-                    ))}
-                </div>
-                <Skeleton className="h-64 w-full" />
+                <Skeleton className="h-6 w-64" />
+                <Skeleton className="h-56 w-full" />
             </div>
         );
     }
 
     if (error && !stats) {
         return (
-            <div className="text-center py-20 text-helios-slate">
-                <BarChart3 size={48} className="mx-auto mb-4 opacity-50 text-status-error" />
-                <p className="text-helios-ink font-medium">Couldn't load statistics</p>
-                <p className="text-sm mt-2">{error}</p>
+            <div className="py-10">
+                <p className="text-sm font-medium text-helios-ink">Couldn't load statistics</p>
+                <p className="mt-1 text-sm text-helios-slate">{error}</p>
             </div>
         );
     }
 
     if (!stats || stats.total_jobs === 0) {
         return (
-            <div className="text-center py-20 text-helios-slate">
-                <BarChart3 size={48} className="mx-auto mb-4 opacity-50" />
-                <p>No statistics available yet.</p>
-                <p className="text-sm mt-2">Complete some transcoding jobs to see data here.</p>
-            </div>
+            <p className="py-10 text-sm text-helios-slate">
+                No encode statistics yet. Finish a few jobs to see them here.
+            </p>
         );
     }
 
-    const savingsPercent = stats.total_input_bytes > 0
-        ? ((stats.total_savings_bytes / stats.total_input_bytes) * 100).toFixed(1)
-        : "0";
     const movieEquivalent = Math.floor(stats.total_savings_bytes / MOVIE_EQUIVALENT_BYTES);
 
-    // Calculate averages from detailed stats
-    const avgCompression = detailedStats.length > 0
-        ? (detailedStats.reduce((sum, s) => sum + s.compression_ratio, 0) / detailedStats.length).toFixed(2)
-        : "N/A";
-    const avgSpeed = detailedStats.length > 0
-        ? (detailedStats.reduce((sum, s) => sum + s.encode_speed, 0) / detailedStats.length).toFixed(1)
-        : "N/A";
-    const avgBitrate = detailedStats.length > 0
-        ? (detailedStats.reduce((sum, s) => sum + s.avg_bitrate_kbps, 0) / detailedStats.length).toFixed(0)
-        : "N/A";
+    const average = (pick: (s: DetailedStats) => number) =>
+        detailedStats.length > 0
+            ? detailedStats.reduce((sum, s) => sum + pick(s), 0) / detailedStats.length
+            : null;
+    const avgCompression = average((s) => s.compression_ratio);
+    const avgSpeed = average((s) => s.encode_speed);
+    const avgBitrate = average((s) => s.avg_bitrate_kbps);
 
-    interface StatCardProps {
-        icon: LucideIcon;
-        label: string;
-        value: string;
-        subtext?: string;
-        colorClass: string;
-    }
-
-    const StatCard = ({ icon: Icon, label, value, subtext, colorClass }: StatCardProps) => (
-        <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40 shadow-sm">
-            <div className="flex items-start justify-between">
-                <div>
-                    <p className="text-sm font-medium text-helios-slate mb-1">{label}</p>
-                    <p className={`text-3xl font-bold ${colorClass}`}>{value}</p>
-                    {subtext && <p className="text-sm text-helios-slate mt-1">{subtext}</p>}
-                </div>
-                <div className={`p-3 rounded-xl ${colorClass} bg-opacity-10`}>
-                    <Icon size={24} className={colorClass} />
-                </div>
-            </div>
-        </div>
-    );
-
-    interface MetricCardProps {
-        icon: LucideIcon;
-        label: string;
-        value: string;
-        colorClass: string;
-    }
+    const facts: Array<[string, string]> = [
+        ["Jobs completed", stats.total_jobs.toLocaleString()],
+        ["Encoding time", formatTime(stats.total_time_seconds)],
+        ["Average VMAF", stats.avg_vmaf > 0 ? stats.avg_vmaf.toFixed(1) : "Not measured"],
+        ["Average ratio", avgCompression !== null ? `${avgCompression.toFixed(2)}x` : "Unknown"],
+        ["Average speed", avgSpeed !== null ? `${avgSpeed.toFixed(1)} fps` : "Unknown"],
+        ["Average bitrate", avgBitrate !== null ? `${avgBitrate.toFixed(0)} kbps` : "Unknown"],
+    ];
 
     const Sparkline = ({
         values,
@@ -269,38 +223,35 @@ export default function StatsCharts() {
         const showTrend = rows.some((r) => Array.isArray(r.trend) && r.trend.length > 0);
         return (
             <div>
-                <h4 className="text-sm font-bold text-helios-ink mb-3">{title}</h4>
+                <h3 className="mb-2 text-sm font-medium text-helios-ink">{title}</h3>
                 {rows.length === 0 ? (
-                    <p className="text-sm text-helios-slate">No data in this window.</p>
+                    <p className="text-sm text-helios-slate">Nothing in this window.</p>
                 ) : (
                     <table className="w-full text-sm">
                         <thead>
-                            <tr className="border-b border-helios-line/40">
-                                <th className="text-left py-2 px-2 text-helios-slate font-medium">Code</th>
-                                <th className="text-right py-2 px-2 text-helios-slate font-medium">Count</th>
+                            <tr className="border-b border-helios-line/30 text-[13px] text-helios-slate">
+                                <th className="py-2 pr-2 text-left font-medium">Code</th>
+                                <th className="px-2 py-2 text-right font-medium">Count</th>
                                 {showTrend ? (
-                                    <th className="py-2 px-2 text-helios-slate font-medium text-right">Trend</th>
+                                    <th className="px-2 py-2 text-right font-medium">Trend</th>
                                 ) : null}
-                                <th className="text-right py-2 px-2 text-helios-slate font-medium">Last Seen</th>
+                                <th className="py-2 pl-2 text-right font-medium">Last seen</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-helios-line/20">
                             {rows.map((row) => (
-                                <tr
-                                    key={row.code}
-                                    className="border-b border-helios-line/20 hover:bg-helios-surface-soft transition-colors"
-                                >
-                                    <td className="py-2 px-2">
+                                <tr key={row.code}>
+                                    <td className="py-2 pr-2">
                                         <a
                                             href={`/jobs?${codeParam}=${encodeURIComponent(row.code)}`}
-                                            className="font-mono text-helios-ink hover:underline"
+                                            className="font-mono text-[13px] text-helios-ink hover:text-helios-solar hover:underline"
                                         >
                                             {row.code}
                                         </a>
                                     </td>
-                                    <td className="py-2 px-2 text-right font-mono text-helios-ink">{row.count}</td>
+                                    <td className="px-2 py-2 text-right font-mono text-[13px] text-helios-ink">{row.count}</td>
                                     {showTrend ? (
-                                        <td className="py-2 px-2 text-right text-helios-slate/70">
+                                        <td className="px-2 py-2 text-right text-helios-solar">
                                             {row.trend && row.trend.length > 0 ? (
                                                 <span className="inline-block">
                                                     <Sparkline
@@ -309,12 +260,12 @@ export default function StatsCharts() {
                                                     />
                                                 </span>
                                             ) : (
-                                                <span className="text-helios-slate/40">—</span>
+                                                <span className="text-helios-slate">None</span>
                                             )}
                                         </td>
                                     ) : null}
-                                    <td className="py-2 px-2 text-right text-helios-slate text-xs">
-                                        {row.last_seen ? formatDate(row.last_seen) : "—"}
+                                    <td className="py-2 pl-2 text-right text-[13px] text-helios-slate">
+                                        {row.last_seen ? formatDate(row.last_seen) : "Never"}
                                     </td>
                                 </tr>
                             ))}
@@ -325,176 +276,93 @@ export default function StatsCharts() {
         );
     };
 
-    const MetricCard = ({ icon: Icon, label, value, colorClass }: MetricCardProps) => (
-        <div className="p-4 rounded-xl bg-helios-surface-soft border border-helios-line/20 flex items-center gap-3">
-            <div className={`p-2 rounded-lg ${colorClass} bg-opacity-10`}>
-                <Icon size={18} className={colorClass} />
-            </div>
-            <div>
-                <p className="text-xs text-helios-slate">{label}</p>
-                <p className={`text-lg font-bold ${colorClass}`}>{value}</p>
-            </div>
-        </div>
-    );
+    const axisTick = { fontSize: 12, fill: "rgb(var(--text-muted))" };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-10">
             {error && (
-                <div className="p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
+                <p role="alert" className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
-                </div>
+                </p>
             )}
-            {/* Main Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatCard
-                    icon={TrendingDown}
-                    label="Space Saved"
-                    value={formatBytes(stats.total_savings_bytes)}
-                    subtext={`${savingsPercent}% reduction`}
-                    colorClass="text-emerald-500"
-                />
-                <StatCard
-                    icon={HardDrive}
-                    label="Total Processed"
-                    value={formatBytes(stats.total_input_bytes)}
-                    subtext={`Output: ${formatBytes(stats.total_output_bytes)}`}
-                    colorClass="text-blue-500"
-                />
-                <StatCard
-                    icon={Clock}
-                    label="Encoding Time"
-                    value={formatTime(stats.total_time_seconds)}
-                    subtext={`${stats.total_jobs} jobs completed`}
-                    colorClass="text-amber-500"
-                />
-                <StatCard
-                    icon={Activity}
-                    label="Avg VMAF Score"
-                    value={stats.avg_vmaf > 0 ? stats.avg_vmaf.toFixed(1) : "N/A"}
-                    subtext={stats.avg_vmaf > 90 ? "Excellent quality" : stats.avg_vmaf > 80 ? "Good quality" : ""}
-                    colorClass="text-purple-500"
-                />
-            </div>
 
-            <div className="rounded-lg bg-helios-surface border border-helios-line/40 p-6">
-                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                    <div>
-                        <h3 className="text-lg font-bold text-helios-ink flex items-center gap-2">
-                            <FileVideo size={20} className="text-helios-solar" />
-                            Storage reclaimed
-                        </h3>
-                        <p className="mt-1 text-sm text-helios-slate">
-                            {formatBytes(stats.total_savings_bytes)} recovered across {stats.total_jobs} jobs
-                        </p>
-                    </div>
-                    <div className="rounded-lg border border-helios-line/30 bg-helios-surface-soft px-4 py-3 text-left md:text-right">
-                        <p className="text-xs font-medium text-helios-slate">
-                            Approximate equivalent
-                        </p>
-                        <p className="mt-1 text-2xl font-bold text-helios-solar">
-                            {movieEquivalent.toLocaleString()} more 1080p movies
-                        </p>
-                        <p className="mt-1 text-xs text-helios-slate">
-                            at 4 GB each
-                        </p>
-                    </div>
-                </div>
-            </div>
+            <section className="space-y-3">
+                <h2 className="text-sm font-semibold text-helios-ink">Storage reclaimed</h2>
+                <p className="text-sm text-helios-slate">
+                    {formatBytes(stats.total_savings_bytes)} recovered across {stats.total_jobs} jobs. That is room for about{" "}
+                    <span className="text-helios-ink">{movieEquivalent.toLocaleString()} more 1080p movies</span> at 4 GB each.
+                </p>
+            </section>
 
-            {/* Charts Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Daily Activity Chart */}
-                <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40">
-                    <h3 className="text-lg font-bold text-helios-ink mb-4 flex items-center gap-2">
-                        <BarChart3 size={20} className="text-blue-500" />
-                        Jobs per Day (Last 30 Days)
-                    </h3>
-                    {dailyStats.length > 0 ? (
-                        <ResponsiveContainer width="100%" height={192}>
-                            <BarChart
-                                data={dailyStats.map(d => ({
-                                    label: formatDate(d.date),
-                                    jobs: d.jobs_completed,
-                                }))}
-                                margin={{ top: 4, right: 4, left: -24, bottom: 4 }}
-                            >
-                                <XAxis
-                                    dataKey="label"
-                                    tick={{ fontSize: 10, fill: "rgb(var(--text-muted, 160 160 160))" }}
-                                    interval="preserveStartEnd"
-                                    tickLine={false}
-                                    axisLine={false}
-                                />
-                                <YAxis
-                                    allowDecimals={false}
-                                    tick={{ fontSize: 10, fill: "rgb(var(--text-muted, 160 160 160))" }}
-                                    tickLine={false}
-                                    axisLine={false}
-                                />
-                                <Tooltip
-                                    formatter={(value) => [Number(value ?? 0), "Jobs"]}
-                                    contentStyle={{
-                                        background: "rgb(var(--bg-panel, 30 30 30))",
-                                        border: "1px solid rgb(var(--border, 60 60 60))",
-                                        borderRadius: "6px",
-                                        fontSize: "12px",
-                                    }}
-                                />
-                                <Bar dataKey="jobs" fill="rgb(59 130 246)" radius={[3, 3, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    ) : (
-                        <div className="h-48 flex items-center justify-center text-helios-slate">
-                            No daily data available
+            <section className="space-y-3">
+                <h2 className="text-sm font-semibold text-helios-ink">Encoding</h2>
+                <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+                    {facts.map(([label, value]) => (
+                        <div key={label}>
+                            <dt className="text-[13px] text-helios-slate">{label}</dt>
+                            <dd className="mt-0.5 font-mono text-base text-helios-ink">{value}</dd>
                         </div>
-                    )}
-                </div>
+                    ))}
+                </dl>
+            </section>
 
-                {/* Space Efficiency */}
-                <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40">
-                    <h3 className="text-lg font-bold text-helios-ink mb-4 flex items-center gap-2">
-                        <Zap size={20} className="text-helios-solar" />
-                        Space Efficiency
-                    </h3>
-                    <div className="relative h-10 bg-helios-surface-soft rounded-full overflow-hidden mb-4">
-                        <div
-                            className="absolute inset-y-0 left-0 bg-status-success rounded-full transition-all duration-1000"
-                            style={{ width: `${100 - parseFloat(savingsPercent)}%` }}
-                        />
-                        <div className="absolute inset-0 flex items-center justify-center text-sm font-bold text-helios-main drop-shadow">
-                            {formatBytes(stats.total_output_bytes)} / {formatBytes(stats.total_input_bytes)}
-                        </div>
-                    </div>
-                    <div className="flex justify-between text-sm text-helios-slate mb-6">
-                        <span>Current Size</span>
-                        <span>Original Size</span>
-                    </div>
+            <section className="space-y-3">
+                <h2 className="text-sm font-semibold text-helios-ink">Jobs per day, last 30 days</h2>
+                {dailyStats.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={200}>
+                        <BarChart
+                            data={dailyStats.map(d => ({
+                                label: formatDate(d.date),
+                                jobs: d.jobs_completed,
+                            }))}
+                            margin={{ top: 4, right: 4, left: -16, bottom: 4 }}
+                        >
+                            <CartesianGrid vertical={false} stroke="rgb(var(--border-subtle))" strokeOpacity={0.5} />
+                            <XAxis
+                                dataKey="label"
+                                tick={axisTick}
+                                interval="preserveStartEnd"
+                                tickLine={false}
+                                axisLine={false}
+                            />
+                            <YAxis
+                                allowDecimals={false}
+                                tick={axisTick}
+                                tickLine={false}
+                                axisLine={false}
+                            />
+                            <Tooltip
+                                cursor={{ fill: "rgb(var(--bg-elevated))" }}
+                                formatter={(value) => [Number(value ?? 0), "Jobs"]}
+                                labelStyle={{ color: "rgb(var(--text-primary))" }}
+                                contentStyle={{
+                                    background: "rgb(var(--bg-panel))",
+                                    border: "1px solid rgb(var(--border-subtle))",
+                                    borderRadius: "6px",
+                                    fontSize: "12px",
+                                    color: "rgb(var(--text-primary))",
+                                }}
+                            />
+                            <Bar dataKey="jobs" fill="rgb(var(--accent-primary))" radius={[2, 2, 0, 0]} maxBarSize={24} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                ) : (
+                    <p className="py-10 text-sm text-helios-slate">No daily data yet.</p>
+                )}
+            </section>
 
-                    {/* Performance Metrics */}
-                    <h4 className="text-sm font-bold text-helios-ink mb-3">Performance Metrics</h4>
-                    <div className="grid grid-cols-3 gap-3">
-                        <MetricCard icon={Gauge} label="Avg Ratio" value={`${avgCompression}x`} colorClass="text-cyan-500" />
-                        <MetricCard icon={Timer} label="Avg Speed" value={`${avgSpeed} fps`} colorClass="text-helios-solar" />
-                        <MetricCard icon={FileVideo} label="Avg Bitrate" value={`${avgBitrate} kbps`} colorClass="text-pink-500" />
-                    </div>
-                </div>
-            </div>
-
-            {/* Top Reasons (skips + failures) */}
-            <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40">
-                <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-lg font-bold text-helios-ink flex items-center gap-2">
-                        <BarChart3 size={20} className="text-amber-500" />
-                        Top Reasons
-                    </h3>
-                    <div className="inline-flex rounded-lg border border-helios-line/40 overflow-hidden text-xs">
+            <section className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                    <h2 className="text-sm font-semibold text-helios-ink">Most common reasons</h2>
+                    <div className="inline-flex overflow-hidden rounded-md border border-helios-line/30 text-[13px]" role="group" aria-label="Time window">
                         {(["24h", "7d", "30d"] as ReasonWindow[]).map((option) => (
                             <button
                                 key={option}
                                 type="button"
+                                aria-pressed={reasonWindow === option}
                                 onClick={() => setReasonWindow(option)}
                                 className={
-                                    "px-3 py-1.5 font-medium transition-colors " +
+                                    "px-3 py-1 transition-colors " +
                                     (reasonWindow === option
                                         ? "bg-helios-surface-soft text-helios-ink"
                                         : "text-helios-slate hover:text-helios-ink")
@@ -505,41 +373,37 @@ export default function StatsCharts() {
                         ))}
                     </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
                     <ReasonTable
-                        title="Top Skip Reasons"
+                        title="Skipped"
                         rows={topReasons?.skip ?? []}
                         codeParam="reason_code"
                     />
                     <ReasonTable
-                        title="Top Failure Reasons"
+                        title="Failed"
                         rows={topReasons?.failure ?? []}
                         codeParam="failure_code"
                     />
                 </div>
-            </div>
+            </section>
 
-            {/* Recent Jobs Table */}
             {detailedStats.length > 0 && (
-                <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40">
-                    <h3 className="text-lg font-bold text-helios-ink mb-4 flex items-center gap-2">
-                        <FileVideo size={20} className="text-amber-500" />
-                        Recent Completed Jobs
-                    </h3>
+                <section className="space-y-3">
+                    <h2 className="text-sm font-semibold text-helios-ink">Recently completed</h2>
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead>
-                                <tr className="border-b border-helios-line/40">
-                                    <th className="text-left py-3 px-2 text-helios-slate font-medium">File</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">Input</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">Output</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">Saved</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">Ratio</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">VMAF</th>
-                                    <th className="text-right py-3 px-2 text-helios-slate font-medium">Time</th>
+                                <tr className="border-b border-helios-line/30 text-[13px] text-helios-slate">
+                                    <th className="py-2 pr-2 text-left font-medium">File</th>
+                                    <th className="px-2 py-2 text-right font-medium">Input</th>
+                                    <th className="px-2 py-2 text-right font-medium">Output</th>
+                                    <th className="px-2 py-2 text-right font-medium">Saved</th>
+                                    <th className="px-2 py-2 text-right font-medium">Ratio</th>
+                                    <th className="px-2 py-2 text-right font-medium">VMAF</th>
+                                    <th className="py-2 pl-2 text-right font-medium">Time</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody className="divide-y divide-helios-line/20">
                                 {detailedStats.slice(0, 10).map((job) => {
                                     const saved = job.input_size_bytes - job.output_size_bytes;
                                     const savedPercent = job.input_size_bytes > 0
@@ -547,30 +411,26 @@ export default function StatsCharts() {
                                         : "0.0";
                                     const filename = job.input_path.split(/[/\\]/).pop() || job.input_path;
                                     return (
-                                        <tr key={job.job_id} className="border-b border-helios-line/20 hover:bg-helios-surface-soft transition-colors">
-                                            <td className="py-3 px-2 truncate max-w-[200px]" title={job.input_path}>
-                                                <span className="font-medium text-helios-ink">{filename}</span>
+                                        <tr key={job.job_id}>
+                                            <td className="max-w-[240px] truncate py-2.5 pr-2 text-helios-ink" title={job.input_path}>
+                                                {filename}
                                             </td>
-                                            <td className="py-3 px-2 text-right text-helios-slate font-mono text-xs">
+                                            <td className="px-2 py-2.5 text-right font-mono text-[13px] text-helios-slate">
                                                 {formatBytes(job.input_size_bytes)}
                                             </td>
-                                            <td className="py-3 px-2 text-right text-helios-slate font-mono text-xs">
+                                            <td className="px-2 py-2.5 text-right font-mono text-[13px] text-helios-slate">
                                                 {formatBytes(job.output_size_bytes)}
                                             </td>
-                                            <td className="py-3 px-2 text-right">
-                                                <span className="text-emerald-500 font-bold text-xs">{savedPercent}%</span>
+                                            <td className="px-2 py-2.5 text-right font-mono text-[13px] text-helios-ink">
+                                                {savedPercent}%
                                             </td>
-                                            <td className="py-3 px-2 text-right text-helios-slate font-mono text-xs">
+                                            <td className="px-2 py-2.5 text-right font-mono text-[13px] text-helios-slate">
                                                 {job.compression_ratio.toFixed(2)}x
                                             </td>
-                                            <td className="py-3 px-2 text-right">
-                                                <span className={`font-bold text-xs ${job.vmaf_score && job.vmaf_score > 90 ? 'text-emerald-500' :
-                                                    job.vmaf_score && job.vmaf_score > 80 ? 'text-amber-500' : 'text-helios-slate'
-                                                    }`}>
-                                                    {job.vmaf_score ? job.vmaf_score.toFixed(1) : 'N/A'}
-                                                </span>
+                                            <td className="px-2 py-2.5 text-right font-mono text-[13px] text-helios-ink">
+                                                {job.vmaf_score ? job.vmaf_score.toFixed(1) : "None"}
                                             </td>
-                                            <td className="py-3 px-2 text-right text-helios-slate font-mono text-xs">
+                                            <td className="py-2.5 pl-2 text-right font-mono text-[13px] text-helios-slate">
                                                 {formatTime(job.encode_time_seconds)}
                                             </td>
                                         </tr>
@@ -579,7 +439,7 @@ export default function StatsCharts() {
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </section>
             )}
         </div>
     );

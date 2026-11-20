@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { withErrorBoundary } from "./ErrorBoundary";
-import { Terminal, Pause, Play, Trash2, RefreshCw, Search, Download } from "lucide-react";
+import { Pause, Play, Trash2, RefreshCw, Search, Download } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import { cn } from "../lib/cn";
@@ -257,71 +257,90 @@ export default function LogViewer() {
         });
     };
 
-    return (
-        <div className="flex flex-col h-full rounded-lg border border-helios-line/40 bg-helios-surface overflow-hidden">
+    const levelClass = (level: string) => {
+        const value = level.toLowerCase();
+        if (value.includes("error")) return "text-status-error";
+        if (value.includes("warn")) return "text-status-warning";
+        return "text-helios-ink";
+    };
 
-            {/* Toolbar */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-helios-line/20 bg-helios-surface/50 shrink-0">
-                <div className="flex items-center gap-2 text-helios-slate">
-                    <Terminal size={15} />
-                    <span className="text-xs font-semibold text-helios-slate">
-                        Server Logs
-                    </span>
+    const iconButton =
+        "rounded-md p-2 text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink";
+
+    const renderLine = (log: LogEntry, indent: boolean) => (
+        <div key={log.id} className={cn("flex gap-3 py-0.5 hover:bg-helios-surface-soft/60", indent ? "pl-10 pr-4" : "px-4")}>
+            <span className="w-20 shrink-0 select-none text-right tabular-nums text-helios-slate">
+                {formatTime(log.created_at)}
+            </span>
+            <span className={cn("min-w-0 flex-1 break-all", levelClass(log.level))}>
+                {log.message}
+            </span>
+        </div>
+    );
+
+    return (
+        <div className="flex h-full flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="text-xl font-semibold text-helios-ink">
+                    Server logs
                     {loading && (
-                        <span className="text-xs animate-pulse opacity-50 ml-1">
-                            Loading…
-                        </span>
+                        <span className="ml-3 text-sm font-normal text-helios-slate">Loading…</span>
                     )}
-                </div>
+                </h1>
                 <div className="flex items-center gap-1">
                     <button
                         onClick={() => void fetchHistory()}
-                        className="p-1.5 rounded-lg hover:bg-helios-line/10 text-helios-slate transition-colors"
-                        title="Reload History"
+                        className={iconButton}
+                        title="Reload history"
+                        aria-label="Reload history"
                     >
-                        <RefreshCw size={13} />
+                        <RefreshCw size={16} />
                     </button>
                     <button
                         onClick={() => setPaused(!paused)}
-                        className="p-1.5 rounded-lg hover:bg-helios-line/10 text-helios-slate transition-colors"
-                        title={paused ? "Resume Auto-scroll" : "Pause Auto-scroll"}
+                        className={iconButton}
+                        title={paused ? "Resume auto-scroll" : "Pause auto-scroll"}
+                        aria-label={paused ? "Resume auto-scroll" : "Pause auto-scroll"}
                     >
-                        {paused ? <Play size={13} /> : <Pause size={13} />}
+                        {paused ? <Play size={16} /> : <Pause size={16} />}
                     </button>
                     <a
                         href="/api/logs/download"
                         download="alchemist.log"
-                        className="p-1.5 rounded-lg hover:bg-helios-line/10 text-helios-slate transition-colors"
+                        className={iconButton}
                         title="Download full log file"
+                        aria-label="Download full log file"
                     >
-                        <Download size={13} />
+                        <Download size={16} />
                     </a>
                     <button
                         onClick={() => setConfirmClear(true)}
-                        className="p-1.5 rounded-lg hover:bg-status-error/10 text-helios-slate hover:text-status-error transition-colors"
-                        title="Clear Server Logs"
+                        className="rounded-md p-2 text-helios-slate transition-colors hover:bg-status-error/10 hover:text-status-error"
+                        title="Clear server logs"
+                        aria-label="Clear server logs"
                     >
-                        <Trash2 size={13} />
+                        <Trash2 size={16} />
                     </button>
                 </div>
             </div>
 
-            {/* Filters */}
-            <div className="flex gap-3 px-4 py-2.5 border-b border-helios-line/10 bg-helios-surface/30 shrink-0">
-                <div className="relative flex-1">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-helios-slate/50" size={13} />
+            <div className="flex flex-wrap gap-2">
+                <div className="relative min-w-[12rem] flex-1 sm:max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-helios-slate" size={14} />
                     <input
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Filter by text or job id…"
-                        className="w-full rounded-lg border border-helios-line/30 bg-helios-surface px-8 py-1.5 text-xs text-helios-ink focus:border-helios-solar outline-none placeholder:text-helios-slate/40"
+                        aria-label="Filter logs"
+                        className="h-9 w-full rounded-md border border-helios-line/30 bg-transparent pl-9 pr-3 text-sm text-helios-ink outline-none placeholder:text-helios-slate focus:border-helios-solar"
                     />
                 </div>
                 <select
                     value={levelFilter}
+                    aria-label="Log level"
                     onChange={(e) => setLevelFilter(e.target.value as typeof levelFilter)}
-                    className="rounded-lg border border-helios-line/30 bg-helios-surface px-3 py-1.5 text-xs text-helios-ink focus:border-helios-solar outline-none"
+                    className="h-9 rounded-md border border-helios-line/30 bg-helios-main px-2.5 text-sm text-helios-ink outline-none focus:border-helios-solar"
                 >
                     <option value="all">All levels</option>
                     <option value="info">Info</option>
@@ -330,59 +349,38 @@ export default function LogViewer() {
                 </select>
             </div>
 
-            {/* Log content */}
             <div
                 ref={scrollRef}
-                className="flex-1 overflow-y-auto"
+                className="max-h-[calc(100vh-15rem)] min-h-[16rem] flex-1 overflow-y-auto rounded-md border border-helios-line/30 bg-helios-main py-2 font-mono text-[13px] leading-relaxed"
                 aria-live="polite"
             >
                 {streamError && (
-                    <div className="text-status-warning text-center py-4 text-xs px-4">
+                    <p className="px-4 py-3 text-center font-display text-sm text-status-warning">
                         {streamError}
-                    </div>
+                    </p>
                 )}
 
                 {!loading && !streamError && logs.length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-16 gap-3 text-helios-slate/60">
-                        <Terminal size={32} className="opacity-30" />
-                        <p className="text-sm font-medium">No log entries yet</p>
-                        <p className="text-xs text-center max-w-xs">
-                            Logs appear here once the engine starts processing jobs. Start the engine from the header to begin.
+                    <div className="px-4 py-16 text-center font-display">
+                        <p className="text-sm font-medium text-helios-ink">No log entries yet</p>
+                        <p className="mt-1 text-sm text-helios-slate">
+                            Entries appear once the engine starts working.
                         </p>
                     </div>
                 )}
 
                 {!loading && !streamError && logs.length > 0 && groupedLogs.length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-16 gap-3 text-helios-slate/60">
-                        <Terminal size={32} className="opacity-30" />
-                        <p className="text-sm font-medium">No matching log entries</p>
-                        <p className="text-xs text-center max-w-xs">
-                            Try a different filter or level.
-                        </p>
+                    <div className="px-4 py-16 text-center font-display">
+                        <p className="text-sm font-medium text-helios-ink">No matching log entries</p>
+                        <p className="mt-1 text-sm text-helios-slate">Try another filter or level.</p>
                     </div>
                 )}
 
                 {groupedLogs.map((group, gi) => {
                     if (group.kind === "system") {
                         return (
-                            <div key={`sys-${gi}`} className="font-mono text-xs">
-                                {group.entries.map((log) => (
-                                    <div key={log.id} className="flex gap-3 px-4 py-0.5 hover:bg-helios-line/10 group">
-                                        <span className="text-helios-slate/40 shrink-0 w-20 text-right select-none tabular-nums">
-                                            {formatTime(log.created_at)}
-                                        </span>
-                                        <span className={cn(
-                                            "flex-1 min-w-0 break-all",
-                                            log.level.toLowerCase().includes("error")
-                                                ? "text-status-error"
-                                            : log.level.toLowerCase().includes("warn")
-                                                ? "text-amber-400"
-                                            : "text-helios-ink"
-                                        )}>
-                                            {log.message}
-                                        </span>
-                                    </div>
-                                ))}
+                            <div key={`sys-${gi}`}>
+                                {group.entries.map((log) => renderLine(log, false))}
                             </div>
                         );
                     }
@@ -394,50 +392,30 @@ export default function LogViewer() {
                     const firstMsg = group.entries[0]?.message ?? "";
 
                     return (
-                        <div key={`job-${group.job_id}`} className="border-b border-helios-line/10">
+                        <div key={`job-${group.job_id}`} className="border-y border-helios-line/20">
                             <button
                                 onClick={() => toggleJob(group.job_id)}
-                                className="w-full flex items-center gap-3 px-4 py-2 hover:bg-helios-line/10 transition-colors text-left"
+                                aria-expanded={isExpanded}
+                                className="flex w-full items-center gap-3 px-4 py-1.5 text-left transition-colors hover:bg-helios-surface-soft/60"
                             >
-                                <span className={cn(
-                                    "text-xs font-mono shrink-0",
-                                    "text-helios-slate/50"
-                                )}>
+                                <span className="w-3 shrink-0 text-helios-slate" aria-hidden>
                                     {isExpanded ? "▾" : "▸"}
                                 </span>
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-helios-line/20 text-helios-slate/80 font-mono text-xs shrink-0">
-                                    #{group.job_id}
-                                </span>
+                                <span className="shrink-0 text-helios-ink">Job {group.job_id}</span>
                                 {hasError && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-status-error shrink-0" />
+                                    <span className="shrink-0 text-status-error">error</span>
                                 )}
-                                <span className="text-xs text-helios-slate/70 truncate font-mono flex-1 min-w-0">
+                                <span className="min-w-0 flex-1 truncate text-helios-slate">
                                     {firstMsg}
                                 </span>
-                                <span className="text-xs text-helios-slate/40 shrink-0">
+                                <span className="shrink-0 text-helios-slate">
                                     {group.entries.length} lines
                                 </span>
                             </button>
 
                             {isExpanded && (
-                                <div className="font-mono text-xs bg-helios-surface/20 pb-1">
-                                    {group.entries.map((log) => (
-                                        <div key={log.id} className="flex gap-3 px-10 py-0.5 hover:bg-helios-line/10">
-                                            <span className="text-helios-slate/40 shrink-0 w-20 text-right select-none tabular-nums">
-                                                {formatTime(log.created_at)}
-                                            </span>
-                                            <span className={cn(
-                                                "flex-1 min-w-0 break-all",
-                                                log.level.toLowerCase().includes("error")
-                                                    ? "text-status-error"
-                                                : log.level.toLowerCase().includes("warn")
-                                                    ? "text-amber-400"
-                                                : "text-helios-ink"
-                                            )}>
-                                                {log.message}
-                                            </span>
-                                        </div>
-                                    ))}
+                                <div className="pb-1">
+                                    {group.entries.map((log) => renderLine(log, true))}
                                 </div>
                             )}
                         </div>
@@ -448,8 +426,8 @@ export default function LogViewer() {
             <ConfirmDialog
                 open={confirmClear}
                 title="Clear server logs"
-                description="Delete all stored server logs?"
-                confirmLabel="Clear Logs"
+                description="Delete all stored server logs? This cannot be undone."
+                confirmLabel="Clear logs"
                 tone="danger"
                 onClose={() => setConfirmClear(false)}
                 onConfirm={clearLogs}

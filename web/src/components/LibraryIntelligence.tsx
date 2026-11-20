@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { withErrorBoundary } from "./ErrorBoundary";
-import { AlertTriangle, Copy, Sparkles, Zap, Search } from "lucide-react";
 import { apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import { JobDetailModal } from "./jobs/JobDetailModal";
-import EmptyState from "./ui/EmptyState";
 import { getStatusBadge } from "./jobs/jobStatusBadge";
 import { useJobDetailController } from "./jobs/useJobDetailController";
 
@@ -43,21 +41,10 @@ interface IntelligenceResponse {
     recommendations: IntelligenceRecommendation[];
 }
 
-const STATUS_DOT: Record<string, string> = {
-    analyzing: "bg-helios-cyan",
-    completed: "bg-status-success",
-    failed: "bg-status-error",
-    remuxing: "bg-helios-solar",
-    resuming: "bg-helios-solar",
-    skipped: "bg-helios-slate/40",
-    encoding: "bg-helios-solar",
-    queued: "bg-helios-slate/30",
-};
-
 const TYPE_LABELS: Record<string, string> = {
-    remux_only_candidate: "Remux Opportunities",
-    wasteful_audio_layout: "Wasteful Audio Layouts",
-    commentary_cleanup_candidate: "Commentary Cleanup",
+    remux_only_candidate: "Remux opportunities",
+    wasteful_audio_layout: "Wasteful audio layouts",
+    commentary_cleanup_candidate: "Commentary cleanup",
 };
 
 export const LibraryIntelligenceSafe = withErrorBoundary(LibraryIntelligence, "Intelligence");
@@ -159,159 +146,136 @@ export default function LibraryIntelligence() {
         });
     };
 
+    const enqueueOne = (path: string) =>
+        void apiJson<{ enqueued: boolean; message: string }>("/api/jobs/enqueue", {
+            method: "POST",
+            body: JSON.stringify({ path }),
+        }).then((result) => {
+            showToast({
+                kind: result.enqueued ? "success" : "info",
+                title: "Intelligence",
+                message: result.message,
+            });
+            return fetchIntelligence();
+        }).catch((err) => {
+            const message = isApiError(err) ? err.message : "Failed to enqueue remux opportunity.";
+            showToast({ kind: "error", title: "Intelligence", message });
+        });
+
+    const smallButton =
+        "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink transition-colors hover:bg-helios-surface-soft disabled:opacity-60";
+
     return (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-8">
             <div>
-                <h1 className="text-xl font-bold text-helios-ink">Library Intelligence</h1>
+                <h1 className="text-xl font-semibold text-helios-ink">Library intelligence</h1>
                 <p className="mt-1 text-sm text-helios-slate">
-                    Deterministic storage-focused recommendations based on duplicate detection, planner output, and stream metadata.
+                    Duplicates and files that could be smaller, found from what Alchemist already knows about your library.
                 </p>
             </div>
 
             {loading && (
-                <div className="animate-pulse rounded-lg border border-helios-line/30 bg-helios-surface p-8 text-center text-sm text-helios-slate">
-                    Scanning library...
-                </div>
+                <p className="text-sm text-helios-slate" aria-live="polite">Scanning library...</p>
             )}
 
             {error && (
-                <div className="rounded-lg border border-status-error/20 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                <p role="alert" className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
-                </div>
+                </p>
             )}
 
             {data && (
                 <>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <StatCard label="Duplicate groups" value={String(data.duplicate_groups.length)} accent="text-helios-ink" />
-                        <StatCard label="Extra copies" value={String(data.total_duplicates)} accent="text-helios-solar" />
-                        <StatCard label="Remux opportunities" value={String(data.recommendation_counts.remux_only_candidate)} accent="text-helios-cyan" />
-                        <StatCard label="Audio / commentary" value={String(data.recommendation_counts.wasteful_audio_layout + data.recommendation_counts.commentary_cleanup_candidate)} accent="text-helios-ink" />
-                    </div>
+                    <dl className="flex flex-wrap gap-x-12 gap-y-4">
+                        {([
+                            ["Duplicate groups", data.duplicate_groups.length],
+                            ["Extra copies", data.total_duplicates],
+                            ["Remux opportunities", data.recommendation_counts.remux_only_candidate],
+                            ["Audio and commentary", data.recommendation_counts.wasteful_audio_layout + data.recommendation_counts.commentary_cleanup_candidate],
+                        ] as Array<[string, number]>).map(([label, value]) => (
+                            <div key={label}>
+                                <dt className="text-[13px] text-helios-slate">{label}</dt>
+                                <dd className="mt-0.5 font-mono text-lg font-medium text-helios-ink">{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
 
-                    {Object.keys(groupedRecommendations).length > 0 && (
-                        <div className="space-y-4">
-                            {Object.entries(groupedRecommendations).map(([type, recommendations]) => (
-                                <section key={type} className="rounded-lg border border-helios-line/30 bg-helios-surface overflow-hidden">
-                                    <div className="flex items-center gap-2 border-b border-helios-line/20 bg-helios-surface-soft/40 px-5 py-3">
-                                        <Sparkles size={14} className="text-helios-solar" />
-                                        <h2 className="text-sm font-semibold text-helios-ink">
-                                            {TYPE_LABELS[type] ?? type}
-                                        </h2>
-                                        {type === "remux_only_candidate" && recommendations.length > 0 && (
-                                            <button
-                                                onClick={() => void handleQueueAllRemux()}
-                                                disabled={queueingRemux}
-                                                className="ml-auto inline-flex items-center gap-2 rounded-lg border border-helios-solar/20 bg-helios-solar/10 px-3 py-1.5 text-xs font-semibold text-helios-solar transition-colors hover:bg-helios-solar/20 disabled:opacity-60"
-                                            >
-                                                <Zap size={12} />
-                                                {queueingRemux ? "Queueing..." : "Queue all"}
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="divide-y divide-helios-line/10">
-                                        {recommendations.map((recommendation, index) => (
-                                            <div key={`${recommendation.path}-${index}`} className="px-5 py-4">
-                                                <div className="flex items-center justify-between gap-4">
-                                                    <div>
-                                                        <h3 className="text-sm font-semibold text-helios-ink">{recommendation.title}</h3>
-                                                        <p className="mt-1 text-sm text-helios-slate">{recommendation.summary}</p>
-                                                    </div>
-                                                    {type === "remux_only_candidate" && (
-                                                        <button
-                                                            onClick={() => void apiJson<{ enqueued: boolean; message: string }>("/api/jobs/enqueue", {
-                                                                method: "POST",
-                                                                body: JSON.stringify({ path: recommendation.path }),
-                                                            }).then((result) => {
-                                                                showToast({
-                                                                    kind: result.enqueued ? "success" : "info",
-                                                                    title: "Intelligence",
-                                                                    message: result.message,
-                                                                });
-                                                                return fetchIntelligence();
-                                                            }).catch((err) => {
-                                                                const message = isApiError(err) ? err.message : "Failed to enqueue remux opportunity.";
-                                                                showToast({ kind: "error", title: "Intelligence", message });
-                                                            })}
-                                                            className="inline-flex items-center gap-2 rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-2 text-xs font-semibold text-helios-ink transition-colors hover:bg-helios-surface-soft"
-                                                        >
-                                                            <Zap size={12} />
-                                                            Queue
-                                                        </button>
-                                                    )}
-                                                </div>
-                                                <p className="mt-3 break-all font-mono text-xs text-helios-slate">{recommendation.path}</p>
-                                                <div className="mt-3 rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-3 py-2 text-xs text-helios-ink">
-                                                    <span className="font-semibold text-helios-solar">Suggested action:</span> {recommendation.suggested_action}
-                                                </div>
+                    {Object.entries(groupedRecommendations).map(([type, recommendations]) => (
+                        <section key={type} className="space-y-3">
+                            <div className="flex items-center justify-between gap-4">
+                                <h2 className="text-sm font-semibold text-helios-ink">
+                                    {TYPE_LABELS[type] ?? type}
+                                    <span className="ml-2 font-mono text-[13px] font-normal text-helios-slate">{recommendations.length}</span>
+                                </h2>
+                                {type === "remux_only_candidate" && recommendations.length > 0 && (
+                                    <button
+                                        onClick={() => void handleQueueAllRemux()}
+                                        disabled={queueingRemux}
+                                        className={smallButton}
+                                    >
+                                        {queueingRemux ? "Queueing..." : "Queue all"}
+                                    </button>
+                                )}
+                            </div>
+                            <ul className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                                {recommendations.map((recommendation, index) => (
+                                    <li key={`${recommendation.path}-${index}`} className="px-4 py-3">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="min-w-0">
+                                                <h3 className="text-sm font-medium text-helios-ink">{recommendation.title}</h3>
+                                                <p className="mt-0.5 text-sm text-helios-slate">{recommendation.summary}</p>
                                             </div>
-                                        ))}
-                                    </div>
-                                </section>
-                            ))}
-                        </div>
-                    )}
-
-                    {data.duplicate_groups.length === 0 ? (
-                        <EmptyState
-                            icon={AlertTriangle}
-                            title="No duplicate groups found"
-                            detail="Every tracked basename in your library appears to be unique."
-                        />
-                    ) : (
-                        <div className="flex flex-col gap-3">
-                            {data.duplicate_groups.map((group) => (
-                                <div
-                                    key={group.stem}
-                                    className="overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface"
-                                >
-                                    <div className="flex items-center justify-between border-b border-helios-line/20 bg-helios-surface-soft/40 px-5 py-3">
-                                        <div className="flex min-w-0 items-center gap-3">
-                                            <Copy
-                                                size={14}
-                                                className="shrink-0 text-helios-solar"
-                                            />
-                                            <span className="truncate font-mono text-sm font-semibold text-helios-ink">
-                                                {group.stem}
-                                            </span>
-                                        </div>
-                                        <span className="ml-4 shrink-0 font-mono text-xs font-bold text-helios-solar">
-                                            {group.count}x
-                                        </span>
-                                    </div>
-
-                                    <div className="divide-y divide-helios-line/10">
-                                        {group.paths.map((path) => (
-                                            <div
-                                                key={path.id}
-                                                className="flex items-center gap-3 px-5 py-3"
-                                            >
-                                                <div
-                                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                                        STATUS_DOT[path.status] ??
-                                                        "bg-helios-slate/30"
-                                                    }`}
-                                                />
-                                                <span className="break-all font-mono text-xs text-helios-slate">
-                                                    {path.path}
-                                                </span>
-                                                <button
-                                                    onClick={() => void openJobDetails(path.id)}
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-helios-line/20 bg-helios-surface px-2.5 py-1.5 text-xs font-semibold text-helios-ink transition-colors hover:bg-helios-surface-soft"
-                                                >
-                                                    <Search size={12} />
-                                                    Review
+                                            {type === "remux_only_candidate" && (
+                                                <button onClick={() => enqueueOne(recommendation.path)} className={smallButton}>
+                                                    Queue
                                                 </button>
-                                                <span className="ml-auto shrink-0 text-xs capitalize text-helios-slate/50">
-                                                    {path.status}
-                                                </span>
-                                            </div>
-                                        ))}
+                                            )}
+                                        </div>
+                                        <p className="mt-2 break-all font-mono text-[13px] text-helios-slate">{recommendation.path}</p>
+                                        <p className="mt-1 text-[13px] text-helios-ink">
+                                            <span className="text-helios-slate">Suggested:</span> {recommendation.suggested_action}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    ))}
+
+                    <section className="space-y-3">
+                        <h2 className="text-sm font-semibold text-helios-ink">Duplicates</h2>
+                        {data.duplicate_groups.length === 0 ? (
+                            <p className="text-sm text-helios-slate">No duplicates found. Every file name in the library is unique.</p>
+                        ) : (
+                            <div className="divide-y divide-helios-line/30 rounded-md border border-helios-line/30">
+                                {data.duplicate_groups.map((group) => (
+                                    <div key={group.stem} className="px-4 py-3">
+                                        <div className="flex items-baseline justify-between gap-4">
+                                            <h3 className="truncate text-sm font-medium text-helios-ink" title={group.stem}>
+                                                {group.stem}
+                                            </h3>
+                                            <span className="shrink-0 text-[13px] text-helios-slate">{group.count} copies</span>
+                                        </div>
+                                        <ul className="mt-2 space-y-1.5">
+                                            {group.paths.map((path) => (
+                                                <li key={path.id} className="flex items-center gap-3">
+                                                    <span className="min-w-0 flex-1 break-all font-mono text-[13px] text-helios-slate">
+                                                        {path.path}
+                                                    </span>
+                                                    <span className="shrink-0">{getStatusBadge(path.status)}</span>
+                                                    <button
+                                                        onClick={() => void openJobDetails(path.id)}
+                                                        className={smallButton}
+                                                    >
+                                                        Review
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
                                     </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
+                                ))}
+                            </div>
+                        )}
+                    </section>
                 </>
             )}
 
@@ -346,23 +310,6 @@ export default function LibraryIntelligence() {
                     await confirmState.onConfirm();
                 }}
             />
-        </div>
-    );
-}
-
-function StatCard({
-    label,
-    value,
-    accent,
-}: {
-    label: string;
-    value: string;
-    accent: string;
-}) {
-    return (
-        <div className="rounded-lg border border-helios-line/30 bg-helios-surface px-5 py-4">
-            <p className="text-xs font-medium text-helios-slate">{label}</p>
-            <p className={`mt-1 font-mono text-2xl font-bold ${accent}`}>{value}</p>
         </div>
     );
 }

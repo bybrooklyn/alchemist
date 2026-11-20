@@ -8,6 +8,7 @@ import {
     Tooltip,
     ResponsiveContainer,
     BarChart,
+    CartesianGrid,
     Bar,
 } from "recharts";
 import { apiJson, isApiError } from "../lib/api";
@@ -88,41 +89,43 @@ export default function SavingsOverview() {
         [summary]
     );
 
+    const heading = <h1 className="text-xl font-semibold text-helios-ink">Statistics</h1>;
+
     if (loading) {
         return (
-            <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                        <div className="h-4 w-28 animate-pulse rounded bg-helios-surface-soft/60" />
-                        <div className="mt-4 h-10 w-40 animate-pulse rounded bg-helios-surface-soft/60" />
-                        <div className="mt-3 h-3 w-32 animate-pulse rounded bg-helios-surface-soft/60" />
-                    </div>
-                    <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                        <div className="h-4 w-28 animate-pulse rounded bg-helios-surface-soft/60" />
-                        <div className="mt-4 h-10 w-40 animate-pulse rounded bg-helios-surface-soft/60" />
-                        <div className="mt-3 h-3 w-32 animate-pulse rounded bg-helios-surface-soft/60" />
-                    </div>
+            <div className="space-y-6">
+                {heading}
+                <div className="flex flex-wrap gap-x-12 gap-y-4">
+                    {Array.from({ length: 4 }).map((_, index) => (
+                        <div key={index} className="space-y-2">
+                            <div className="h-3 w-20 animate-pulse rounded bg-helios-surface-soft" />
+                            <div className="h-6 w-24 animate-pulse rounded bg-helios-surface-soft" />
+                        </div>
+                    ))}
                 </div>
-                <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                    <div className="h-4 w-40 animate-pulse rounded bg-helios-surface-soft/60" />
-                    <div className="mt-4 h-[200px] animate-pulse rounded bg-helios-surface-soft/40" />
-                </div>
+                <div className="h-[220px] animate-pulse rounded-md bg-helios-surface-soft/60" />
             </div>
         );
     }
 
     if (error || !summary) {
         return (
-            <div className="rounded-lg border border-status-error/30 bg-status-error/10 px-4 py-6 text-center text-sm text-status-error">
-                {error ?? "Unable to load storage savings."}
+            <div className="space-y-6">
+                {heading}
+                <p role="alert" className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                    {error ?? "Unable to load storage savings."}
+                </p>
             </div>
         );
     }
 
     if (summary.job_count === 0) {
         return (
-            <div className="rounded-lg border border-helios-line/40 bg-helios-surface px-6 py-8 text-center text-sm text-helios-slate">
-                No transcoding data yet — savings will appear here once jobs complete.
+            <div className="space-y-4">
+                {heading}
+                <p className="text-sm text-helios-slate">
+                    No transcoding data yet. Savings show up here once jobs finish.
+                </p>
             </div>
         );
     }
@@ -133,203 +136,131 @@ export default function SavingsOverview() {
         job_count: entry.job_count,
     }));
 
+    const tooltipStyle = {
+        background: "rgb(var(--bg-panel))",
+        border: "1px solid rgb(var(--border-subtle))",
+        borderRadius: 6,
+        fontSize: 12,
+        color: "rgb(var(--text-primary))",
+    };
+    const axisTick = { fontSize: 12, fill: "rgb(var(--text-muted))" };
+    const formatGb = (v: number) => (v >= 1 ? `${v.toFixed(1)} GB` : `${(v * 1024).toFixed(0)} MB`);
+
     return (
-        <div className="space-y-6">
-            {/* Total Library Reduction */}
-            <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                <div className="text-sm font-medium text-helios-slate mb-4">Total Library Reduction</div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="space-y-10">
+            <div className="space-y-5">
+                {heading}
+                <dl className="flex flex-wrap gap-x-12 gap-y-4">
                     <div>
-                        <div className="text-xs text-helios-slate/70">Original size</div>
-                        <div className="mt-1 font-mono text-2xl font-bold text-helios-ink">
-                            {formatHeroStorage(summary.total_input_bytes)}
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-xs text-helios-slate/70">Current size</div>
-                        <div className="mt-1 font-mono text-2xl font-bold text-helios-ink">
-                            {formatHeroStorage(summary.total_output_bytes)}
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-xs text-helios-slate/70">Space recovered</div>
-                        <div className="mt-1 font-mono text-2xl font-bold text-helios-solar">
+                        <dt className="text-[13px] text-helios-slate">Total saved</dt>
+                        <dd className="mt-0.5 font-mono text-lg font-medium text-helios-ink">
                             {formatHeroStorage(summary.total_bytes_saved)}
-                            <span className="ml-2 text-base font-semibold text-helios-slate">
-                                ({summary.savings_percent.toFixed(1)}%)
-                            </span>
-                        </div>
+                        </dd>
+                        <dd className="text-[13px] text-helios-slate">saved across {summary.job_count} files</dd>
                     </div>
-                </div>
+                    <div>
+                        <dt className="text-[13px] text-helios-slate">Average reduction</dt>
+                        <dd className="mt-0.5 font-mono text-lg font-medium text-helios-ink">
+                            {summary.savings_percent.toFixed(1)}%
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-[13px] text-helios-slate">Original size</dt>
+                        <dd className="mt-0.5 font-mono text-lg font-medium text-helios-ink">
+                            {formatHeroStorage(summary.total_input_bytes)}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-[13px] text-helios-slate">Size now</dt>
+                        <dd className="mt-0.5 font-mono text-lg font-medium text-helios-ink">
+                            {formatHeroStorage(summary.total_output_bytes)}
+                        </dd>
+                    </div>
+                </dl>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                    <div className="text-sm font-medium text-helios-slate">Total saved</div>
-                    <div className="mt-3 font-mono text-4xl font-bold text-helios-solar">
-                        {formatHeroStorage(summary.total_bytes_saved)}
-                    </div>
-                    <div className="mt-2 text-sm text-helios-slate">
-                        saved across {summary.job_count} files
-                    </div>
-                </div>
-                <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                    <div className="text-sm font-medium text-helios-slate">Average reduction</div>
-                    <div className="mt-3 font-mono text-4xl font-bold text-helios-solar">
-                        {summary.savings_percent.toFixed(1)}%
-                    </div>
-                    <div className="mt-2 text-sm text-helios-slate">smaller on average</div>
-                </div>
-            </div>
-
-            <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                <div className="text-sm font-medium text-helios-slate">
-                    Savings over the last 30 days
-                </div>
-                {chartData.length === 0 ? (
-                    <div className="py-10 text-center text-sm text-helios-slate">No data yet</div>
-                ) : (
-                    <div className="mt-4">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-[2fr_1fr]">
+                <section className="space-y-3">
+                    <h2 className="text-sm font-semibold text-helios-ink">Saved in the last 30 days</h2>
+                    {chartData.length === 0 ? (
+                        <p className="py-10 text-sm text-helios-slate">No data yet.</p>
+                    ) : (
                         <ResponsiveContainer width="100%" height={220}>
-                            <AreaChart
-                                data={chartData}
-                                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                            >
-                                <defs>
-                                    <linearGradient
-                                        id="savingsGradient"
-                                        x1="0" y1="0" x2="0" y2="1"
-                                    >
-                                        <stop
-                                            offset="5%"
-                                            stopColor="rgb(var(--accent-primary))"
-                                            stopOpacity={0.3}
-                                        />
-                                        <stop
-                                            offset="95%"
-                                            stopColor="rgb(var(--accent-primary))"
-                                            stopOpacity={0}
-                                        />
-                                    </linearGradient>
-                                </defs>
+                            <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <CartesianGrid vertical={false} stroke="rgb(var(--border-subtle))" strokeOpacity={0.5} />
                                 <XAxis
                                     dataKey="label"
-                                    tick={{ fontSize: 11, fill: "rgb(var(--text-muted))" }}
+                                    tick={axisTick}
                                     tickLine={false}
                                     axisLine={false}
                                     interval="preserveStartEnd"
                                 />
                                 <YAxis
-                                    tick={{ fontSize: 11, fill: "rgb(var(--text-muted))" }}
+                                    tick={axisTick}
                                     tickLine={false}
                                     axisLine={false}
-                                    tickFormatter={(v: number) =>
-                                        v >= 1 ? `${v.toFixed(1)}GB` : `${(v * 1024).toFixed(0)}MB`
-                                    }
-                                    width={52}
+                                    tickFormatter={formatGb}
+                                    width={60}
                                 />
                                 <Tooltip
-                                    formatter={(value) => {
-                                        const numericValue = Number(value ?? 0);
-                                        return [
-                                            numericValue >= 1
-                                                ? `${numericValue.toFixed(2)} GB`
-                                                : `${(numericValue * 1024).toFixed(0)} MB`,
-                                            "Saved",
-                                        ];
-                                    }}
-                                    labelStyle={{
-                                        color: "rgb(var(--text-primary))",
-                                        fontSize: 12,
-                                    }}
-                                    contentStyle={{
-                                        background: "rgb(var(--bg-panel))",
-                                        border: "1px solid rgb(var(--border-subtle))",
-                                        borderRadius: 8,
-                                        fontSize: 12,
-                                    }}
+                                    formatter={(value) => [formatGb(Number(value ?? 0)), "Saved"]}
+                                    labelStyle={{ color: "rgb(var(--text-primary))", fontSize: 12 }}
+                                    contentStyle={tooltipStyle}
                                 />
                                 <Area
                                     type="monotone"
                                     dataKey="gb_saved"
                                     stroke="rgb(var(--accent-primary))"
-                                    strokeWidth={2}
-                                    fill="url(#savingsGradient)"
+                                    strokeWidth={1.5}
+                                    fill="rgb(var(--accent-primary))"
+                                    fillOpacity={0.12}
                                     dot={false}
-                                    activeDot={{ r: 4 }}
+                                    activeDot={{ r: 3 }}
                                 />
                             </AreaChart>
                         </ResponsiveContainer>
-                    </div>
-                )}
-            </div>
+                    )}
+                </section>
 
-            <div className="rounded-lg border border-helios-line/40 bg-helios-surface p-6">
-                <div className="text-sm font-medium text-helios-slate">Savings by codec</div>
-                {codecChartData.length === 0 ? (
-                    <div className="py-8 text-center text-sm text-helios-slate">
-                        No transcoding data yet — savings will appear here once jobs complete.
-                    </div>
-                ) : (
-                    <div className="mt-4">
-                        <ResponsiveContainer width="100%" height={180}>
-                            <BarChart
-                                data={codecChartData}
-                                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                            >
+                <section className="space-y-3">
+                    <h2 className="text-sm font-semibold text-helios-ink">Saved by codec</h2>
+                    {codecChartData.length === 0 ? (
+                        <p className="py-10 text-sm text-helios-slate">No data yet.</p>
+                    ) : (
+                        <ResponsiveContainer width="100%" height={220}>
+                            <BarChart data={codecChartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <CartesianGrid vertical={false} stroke="rgb(var(--border-subtle))" strokeOpacity={0.5} />
                                 <XAxis
                                     dataKey="codec"
-                                    tick={{
-                                        fontSize: 12,
-                                        fill: "rgb(var(--text-primary))",
-                                        fontWeight: 600,
-                                    }}
+                                    tick={{ fontSize: 12, fill: "rgb(var(--text-primary))" }}
                                     tickLine={false}
                                     axisLine={false}
                                 />
                                 <YAxis
-                                    tick={{
-                                        fontSize: 11,
-                                        fill: "rgb(var(--text-muted))",
-                                    }}
+                                    tick={axisTick}
                                     tickLine={false}
                                     axisLine={false}
-                                    tickFormatter={(v: number) =>
-                                        v >= 1
-                                            ? `${v.toFixed(1)}GB`
-                                            : `${(v * 1024).toFixed(0)}MB`
-                                    }
-                                    width={52}
+                                    tickFormatter={formatGb}
+                                    width={60}
                                 />
                                 <Tooltip
+                                    cursor={{ fill: "rgb(var(--bg-elevated))" }}
                                     formatter={(value, _name, item) => {
-                                        const numericValue = Number(value ?? 0);
                                         const payload = item.payload as { job_count?: number } | undefined;
-                                        return [
-                                            numericValue >= 1
-                                                ? `${numericValue.toFixed(2)} GB`
-                                                : `${(numericValue * 1024).toFixed(0)} MB`,
-                                            `Saved (${payload?.job_count ?? 0} jobs)`,
-                                        ];
+                                        return [formatGb(Number(value ?? 0)), `Saved (${payload?.job_count ?? 0} jobs)`];
                                     }}
-                                    contentStyle={{
-                                        background: "rgb(var(--bg-panel))",
-                                        border: "1px solid rgb(var(--border-subtle))",
-                                        borderRadius: 8,
-                                        fontSize: 12,
-                                    }}
+                                    contentStyle={tooltipStyle}
                                 />
                                 <Bar
                                     dataKey="gb_saved"
-                                    radius={[4, 4, 0, 0]}
-                                    maxBarSize={80}
+                                    radius={[2, 2, 0, 0]}
+                                    maxBarSize={48}
                                     fill="rgb(var(--accent-primary))"
-                                    fillOpacity={0.8}
                                 />
                             </BarChart>
                         </ResponsiveContainer>
-                    </div>
-                )}
+                    )}
+                </section>
             </div>
         </div>
     );
