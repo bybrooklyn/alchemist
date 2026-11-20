@@ -65,6 +65,9 @@ pub struct AudioStreamMetadata {
     /// FFprobe profile, e.g. "DTS-HD MA". Absent in metadata cached by older versions.
     #[serde(default)]
     pub profile: Option<String>,
+    /// FFprobe channel layout, e.g. "5.1(side)".
+    #[serde(default)]
+    pub channel_layout: Option<String>,
     pub language: Option<String>,
     pub title: Option<String>,
     pub channels: Option<u32>,
@@ -3102,6 +3105,7 @@ mod tests {
             stream_index,
             codec_name: "ac3".to_string(),
             profile: None,
+            channel_layout: None,
             language: None,
             title: None,
             channels: Some(6),

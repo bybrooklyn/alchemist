@@ -300,6 +300,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                     stream_index,
                     codec_name: stream.codec_name_or_unknown().to_string(),
                     profile: stream.profile.clone(),
+                    channel_layout: stream.channel_layout.clone(),
                     language: stream.tags.as_ref().and_then(|tags| tags.language.clone()),
                     title: stream.tags.as_ref().and_then(|tags| tags.title.clone()),
                     channels: stream.channels,

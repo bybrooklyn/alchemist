@@ -987,9 +987,18 @@ fn filter_subtitle_streams(
     }
 }
 
-/// Opus channel counts libopus handles with standard layouts.
-fn opus_supports_channels(channels: Option<u32>) -> bool {
-    matches!(channels, Some(1 | 2 | 6 | 8))
+/// Whether libopus accepts this track's layout. Checked against FFmpeg 7.1
+/// (jellyfin-ffmpeg): it rejects 6.0, hexagonal, 7.1(wide) and
+/// 7.1(wide-side) even though they share channel counts with layouts it
+/// takes, so the decision goes by layout name when one is known.
+fn opus_supports_layout(layout: Option<&str>, channels: Option<u32>) -> bool {
+    match layout.map(str::to_ascii_lowercase) {
+        Some(layout) => matches!(
+            layout.as_str(),
+            "mono" | "stereo" | "5.1" | "5.1(side)" | "6.1" | "7.1"
+        ),
+        None => matches!(channels, Some(1 | 2 | 6 | 8)),
+    }
 }
 
 /// Opus bitrate for replacing a lossless track.
@@ -1021,7 +1030,7 @@ fn plan_audio_tracks(
             let action = if lossless
                 && lossless_mode == crate::config::LosslessAudioMode::Opus
                 && encoder_caps.has_libopus()
-                && opus_supports_channels(stream.channels)
+                && opus_supports_layout(stream.channel_layout.as_deref(), stream.channels)
             {
                 AudioTrackAction::Transcode {
                     codec: AudioCodec::Opus,
@@ -1383,6 +1392,7 @@ mod tests {
             stream_index: index,
             codec_name: codec.to_string(),
             profile: profile.map(str::to_string),
+            channel_layout: None,
             language: language.map(str::to_string),
             title: None,
             channels: Some(channels),
@@ -1538,6 +1548,16 @@ mod tests {
                 AudioTrackAction::Copy,
             ]
         );
+    }
+
+    #[test]
+    fn layouts_libopus_rejects_are_copied() {
+        assert!(opus_supports_layout(Some("5.1(side)"), Some(6)));
+        assert!(opus_supports_layout(Some("7.1"), Some(8)));
+        assert!(!opus_supports_layout(Some("6.0"), Some(6)));
+        assert!(!opus_supports_layout(Some("7.1(wide)"), Some(8)));
+        assert!(opus_supports_layout(None, Some(6)));
+        assert!(!opus_supports_layout(None, Some(3)));
     }
 
     #[test]
@@ -2091,6 +2111,7 @@ mod tests {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("eng".to_string()),
                     title: Some("Director Commentary".to_string()),
                     channels: Some(2),
@@ -2101,6 +2122,7 @@ mod tests {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("eng".to_string()),
                     title: Some("Main Audio".to_string()),
                     channels: Some(6),
@@ -2130,6 +2152,7 @@ mod tests {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("eng".to_string()),
                     title: Some("Commentary".to_string()),
                     channels: Some(2),
@@ -2140,6 +2163,7 @@ mod tests {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("eng".to_string()),
                     title: Some("Main Audio".to_string()),
                     channels: Some(6),
@@ -2169,6 +2193,7 @@ mod tests {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("eng".to_string()),
                     title: Some("English".to_string()),
                     channels: Some(2),
@@ -2179,6 +2204,7 @@ mod tests {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: Some("jpn".to_string()),
                     title: Some("Japanese".to_string()),
                     channels: Some(2),
@@ -2189,6 +2215,7 @@ mod tests {
                     stream_index: 2,
                     codec_name: "aac".to_string(),
                     profile: None,
+                    channel_layout: None,
                     language: None,
                     title: Some("Unknown".to_string()),
                     channels: Some(2),
