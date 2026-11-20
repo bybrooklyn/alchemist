@@ -797,12 +797,16 @@ fn output_replaces_source_problem(
 /// Arguments for joining resume segments back into one file.
 ///
 /// `-map 0` is required: without it FFmpeg's default stream selection keeps
-/// only one video, one audio and one subtitle stream, silently dropping every
-/// other audio and subtitle track the segments carry. The concat demuxer also
-/// drops chapters, so they are taken from the original source file.
+/// only one video and one audio stream, silently dropping every other audio
+/// track the segments carry. Subtitles and chapters come whole from
+/// the original file (`source`): a subtitle cue near a cut runs past the end
+/// of its segment, which made the segment report a longer duration and left a
+/// gap (frozen video, silent audio) at every join; the concat demuxer also
+/// drops chapters.
 fn resume_concat_args(
     manifest_path: &Path,
-    chapters_source: Option<&Path>,
+    source: Option<&Path>,
+    subtitles: &SubtitleStreamPlan,
     muxer: &str,
     output_path: &Path,
 ) -> Vec<std::ffi::OsString> {
@@ -821,13 +825,26 @@ fn resume_concat_args(
     .map(Into::into)
     .collect();
     args.push(manifest_path.as_os_str().to_os_string());
-    if let Some(source) = chapters_source {
+    if let Some(source) = source {
         args.push("-i".into());
         args.push(source.as_os_str().to_os_string());
     }
     args.push("-map".into());
     args.push("0".into());
-    if chapters_source.is_some() {
+    if source.is_some() {
+        match subtitles {
+            SubtitleStreamPlan::CopyAllCompatible => {
+                args.push("-map".into());
+                args.push("1:s?".into());
+            }
+            SubtitleStreamPlan::CopySelected { indices } => {
+                for index in indices {
+                    args.push("-map".into());
+                    args.push(format!("1:s:{index}").into());
+                }
+            }
+            _ => {}
+        }
         args.push("-map_chapters".into());
         args.push("1".into());
     }
@@ -836,6 +853,15 @@ fn resume_concat_args(
     }
     args.push(output_path.as_os_str().to_os_string());
     args
+}
+
+/// Whether subtitles are copied whole from the source when segments are
+/// joined (so the segment encodes leave them out).
+fn subtitles_join_from_source(subtitles: &SubtitleStreamPlan) -> bool {
+    matches!(
+        subtitles,
+        SubtitleStreamPlan::CopyAllCompatible | SubtitleStreamPlan::CopySelected { .. }
+    )
 }
 
 impl Pipeline {
@@ -1071,6 +1097,10 @@ impl Pipeline {
 
         let mut segment_plan = plan.clone();
         segment_plan.output_path = Some(segment.temp_path.clone());
+        if subtitles_join_from_source(&plan.subtitles) {
+            // Added whole from the source when the segments are joined.
+            segment_plan.subtitles = SubtitleStreamPlan::Drop;
+        }
         let hardware_info = self.hardware_state.snapshot().await;
         let observer: Arc<dyn crate::orchestrator::ExecutionObserver> =
             Arc::new(ResumeSegmentObserver::new(
@@ -1137,7 +1167,8 @@ impl Pipeline {
         job_id: i64,
         session: &crate::db::JobResumeSession,
         segments: &[ResumeSegment],
-        chapters_source: Option<&Path>,
+        source: Option<&Path>,
+        subtitles: &SubtitleStreamPlan,
         temp_output_path: &Path,
         container: &str,
     ) -> Result<()> {
@@ -1157,7 +1188,8 @@ impl Pipeline {
         let output = tokio::process::Command::new("ffmpeg")
             .args(resume_concat_args(
                 &manifest_path,
-                chapters_source,
+                source,
+                subtitles,
                 &ffmpeg_muxer_for_container(container),
                 temp_output_path,
             ))
@@ -1334,6 +1366,7 @@ impl Pipeline {
             &session,
             &completed_segments,
             Some(Path::new(&job.input_path)),
+            &plan.subtitles,
             temp_output_path,
             &plan.container,
         )
@@ -3026,14 +3059,10 @@ mod tests {
             .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=2"])
             .arg("-i")
             .arg(&chapters)
-            .args([
-                "-map_chapters",
-                "1",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-            ])
+            .arg("-i")
+            .arg(&subtitle)
+            .args(["-map", "0", "-map", "2", "-map_chapters", "1"])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:s", "srt"])
             .arg(&source)
             .status()?;
         assert!(status.success(), "failed to build test source");
@@ -3046,11 +3075,8 @@ mod tests {
                 .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=1"])
                 .args(["-f", "lavfi", "-i", "sine=f=440:d=1"])
                 .args(["-f", "lavfi", "-i", "sine=f=660:d=1"])
-                .arg("-i")
-                .arg(&subtitle)
-                .args(["-map", "0", "-map", "1", "-map", "2", "-map", "3"])
+                .args(["-map", "0", "-map", "1", "-map", "2"])
                 .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
-                .args(["-c:s", "srt"])
                 .arg(&segment)
                 .status()?;
             assert!(status.success(), "failed to build test segment");
@@ -3064,6 +3090,7 @@ mod tests {
             .args(resume_concat_args(
                 &manifest_path,
                 Some(&source),
+                &SubtitleStreamPlan::CopyAllCompatible,
                 "matroska",
                 &output,
             ))
@@ -4804,7 +4831,15 @@ mod tests {
         // This will fail because FFmpeg isn't actually running and the segment is a dummy,
         // but we can verify the manifest content before it tries to run.
         let result = pipeline
-            .concat_resume_segments(1, &session, &segments, None, &temp_output, "mkv")
+            .concat_resume_segments(
+                1,
+                &session,
+                &segments,
+                None,
+                &SubtitleStreamPlan::Drop,
+                &temp_output,
+                "mkv",
+            )
             .await;
         assert!(result.is_err()); // Expected failure since dummy segment isn't a real MKV
 
