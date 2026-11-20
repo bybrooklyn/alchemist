@@ -1,5 +1,4 @@
 import { motion } from "framer-motion";
-import { UserCircle } from "lucide-react";
 import { LabeledInput, StepHeader } from "./SetupControls";
 
 interface AdminAccountStepProps {
@@ -30,20 +29,19 @@ export default function AdminAccountStep({
     return (
         <motion.div
             key="account"
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             className="space-y-8"
         >
             <StepHeader
-                icon={<UserCircle size={20} className="text-helios-solar" />}
                 title="Your account"
                 subtitle="You'll sign in to Alchemist with this account."
             />
 
             <div className="max-w-lg space-y-4">
                 <LabeledInput
-                    label="Admin Username"
+                    label="Username"
                     value={username}
                     onChange={onUsernameChange}
                     onKeyDown={handleEnter}
@@ -53,7 +51,7 @@ export default function AdminAccountStep({
                 />
 
                 <LabeledInput
-                    label="Admin Password"
+                    label="Password"
                     type="password"
                     value={password}
                     onChange={onPasswordChange}

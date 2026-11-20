@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
-import { AlertCircle, CheckCircle, Loader2 } from "lucide-react";
-import { ReviewCard, StepHeader } from "./SetupControls";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { Notice, ReviewList, StepHeader } from "./SetupControls";
 import type { FsPreviewResponse, HardwareInfo, SetupSettings, SetupSummaryItem } from "./types";
 
 interface ReviewStepProps {
@@ -11,6 +11,13 @@ interface ReviewStepProps {
     previewLoading: boolean;
     hardware: HardwareInfo | null;
 }
+
+const SUBTITLE_LABELS: Record<SetupSettings["transcode"]["subtitle_mode"], string> = {
+    copy: "Copy",
+    burn: "Burn one track",
+    extract: "Extract to sidecar",
+    none: "Drop",
+};
 
 export default function ReviewStep({
     setupSummary,
@@ -30,85 +37,76 @@ export default function ReviewStep({
     const previewWarning = previewError
         ? previewError
         : previewLoading
-            ? "Library preview is still running. Wait for Alchemist to inspect the selected server folders before completing setup."
+            ? "The library preview is still running. Wait for it to finish before you complete setup."
             : preview === null && settings.scanner.directories.length > 0
-                ? "Library preview has not completed yet. Return to the Library step and confirm server path access."
+                ? "The library preview has not finished. Go back to the Library step and check the server can read the folders."
                 : preview?.warnings[0] ?? null;
+    const profile = settings.transcode.quality_profile;
 
     return (
-        <motion.div key="review" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8">
+        <motion.div key="review" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-8">
             <StepHeader
-                icon={<CheckCircle size={20} className="text-helios-solar" />}
                 title="Review"
                 subtitle="Check these before Alchemist saves the settings and scans your library."
             />
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {setupSummary.map((item) => (
-                    <div
-                        key={item.label}
-                        className="rounded-md border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-4"
-                    >
-                        <div className="text-xs font-medium text-helios-slate">
-                            {item.label}
-                        </div>
-                        <div className={`mt-2 text-2xl font-bold font-mono ${item.value === "--" ? "text-helios-slate/40" : "text-helios-ink"}`}>
-                            {item.value}
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                <ReviewCard
-                    title="Library"
-                    lines={[
-                        `${settings.scanner.directories.length} server folders selected`,
-                        ...(preview
-                            ? [
-                                preview.truncated
-                                    ? `At least ${preview.total_media_files} supported media files previewed`
-                                    : `${preview.total_media_files} supported media files previewed`,
-                            ]
-                            : []),
-                        ...(previewWarning ? [previewWarning] : []),
-                        settings.scanner.directories.length > 0
-                            ? settings.scanner.directories.map((d) => d.split("/").pop() ?? d).join(", ")
-                            : "No folders selected",
-                    ]}
-                />
-                <ReviewCard title="Transcoding" lines={[`Target: ${settings.transcode.output_codec.toUpperCase()}`, `Profile: ${settings.transcode.quality_profile}`, `${settings.transcode.concurrent_jobs} concurrent jobs`, `Subtitle mode: ${settings.transcode.subtitle_mode}`]} />
-                <ReviewCard title="Output" lines={[`Extension: .${settings.files.output_extension}`, `Suffix: ${settings.files.output_suffix || "(none)"}`, `Replace strategy: ${settings.files.replace_strategy}`, settings.files.output_root ? `Output root: ${settings.files.output_root}` : "Output beside source"]} />
-                <ReviewCard title="Runtime" lines={[`${settings.transcode.concurrent_jobs} concurrent jobs`, `${settings.notifications.targets.length} notification targets`, `${settings.schedule.windows.length} schedule windows`, `Telemetry: ${settings.system.enable_telemetry ? "enabled" : "disabled"}`]} />
-            </div>
-
             {previewWarning && (
-                <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                    <p className="leading-relaxed">{previewWarning}</p>
-                </div>
+                <Notice tone="warning" icon={<AlertCircle size={16} />}>
+                    {previewWarning}
+                </Notice>
             )}
 
             {hardwarePending && (
-                <div role="status" className="flex items-start gap-3 rounded-lg border border-blue-500/25 bg-blue-500/10 px-4 py-3 text-sm text-blue-300">
-                    <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" />
-                    <div>
-                        <p className="font-semibold">Waiting for hardware detection to finish.</p>
-                        <p className="mt-1 leading-relaxed text-blue-200/80">
-                            Setup will unlock automatically once Alchemist knows which encoders this machine supports.
-                        </p>
-                    </div>
-                </div>
+                <Notice tone="info" role="status" icon={<Loader2 size={16} className="animate-spin" />}>
+                    <p className="font-medium">Waiting for hardware detection to finish.</p>
+                    <p className="mt-0.5 text-helios-slate">Setup unlocks once Alchemist knows which encoders this machine has.</p>
+                </Notice>
             )}
 
             {codecUnsupported && (
-                <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                    <p className="leading-relaxed">
-                        The detected hardware can't encode {codecLabel}. Alchemist will fall back to CPU encoding for these jobs, which is slower. You can pick a different codec on the Processing step.
-                    </p>
-                </div>
+                <Notice tone="warning" icon={<AlertCircle size={16} />}>
+                    This hardware can&apos;t encode {codecLabel}, so these jobs will use the slower CPU encoder. You can pick another codec on the Encoding step.
+                </Notice>
             )}
+
+            <div className="grid max-w-4xl grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-2">
+                <ReviewList
+                    title="Summary"
+                    rows={setupSummary.map((item) => [item.label, item.value === "--" ? "None" : item.value])}
+                />
+                <ReviewList
+                    title="Library"
+                    rows={[
+                        [
+                            "Folders",
+                            settings.scanner.directories.length > 0
+                                ? settings.scanner.directories.map((d) => d.split("/").pop() ?? d).join(", ")
+                                : "None selected",
+                        ],
+                        ...(preview
+                            ? ([["Media files found", preview.truncated ? `At least ${preview.total_media_files}` : `${preview.total_media_files}`]] as Array<[string, string]>)
+                            : []),
+                    ]}
+                />
+                <ReviewList
+                    title="Encoding"
+                    rows={[
+                        ["Codec", codecLabel],
+                        ["Quality profile", profile.charAt(0).toUpperCase() + profile.slice(1)],
+                        ["Concurrent jobs", `${settings.transcode.concurrent_jobs}`],
+                        ["Subtitles", SUBTITLE_LABELS[settings.transcode.subtitle_mode] ?? settings.transcode.subtitle_mode],
+                    ]}
+                />
+                <ReviewList
+                    title="Output"
+                    rows={[
+                        ["Extension", `.${settings.files.output_extension}`],
+                        ["Suffix", settings.files.output_suffix || "None"],
+                        ["If the output exists", settings.files.replace_strategy === "replace" ? "Replace it" : "Keep it"],
+                        ["Output folder", settings.files.output_root || "Beside the source"],
+                    ]}
+                />
+            </div>
         </motion.div>
     );
 }
