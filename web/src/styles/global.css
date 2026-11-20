@@ -562,14 +562,14 @@
 }
 
 *::-webkit-scrollbar-thumb {
-    background-color: rgba(var(--accent-primary), 0.25);
+    background-color: rgb(var(--border-subtle));
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(var(--accent-primary), 0.45);
+    background-color: rgb(var(--text-muted) / 0.6);
 }
 
 /* WCAG 2.3.3 (Animation from Interactions): honor the OS reduce-motion

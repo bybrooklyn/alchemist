@@ -4,18 +4,7 @@ import { motion, AnimatePresence, type Target } from "framer-motion";
 import { cn } from "../../lib/cn";
 import { focusableElements, restoreFocus, setAppShellInert, trapTabNavigation } from "../../lib/focusUtils";
 
-function originInitial(originRect: DOMRect): Target {
-    const buttonCenterX = originRect.left + originRect.width / 2;
-    const buttonCenterY = originRect.top + originRect.height / 2;
-    const viewportCenterX = window.innerWidth / 2;
-    const viewportCenterY = window.innerHeight / 2;
-    return {
-        opacity: 0,
-        scale: 0.4,
-        x: buttonCenterX - viewportCenterX,
-        y: buttonCenterY - viewportCenterY,
-    };
-}
+const PANEL_INITIAL: Target = { opacity: 0, y: 8 };
 
 interface ModalProps {
     open: boolean;
@@ -33,7 +22,7 @@ interface ModalProps {
     closeOnBackdrop?: boolean;
     /** Suppresses Escape/backdrop close, e.g. while a submit is in flight. */
     disableClose?: boolean;
-    /** Zooms the panel in from a trigger element's screen position instead of a plain fade/scale. */
+    /** Accepted for older callers; every panel uses the same short fade. */
     originRect?: DOMRect | null;
     /** Backdrop + panel wrapper z-index. Panel content sits one layer above. Raise for dialogs meant to stack above another open Modal. */
     zIndexBase?: number;
@@ -52,7 +41,6 @@ export default function Modal({
     initialFocusRef,
     closeOnBackdrop = true,
     disableClose = false,
-    originRect = null,
     zIndexBase = 100,
     children,
 }: ModalProps) {
@@ -122,10 +110,6 @@ export default function Modal({
         return null;
     }
 
-    const initial: Target = originRect
-        ? originInitial(originRect)
-        : { opacity: 0, scale: 0.95, y: 10 };
-
     return createPortal(
         <AnimatePresence>
             {open && (
@@ -135,7 +119,7 @@ export default function Modal({
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => closeOnBackdrop && !disableClose && onClose()}
-                        className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+                        className="fixed inset-0 bg-helios-main/80"
                         style={{ zIndex: zIndexBase }}
                     />
                     <div
@@ -144,10 +128,10 @@ export default function Modal({
                     >
                         <motion.div
                             ref={panelRef as RefObject<HTMLDivElement>}
-                            initial={initial}
-                            animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-                            exit={initial}
-                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                            initial={PANEL_INITIAL}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={PANEL_INITIAL}
+                            transition={{ duration: 0.15, ease: "easeOut" }}
                             onClick={(event) => event.stopPropagation()}
                             role="dialog"
                             aria-modal="true"

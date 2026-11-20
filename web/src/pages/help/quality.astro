@@ -15,37 +15,31 @@ const renderedEntries = await Promise.all(
 );
 ---
 
-<Layout title="Alchemist | Quality Help">
+<Layout title="Alchemist | Quality help">
     <div class="app-shell">
         <Sidebar />
         <main class="app-main overflow-y-auto">
             <div class="flex items-center justify-end px-6 py-3 border-b border-helios-line/20">
                 <HeaderActions client:load />
             </div>
-            <div class="max-w-4xl mx-auto p-6 space-y-6">
+            <div class="max-w-3xl p-6 space-y-10">
                 <div>
-                    <p class="text-xs text-helios-solar font-bold">
-                        Help
-                    </p>
-                    <h1 class="text-3xl font-bold text-helios-ink mt-2">
-                        Quality Settings
+                    <h1 class="text-xl font-semibold text-helios-ink">
+                        Quality settings help
                     </h1>
-                    <p class="text-sm text-helios-slate mt-3">
-                        Build-time help content backed by Astro content collections.
-                    </p>
                 </div>
 
                 {renderedEntries.map(({ entry, rendered }) => {
                     const { Content } = rendered;
                     return (
-                        <article class="rounded-xl border border-helios-line/20 bg-helios-surface p-6 shadow-sm">
-                            <h2 class="text-xl font-bold text-helios-ink">
+                        <article class="space-y-2">
+                            <h2 class="text-lg font-semibold text-helios-ink">
                                 {entry.data.title}
                             </h2>
-                            <p class="text-sm text-helios-slate mt-2">
+                            <p class="text-sm text-helios-slate">
                                 {entry.data.summary}
                             </p>
-                            <div class="prose prose-invert max-w-none mt-5 text-helios-slate">
+                            <div class="prose prose-invert max-w-none pt-2 text-helios-slate">
                                 <Content />
                             </div>
                         </article>

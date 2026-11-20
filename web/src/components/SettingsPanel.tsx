@@ -21,13 +21,13 @@ const ConfigEditorSettings = lazy(() => import("./ConfigEditorSettings"));
 
 const TABS = [
     { id: "appearance", label: "Appearance", icon: Palette, component: AppearanceSettings },
-    { id: "watch", label: "Library & Intake", icon: FolderOpen, component: WatchFolders },
+    { id: "watch", label: "Library and intake", icon: FolderOpen, component: WatchFolders },
     { id: "transcode", label: "Transcoding", icon: Cog, component: TranscodeSettings },
     { id: "quality", label: "Quality", icon: Activity, component: QualitySettings },
-    { id: "files", label: "Output & Files", icon: FileCog, component: FileSettings },
+    { id: "files", label: "Output and files", icon: FileCog, component: FileSettings },
     { id: "schedule", label: "Automation", icon: Calendar, component: ScheduleSettings },
     { id: "notifications", label: "Notifications", icon: Bell, component: NotificationSettings },
-    { id: "api-tokens", label: "API Tokens", icon: KeyRound, component: ApiTokenSettings },
+    { id: "api-tokens", label: "API tokens", icon: KeyRound, component: ApiTokenSettings },
     { id: "hardware", label: "Hardware", icon: LayoutGrid, component: HardwareSettings },
     { id: "system", label: "Runtime", icon: Server, component: SystemSettings },
     { id: "config", label: "Config", icon: FileCode2, component: ConfigEditorSettings },
@@ -95,82 +95,57 @@ export default function SettingsPanel() {
         navItemRefs.current[TABS[nextIndex].id]?.focus();
     };
 
-    return (
-        <div className="flex flex-col lg:flex-row gap-8">
-            {/* Sidebar Navigation for Settings */}
-            <nav className="w-full lg:w-64 flex-shrink-0">
-                <div role="tablist" aria-orientation="vertical" onKeyDown={handleTabKeyDown} className="sticky top-8 max-h-[calc(100vh-8rem)] overflow-y-auto pr-1 space-y-1">
-                    {TABS.map((tab) => {
-                        const isActive = activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                ref={(node) => {
-                                    navItemRefs.current[tab.id] = node;
-                                }}
-                                role="tab"
-                                id={`settings-tab-${tab.id}`}
-                                aria-selected={isActive}
-                                aria-controls={`settings-panel-${tab.id}`}
-                                tabIndex={isActive ? 0 : -1}
-                                onClick={() => paginate(tab.id)}
-                                className={`w-full flex items-center gap-3 px-4 py-3 rounded-md text-sm font-bold border transition-all duration-200 group ${isActive
-                                    ? "text-helios-ink bg-helios-surface-soft shadow-sm border-helios-line/20"
-                                    : "text-helios-slate border-transparent hover:text-helios-ink hover:bg-helios-surface-soft/50"
-                                    }`}
-                            >
-                                <span className="flex items-center gap-3">
-                                    <tab.icon size={18} className={isActive ? "text-helios-solar" : "opacity-70 group-hover:opacity-100"} />
-                                    {tab.label}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-            </nav>
+    const active = TABS.find((t) => t.id === activeTab);
+    const TabComponent = active?.component;
 
-            {/* Content Area */}
-            <div className="flex-1 min-w-0">
-                <div key={activeTab} className="p-1">
-                    <div
-                        role="tabpanel"
-                        id={`settings-panel-${activeTab}`}
-                        aria-labelledby={`settings-tab-${activeTab}`}
-                        className="bg-helios-surface border border-helios-line/20 rounded-xl p-6 sm:p-8 shadow-sm"
-                    >
-                        <div className="mb-6">
-                            <h2 className="text-xl font-bold text-helios-ink flex items-center gap-2">
-                                {(() => {
-                                    const tab = TABS.find(
-                                        (t) => t.id === activeTab
-                                    );
-                                    if (!tab) return null;
-                                    return (
-                                        <>
-                                            <tab.icon size={22}
-                                                className="text-helios-solar"
-                                            />
-                                            {tab.label}
-                                        </>
-                                    );
-                                })()}
-                            </h2>
-                        </div>
-                        {(() => {
-                            const TabComponent = TABS.find(
-                                (t) => t.id === activeTab
-                            )?.component;
-                            return TabComponent
-                                ? (
-                                    <ErrorBoundary key={activeTab} moduleName={TABS.find((t) => t.id === activeTab)?.label}>
-                                        <Suspense fallback={<SkeletonList count={4} itemClassName="h-10 w-full" />}>
-                                            <TabComponent />
-                                        </Suspense>
-                                    </ErrorBoundary>
-                                )
-                                : null;
-                        })()}
+    return (
+        <div className="space-y-6">
+            <h1 className="text-xl font-semibold text-helios-ink">Settings</h1>
+            <div className="flex flex-col gap-8 lg:flex-row">
+                <nav className="w-full flex-shrink-0 lg:w-56" aria-label="Settings sections">
+                    <div role="tablist" aria-orientation="vertical" onKeyDown={handleTabKeyDown} className="sticky top-8 max-h-[calc(100vh-8rem)] space-y-0.5 overflow-y-auto pr-1">
+                        {TABS.map((tab) => {
+                            const isActive = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    ref={(node) => {
+                                        navItemRefs.current[tab.id] = node;
+                                    }}
+                                    role="tab"
+                                    id={`settings-tab-${tab.id}`}
+                                    aria-selected={isActive}
+                                    aria-controls={`settings-panel-${tab.id}`}
+                                    tabIndex={isActive ? 0 : -1}
+                                    onClick={() => paginate(tab.id)}
+                                    className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${isActive
+                                        ? "bg-helios-surface-soft font-medium text-helios-ink"
+                                        : "text-helios-slate hover:bg-helios-surface-soft/50 hover:text-helios-ink"
+                                        }`}
+                                >
+                                    <tab.icon size={16} aria-hidden className={isActive ? "text-helios-solar" : undefined} />
+                                    {tab.label}
+                                </button>
+                            );
+                        })}
                     </div>
+                </nav>
+
+                <div
+                    key={activeTab}
+                    role="tabpanel"
+                    id={`settings-panel-${activeTab}`}
+                    aria-labelledby={`settings-tab-${activeTab}`}
+                    className="min-w-0 max-w-3xl flex-1"
+                >
+                    <h2 className="mb-6 text-lg font-semibold text-helios-ink">{active?.label}</h2>
+                    {TabComponent ? (
+                        <ErrorBoundary key={activeTab} moduleName={active?.label}>
+                            <Suspense fallback={<SkeletonList count={4} itemClassName="h-10 w-full" />}>
+                                <TabComponent />
+                            </Suspense>
+                        </ErrorBoundary>
+                    ) : null}
                 </div>
             </div>
         </div>

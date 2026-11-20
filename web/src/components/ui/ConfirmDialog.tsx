@@ -43,9 +43,9 @@ export default function ConfirmDialog({
             disableClose={submitting}
             zIndexBase={200}
         >
-            <h3 id="confirm-dialog-title" className="text-lg font-bold text-helios-ink">
+            <h2 id="confirm-dialog-title" className="text-lg font-semibold text-helios-ink">
                 {title}
-            </h3>
+            </h2>
             <p id="confirm-dialog-description" className="mt-2 text-sm text-helios-slate">
                 {description}
             </p>
@@ -54,7 +54,7 @@ export default function ConfirmDialog({
                     type="button"
                     onClick={onClose}
                     disabled={submitting}
-                    className="rounded-lg px-4 py-2 text-sm font-semibold text-helios-slate hover:bg-helios-surface-soft"
+                    className="rounded-md px-4 py-2 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                 >
                     {cancelLabel}
                 </button>
@@ -78,8 +78,8 @@ export default function ConfirmDialog({
                     }}
                     className={
                         tone === "danger"
-                            ? "rounded-lg bg-status-error/20 px-4 py-2 text-sm font-semibold text-status-error hover:bg-status-error/30"
-                            : "rounded-lg bg-helios-solar px-4 py-2 text-sm font-semibold text-helios-main hover:brightness-110"
+                            ? "rounded-md bg-status-error/15 px-4 py-2 text-sm font-medium text-status-error hover:bg-status-error/25"
+                            : "rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110"
                     }
                 >
                     {submitting ? "Working..." : confirmLabel}

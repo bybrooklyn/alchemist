@@ -6,29 +6,18 @@ import { subscribeToToasts, type ToastKind, type ToastMessage } from "../../lib/
 const DEFAULT_DURATION_MS = 3500;
 const MAX_TOASTS = 4;
 
-function kindStyles(kind: ToastKind): { icon: LucideIcon; className: string } {
+/** The toast itself stays neutral; only the icon carries the colour. */
+function kindStyles(kind: ToastKind): { icon: LucideIcon; iconClass: string } {
     if (kind === "success") {
-        return {
-            icon: CheckCircle2,
-            className: "border-status-success/35 bg-helios-surface/95 text-status-success supports-[backdrop-filter]:bg-helios-surface/80 backdrop-blur-xl",
-        };
+        return { icon: CheckCircle2, iconClass: "text-status-success" };
     }
     if (kind === "error") {
-        return {
-            icon: AlertCircle,
-            className: "border-status-error/35 bg-helios-surface/95 text-status-error supports-[backdrop-filter]:bg-helios-surface/80 backdrop-blur-xl",
-        };
+        return { icon: AlertCircle, iconClass: "text-status-error" };
     }
     if (kind === "warning") {
-        return {
-            icon: AlertTriangle,
-            className: "border-status-warning/35 bg-helios-surface/95 text-status-warning supports-[backdrop-filter]:bg-helios-surface/80 backdrop-blur-xl",
-        };
+        return { icon: AlertTriangle, iconClass: "text-status-warning" };
     }
-    return {
-        icon: Info,
-        className: "border-helios-line/40 bg-helios-surface/95 text-helios-ink supports-[backdrop-filter]:bg-helios-surface/80 backdrop-blur-xl",
-    };
+    return { icon: Info, iconClass: "text-helios-slate" };
 }
 
 export default function ToastRegion() {
@@ -123,33 +112,33 @@ export default function ToastRegion() {
             <div className="fixed top-4 right-4 z-[300] flex w-[min(92vw,360px)] flex-col gap-2 pointer-events-none">
                 <AnimatePresence initial={false}>
                     {toasts.map((toast) => {
-                        const { icon: Icon, className } = kindStyles(toast.kind);
+                        const { icon: Icon, iconClass } = kindStyles(toast.kind);
                         return (
                             <motion.div
                                 key={toast.id}
                                 layout
-                                initial={{ opacity: 0, x: 40, scale: 0.95 }}
-                                animate={{ opacity: 1, x: 0, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
-                                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                                initial={{ opacity: 0, y: -6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                                transition={{ duration: 0.15, ease: "easeOut" }}
                                 role={toast.kind === "error" ? "alert" : "status"}
-                                className={`pointer-events-auto rounded-lg border p-3 shadow-xl shadow-black/30 ${className}`}
+                                className="pointer-events-auto rounded-md border border-helios-line/30 bg-helios-surface p-3 text-helios-ink shadow-lg"
                                 onMouseEnter={() => setHoveredId(toast.id)}
                                 onMouseLeave={() => setHoveredId((prev) => (prev === toast.id ? null : prev))}
                                 onFocus={() => setHoveredId(toast.id)}
                                 onBlur={() => setHoveredId((prev) => (prev === toast.id ? null : prev))}
                             >
                                 <div className="flex items-start gap-2">
-                                    <Icon size={16} />
+                                    <Icon size={16} className={`mt-0.5 shrink-0 ${iconClass}`} />
                                     <div className="min-w-0 flex-1">
                                         {toast.title && (
-                                            <p className="text-xs font-medium">{toast.title}</p>
+                                            <p className="text-sm font-medium">{toast.title}</p>
                                         )}
-                                        <p className="text-sm break-words">{toast.message}</p>
+                                        <p className="break-words text-sm text-helios-slate">{toast.message}</p>
                                     </div>
                                     <button
                                         type="button"
-                                        className="rounded p-1 hover:bg-black/10"
+                                        className="rounded p-1 text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                                         aria-label="Dismiss notification"
                                         onClick={() => dismissToast(toast.id)}
                                     >
