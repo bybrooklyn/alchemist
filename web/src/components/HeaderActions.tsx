@@ -22,7 +22,7 @@ export default function HeaderActions() {
 
     const statusConfig = {
         running: {
-            dot: "bg-status-success animate-pulse",
+            dot: "bg-status-success",
             label: "Running",
             labelColor: "text-status-success",
         },
@@ -37,12 +37,12 @@ export default function HeaderActions() {
             labelColor: "text-helios-solar",
         },
         draining: {
-            dot: "bg-helios-solar animate-pulse",
+            dot: "bg-helios-solar",
             label: "Stopping",
             labelColor: "text-helios-solar",
         },
         disk: {
-            dot: "bg-helios-solar animate-pulse",
+            dot: "bg-helios-solar",
             label: "Low disk",
             labelColor: "text-helios-solar",
         },
@@ -148,7 +148,7 @@ export default function HeaderActions() {
                         disabled
                         className="flex items-center gap-1.5 rounded-lg border border-helios-line/20 px-3 py-1.5 text-xs font-medium text-helios-slate/50 opacity-60 cursor-not-allowed"
                     >
-                        <Square size={13} className="animate-pulse" />
+                        <Square size={13} />
                         Stopping…
                     </button>
                 )}

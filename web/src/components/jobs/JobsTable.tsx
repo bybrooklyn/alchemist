@@ -162,7 +162,7 @@ export function JobsTable({
                                         {getStatusBadge(job.status)}
                                     </div>
                                     {["failed", "cancelled"].includes(job.status) && job.failure_explanation?.summary && (
-                                        <p className="text-[10px] text-helios-slate mt-1 truncate" title={job.failure_explanation.summary}>
+                                        <p className="text-xs text-helios-slate mt-1 truncate" title={job.failure_explanation.summary}>
                                             {job.failure_explanation.summary}
                                         </p>
                                     )}
@@ -172,7 +172,7 @@ export function JobsTable({
                                             job.decision_reason,
                                         )?.summary;
                                         return reason ? (
-                                            <p className="text-[10px] text-helios-slate mt-1 truncate" title={reason}>
+                                            <p className="text-xs text-helios-slate mt-1 truncate" title={reason}>
                                                 {reason}
                                             </p>
                                         ) : null;
@@ -181,7 +181,7 @@ export function JobsTable({
                                         void tick;
                                         const countdown = retryCountdown(job);
                                         return countdown ? (
-                                            <p className="text-[10px] font-mono text-helios-slate mt-0.5">
+                                            <p className="text-xs font-mono text-helios-slate mt-0.5">
                                                 {countdown}
                                             </p>
                                         ) : null;
@@ -199,11 +199,11 @@ export function JobsTable({
                                             {job.status === "encoding" && (() => {
                                                 const eta = calcEta(encodeStartTimes, job.id, job.progress);
                                                 return eta ? (
-                                                    <p className="text-[10px] text-helios-slate mt-0.5 font-mono">{eta}</p>
+                                                    <p className="text-xs text-helios-slate mt-0.5 font-mono">{eta}</p>
                                                 ) : null;
                                             })()}
                                             {job.status === "encoding" && job.encoder && (
-                                                <span className="text-[10px] font-mono text-helios-solar opacity-70">
+                                                <span className="text-xs font-mono text-helios-solar opacity-70">
                                                     {job.encoder}
                                                 </span>
                                             )}

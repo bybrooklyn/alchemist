@@ -104,8 +104,8 @@ test("setup completes successfully, seeds the first scan, and lands on a paused 
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
 
-  await expect(page.getByRole("heading", { name: "Final Review" })).toBeVisible();
-  await page.getByRole("button", { name: "Complete Setup" }).click();
+  await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Finish setup" }).click();
 
   await page.waitForURL((url) => !url.pathname.includes("/setup"));
   await expect(page.getByRole("button", { name: "Enter Dashboard" })).toHaveCount(0);

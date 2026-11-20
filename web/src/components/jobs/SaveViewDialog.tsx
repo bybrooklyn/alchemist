@@ -76,7 +76,7 @@ export function SaveViewDialog({
                 </div>
 
                 <div className="space-y-2 px-6 py-5">
-                    <label htmlFor="save-view-name" className="block text-xs font-semibold uppercase tracking-wide text-helios-slate">
+                    <label htmlFor="save-view-name" className="block text-xs font-semibold text-helios-slate">
                         View name
                     </label>
                     <input

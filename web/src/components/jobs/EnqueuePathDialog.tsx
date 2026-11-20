@@ -59,7 +59,7 @@ export function EnqueuePathDialog({
                 </div>
 
                 <div className="space-y-3 px-6 py-5">
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-helios-slate">
+                    <label className="block text-xs font-semibold text-helios-slate">
                         Absolute Path
                     </label>
                     <input

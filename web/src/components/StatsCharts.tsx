@@ -203,7 +203,7 @@ export default function StatsCharts() {
         <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40 shadow-sm">
             <div className="flex items-start justify-between">
                 <div>
-                    <p className="text-sm font-medium text-helios-slate uppercase tracking-wide mb-1">{label}</p>
+                    <p className="text-sm font-medium text-helios-slate mb-1">{label}</p>
                     <p className={`text-3xl font-bold ${colorClass}`}>{value}</p>
                     {subtext && <p className="text-sm text-helios-slate mt-1">{subtext}</p>}
                 </div>
@@ -269,7 +269,7 @@ export default function StatsCharts() {
         const showTrend = rows.some((r) => Array.isArray(r.trend) && r.trend.length > 0);
         return (
             <div>
-                <h4 className="text-sm font-bold text-helios-ink mb-3 uppercase tracking-wide">{title}</h4>
+                <h4 className="text-sm font-bold text-helios-ink mb-3">{title}</h4>
                 {rows.length === 0 ? (
                     <p className="text-sm text-helios-slate">No data in this window.</p>
                 ) : (
@@ -331,7 +331,7 @@ export default function StatsCharts() {
                 <Icon size={18} className={colorClass} />
             </div>
             <div>
-                <p className="text-xs text-helios-slate uppercase tracking-wide">{label}</p>
+                <p className="text-xs text-helios-slate">{label}</p>
                 <p className={`text-lg font-bold ${colorClass}`}>{value}</p>
             </div>
         </div>
@@ -388,7 +388,7 @@ export default function StatsCharts() {
                         </p>
                     </div>
                     <div className="rounded-lg border border-helios-line/30 bg-helios-surface-soft px-4 py-3 text-left md:text-right">
-                        <p className="text-xs font-medium uppercase tracking-wide text-helios-slate">
+                        <p className="text-xs font-medium text-helios-slate">
                             Approximate equivalent
                         </p>
                         <p className="mt-1 text-2xl font-bold text-helios-solar">
@@ -471,7 +471,7 @@ export default function StatsCharts() {
                     </div>
 
                     {/* Performance Metrics */}
-                    <h4 className="text-sm font-bold text-helios-ink mb-3 uppercase tracking-wide">Performance Metrics</h4>
+                    <h4 className="text-sm font-bold text-helios-ink mb-3">Performance Metrics</h4>
                     <div className="grid grid-cols-3 gap-3">
                         <MetricCard icon={Gauge} label="Avg Ratio" value={`${avgCompression}x`} colorClass="text-cyan-500" />
                         <MetricCard icon={Timer} label="Avg Speed" value={`${avgSpeed} fps`} colorClass="text-orange-500" />

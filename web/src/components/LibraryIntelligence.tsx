@@ -44,13 +44,13 @@ interface IntelligenceResponse {
 }
 
 const STATUS_DOT: Record<string, string> = {
-    analyzing: "bg-helios-cyan animate-pulse",
+    analyzing: "bg-helios-cyan",
     completed: "bg-status-success",
     failed: "bg-status-error",
-    remuxing: "bg-helios-solar animate-pulse",
-    resuming: "bg-helios-solar animate-pulse",
+    remuxing: "bg-helios-solar",
+    resuming: "bg-helios-solar",
     skipped: "bg-helios-slate/40",
-    encoding: "bg-helios-solar animate-pulse",
+    encoding: "bg-helios-solar",
     queued: "bg-helios-slate/30",
 };
 
@@ -297,7 +297,7 @@ export default function LibraryIntelligence() {
                                                 </span>
                                                 <button
                                                     onClick={() => void openJobDetails(path.id)}
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-helios-line/20 bg-helios-surface px-2.5 py-1.5 text-[11px] font-semibold text-helios-ink transition-colors hover:bg-helios-surface-soft"
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-helios-line/20 bg-helios-surface px-2.5 py-1.5 text-xs font-semibold text-helios-ink transition-colors hover:bg-helios-surface-soft"
                                                 >
                                                     <Search size={12} />
                                                     Review

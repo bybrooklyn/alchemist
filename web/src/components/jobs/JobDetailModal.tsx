@@ -378,7 +378,7 @@ export function JobDetailModal({
                                     <div className="rounded-lg border border-status-error/20 bg-status-error/5 px-4 py-4 space-y-2">
                                         <div className="flex items-center gap-2">
                                             <AlertCircle size={14} className="text-status-error shrink-0" />
-                                            <span className="text-xs font-semibold text-status-error uppercase tracking-wide">
+                                            <span className="text-xs font-semibold text-status-error">
                                                 Failure Reason
                                             </span>
                                         </div>

@@ -413,11 +413,11 @@ export default function HardwareSettings() {
                                     <span className="inline-flex flex-wrap items-center gap-2">
                                         {entry.success ? <CheckCircle2 size={12} className={iconClassName} /> : <XCircle size={12} className={iconClassName} />}
                                         <span className="font-medium text-helios-ink">{entry.encoder}</span>
-                                        <span className="rounded bg-helios-surface-soft px-2 py-0.5 font-mono text-[11px] uppercase text-helios-slate">
+                                        <span className="rounded bg-helios-surface-soft px-2 py-0.5 font-mono text-xs text-helios-slate">
                                             {entry.codec}
                                         </span>
                                         {entry.selected && (
-                                            <span className="rounded bg-helios-solar/10 px-2 py-0.5 text-[11px] font-semibold text-helios-solar">
+                                            <span className="rounded bg-helios-solar/10 px-2 py-0.5 text-xs font-semibold text-helios-solar">
                                                 Selected
                                             </span>
                                         )}

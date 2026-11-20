@@ -624,7 +624,7 @@ export default function NotificationSettings() {
                                     </div>
                                     <div className="mt-2 flex flex-wrap gap-2">
                                         {target.events.map((eventName) => (
-                                            <span key={eventName} className="rounded-full border border-helios-line/20 px-2 py-0.5 text-[11px] text-helios-slate">
+                                            <span key={eventName} className="rounded-full border border-helios-line/20 px-2 py-0.5 text-xs text-helios-slate">
                                                 {eventName}
                                             </span>
                                         ))}

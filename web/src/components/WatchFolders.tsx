@@ -821,35 +821,35 @@ export default function WatchFolders() {
                                 <div className="space-y-4">
                                     <div className="grid grid-cols-3 gap-2">
                                         <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-slate">
+                                            <p className="text-xs text-helios-slate">
                                                 Skip
                                             </p>
                                             <p className="mt-1 text-lg font-semibold text-helios-ink">
                                                 {previewData.counts.skip}
                                             </p>
-                                            <p className="text-[10px] text-helios-slate/70">
+                                            <p className="text-xs text-helios-slate/70">
                                                 {formatBytes(previewData.bytes_under_consideration.skip)}
                                             </p>
                                         </div>
                                         <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-slate">
+                                            <p className="text-xs text-helios-slate">
                                                 Remux
                                             </p>
                                             <p className="mt-1 text-lg font-semibold text-helios-ink">
                                                 {previewData.counts.remux}
                                             </p>
-                                            <p className="text-[10px] text-helios-slate/70">
+                                            <p className="text-xs text-helios-slate/70">
                                                 {formatBytes(previewData.bytes_under_consideration.remux)}
                                             </p>
                                         </div>
                                         <div className="rounded-lg border border-helios-line/20 bg-helios-solar/10 px-3 py-2">
-                                            <p className="text-xs uppercase tracking-wide text-helios-solar">
+                                            <p className="text-xs text-helios-solar">
                                                 Encode
                                             </p>
                                             <p className="mt-1 text-lg font-semibold text-helios-ink">
                                                 {previewData.counts.encode}
                                             </p>
-                                            <p className="text-[10px] text-helios-slate/70">
+                                            <p className="text-xs text-helios-slate/70">
                                                 {formatBytes(previewData.bytes_under_consideration.encode)}
                                             </p>
                                         </div>
@@ -887,7 +887,7 @@ export default function WatchFolders() {
                                                     >
                                                         <td className="px-3 py-2 align-top">
                                                             <span
-                                                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                                                className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
                                                                     s.action === "encode"
                                                                         ? "bg-helios-solar/15 text-helios-solar"
                                                                         : s.action === "remux"
@@ -912,7 +912,7 @@ export default function WatchFolders() {
                                         </table>
                                     </div>
 
-                                    <p className="text-[11px] text-helios-slate/70">
+                                    <p className="text-xs text-helios-slate/70">
                                         Nothing has been queued. Use Scan Now to actually enqueue this folder.
                                     </p>
                                 </div>

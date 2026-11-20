@@ -258,7 +258,7 @@ export default function SystemSettings() {
 
                     <div className="flex items-center justify-between rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
                         <div>
-                            <p className="text-xs font-semibold uppercase tracking-wide text-helios-slate">
+                            <p className="text-xs font-semibold text-helios-slate">
                                 Engine State
                             </p>
                             <p className="mt-1 text-sm text-helios-ink capitalize">

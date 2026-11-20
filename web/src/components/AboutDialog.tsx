@@ -130,7 +130,7 @@ export default function AboutDialog({ isOpen, onClose, originRect }: AboutDialog
                     <div className="flex items-center gap-3 mb-1">
                         <h2 id="about-dialog-title" className="text-3xl font-extrabold text-helios-ink tracking-tight">Alchemist</h2>
                         {info && (
-                            <span className="px-2 py-0.5 rounded-full bg-helios-solar/10 text-helios-solar text-[10px] font-bold uppercase tracking-wider border border-helios-solar/20">
+                            <span className="px-2 py-0.5 rounded-full bg-helios-solar/10 text-helios-solar text-xs font-boldr border border-helios-solar/20">
                                 v{info.version}
                             </span>
                         )}

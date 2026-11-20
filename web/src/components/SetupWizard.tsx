@@ -165,6 +165,14 @@ export default function SetupWizard() {
         }
     }, []);
 
+    const handlePreviewChange = useCallback((value: FsPreviewResponse | null) => {
+        setPreview(value);
+        if (value) {
+            // A finished preview answers any "still checking" message.
+            setFieldErrors((prev) => (prev.directories ? { ...prev, directories: undefined } : prev));
+        }
+    }, []);
+
     // Pure, parent-owned step validation. Returns the first failing field, if any.
     const validateStep = useCallback(
         (target: number): { field: keyof FieldErrors; message: string } | null => {
@@ -182,7 +190,7 @@ export default function SetupWizard() {
             if (target === 2 && previewLoading) {
                 return {
                     field: "directories",
-                    message: "Waiting for Alchemist to preview the selected server folders. Stay on the Library step until the preview completes.",
+                    message: "Still checking the folders. Try again in a moment.",
                 };
             }
             if (target === 2 && previewError) {
@@ -241,8 +249,8 @@ export default function SetupWizard() {
     const handleNext = async () => {
         const failure = validateStep(step);
         if (failure) {
+            // Shown next to the field it belongs to, not also in the banner.
             setFieldErrors({ [failure.field]: failure.message });
-            setError(failure.message);
             return;
         }
         clearError();
@@ -320,7 +328,9 @@ export default function SetupWizard() {
                         previewError={previewError}
                         onDirInputChange={setDirInput}
                         onDirectoriesChange={handleDirectoriesChange}
-                        onPreviewChange={setPreview}
+                        preview={preview}
+                        previewLoading={previewLoading}
+                        onPreviewChange={handlePreviewChange}
                         onPreviewErrorChange={setPreviewError}
                         onPreviewLoadingChange={setPreviewLoading}
                     />

@@ -10,6 +10,8 @@ interface LibraryStepProps {
     directories: string[];
     directoriesError?: string;
     previewError?: string | null;
+    preview?: FsPreviewResponse | null;
+    previewLoading?: boolean;
     onDirInputChange: (value: string) => void;
     onDirectoriesChange: (value: string[]) => void;
     onPreviewChange: (value: FsPreviewResponse | null) => void;
@@ -41,6 +43,8 @@ export default function LibraryStep({
     directories,
     directoriesError,
     previewError,
+    preview = null,
+    previewLoading = false,
     onDirInputChange,
     onDirectoriesChange,
     onPreviewChange,
@@ -199,8 +203,8 @@ export default function LibraryStep({
         >
             <StepHeader
                 icon={<FolderOpen size={20} className="text-helios-solar" />}
-                title="Library Selection"
-                subtitle="Choose folders Alchemist should scan and watch for new media."
+                title="Library"
+                subtitle="The folders Alchemist scans and watches for new video."
                 className="space-y-1"
             />
 
@@ -260,7 +264,7 @@ export default function LibraryStep({
                     <div className="shrink-0 flex items-start justify-between gap-4">
                         <div className="min-w-0 space-y-3">
                             <div className="space-y-1">
-                                <p className="text-xs font-medium uppercase tracking-[0.12em] text-helios-slate/70">
+                                <p className="text-xs font-medium text-helios-slate/70">
                                     Server Filesystem
                                 </p>
                                 <div className="flex items-center gap-2">
@@ -445,12 +449,17 @@ export default function LibraryStep({
                                 index < directories.length - 1 ? "border-b border-helios-line/10" : ""
                             }`}
                         >
-                            <p
-                                className="min-w-0 flex-1 break-all font-mono text-sm text-helios-slate"
-                                title={dir}
-                            >
-                                {dir}
-                            </p>
+                            <div className="min-w-0 flex-1">
+                                <p
+                                    className="break-all font-mono text-sm text-helios-slate"
+                                    title={dir}
+                                >
+                                    {dir}
+                                </p>
+                                <p className="mt-1 text-xs text-helios-slate">
+                                    {folderPreviewLine(dir, preview, previewLoading)}
+                                </p>
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => removeDirectory(dir)}
@@ -472,4 +481,19 @@ export default function LibraryStep({
             )}
         </motion.div>
     );
+}
+
+/** One line under each folder: what the preview found there. */
+function folderPreviewLine(
+    dir: string,
+    preview: FsPreviewResponse | null,
+    loading: boolean,
+): string {
+    if (loading) return "Checking…";
+    const entry = preview?.directories.find((candidate) => candidate.path === dir);
+    if (!entry) return "";
+    if (!entry.exists) return "This folder does not exist on the server.";
+    if (!entry.readable) return "Alchemist cannot read this folder.";
+    const count = preview?.truncated ? `${entry.media_files}+` : `${entry.media_files}`;
+    return entry.media_files === 1 ? "1 video file found" : `${count} video files found`;
 }

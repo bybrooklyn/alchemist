@@ -894,7 +894,7 @@ function AdvancedPanel({
 
                 <div className="space-y-4">
                     <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-4">
-                        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-helios-slate">Estimate</div>
+                        <div className="text-xs font-semibold text-helios-slate">Estimate</div>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             <Stat label="Output Size" value={estimate ? formatBytes(estimate.estimated_output_bytes) : "--"} />
                             <Stat label="Savings" value={estimate ? `${formatBytes(estimate.estimated_savings_bytes)} (${estimate.estimated_savings_percent.toFixed(1)}%)` : "--"} />
@@ -905,7 +905,7 @@ function AdvancedPanel({
                     </div>
 
                     <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 p-4">
-                        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-helios-slate">FFmpeg Command</div>
+                        <div className="text-xs font-semibold text-helios-slate">FFmpeg Command</div>
                         {commandPreview ? (
                             <pre className="mt-3 max-h-[360px] overflow-auto whitespace-pre-wrap rounded-lg border border-helios-line/20 bg-helios-main/60 p-4 font-mono text-xs leading-5 text-helios-ink">
                                 {commandPreview}
@@ -941,7 +941,7 @@ function SummaryPanel({
         <div className="rounded-lg border border-helios-line/20 bg-helios-surface p-5">
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-helios-slate">{eyebrow}</p>
+                    <p className="text-xs font-semibold text-helios-slate">{eyebrow}</p>
                     <h2 className="mt-1 truncate text-lg font-bold text-helios-ink" title={title}>
                         {title}
                     </h2>
@@ -971,7 +971,7 @@ function SummaryPanel({
 function FieldGroup({ title, children }: { title: string; children: React.ReactNode }) {
     return (
         <div>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-helios-slate">{title}</h3>
+            <h3 className="text-xs font-semibold text-helios-slate">{title}</h3>
             <div className="mt-3 grid gap-4 md:grid-cols-2">{children}</div>
         </div>
     );
@@ -980,7 +980,7 @@ function FieldGroup({ title, children }: { title: string; children: React.ReactN
 function InfoRow({ label, value }: { label: string; value: string }) {
     return (
         <div className="rounded-lg border border-helios-line/15 bg-helios-surface-soft/40 px-3 py-2">
-            <div className="text-[11px] font-medium text-helios-slate">{label}</div>
+            <div className="text-xs font-medium text-helios-slate">{label}</div>
             <div className="mt-0.5 truncate text-sm font-semibold text-helios-ink" title={value}>
                 {value}
             </div>

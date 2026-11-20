@@ -37,7 +37,7 @@ export default function AdminAccountStep({
         >
             <StepHeader
                 icon={<UserCircle size={20} className="text-helios-solar" />}
-                title="Create Your Admin Account"
+                title="Your account"
                 subtitle="You'll sign in to Alchemist with this account."
             />
 

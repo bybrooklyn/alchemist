@@ -41,33 +41,17 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
             <div className="space-y-2">
                 <StepHeader
                     icon={<Video size={20} className="text-helios-solar" />}
-                    title="Processing, Output & Quality"
-                    subtitle="Choose the target format, decide how conservative Alchemist should be, and keep output behavior explicit before the engine touches real media."
+                    title="Encoding"
+                    subtitle="What to encode to, how hard to work, and what happens to finished files."
                     className="max-w-3xl space-y-2"
                 />
-                <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-                        <p className="text-xs font-medium text-helios-slate">Codec</p>
-                        <p className="mt-1 text-sm font-semibold text-helios-ink">{codecLabels[transcode.output_codec]}</p>
-                    </div>
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-                        <p className="text-xs font-medium text-helios-slate">Profile</p>
-                        <p className="mt-1 text-sm font-semibold capitalize text-helios-ink">{transcode.quality_profile}</p>
-                    </div>
-                    <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/40 px-4 py-3">
-                        <p className="text-xs font-medium text-helios-slate">Skip target</p>
-                        <p className="mt-1 text-sm font-semibold text-helios-ink">{formatPercent(transcode.size_reduction_threshold)} minimum savings</p>
-                    </div>
-                </div>
             </div>
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.05fr_0.95fr]">
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5">
                     <SectionHeader
-                        icon={<Zap size={18} />}
-                        eyebrow="Encoding target"
-                        title="Pick the output codec and effort profile"
-                        body="These settings decide what every planned transcode is trying to produce."
+                        title="Encoding target"
+                        body="What every encode produces."
                     />
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         {codecOptions.map((option) => {
@@ -84,7 +68,7 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
                                             : "border-helios-line/20 bg-helios-surface-soft/40 text-helios-slate hover:border-helios-solar/40 hover:text-helios-ink"
                                     )}
                                 >
-                                    <div className="text-sm font-semibold uppercase">{codecLabels[option.value]}</div>
+                                    <div className="text-sm font-semibold">{codecLabels[option.value]}</div>
                                     <div className="mt-2 text-sm font-medium">{option.title}</div>
                                     <p className="mt-1 text-xs leading-relaxed opacity-75">{option.body}</p>
                                 </button>
@@ -123,10 +107,8 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
 
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5">
                     <SectionHeader
-                        icon={<Gauge size={18} />}
-                        eyebrow="Throughput and skips"
-                        title="Control load and avoid pointless encodes"
-                        body="The defaults keep the engine conservative until you have watched it run on your hardware."
+                        title="Load and skipping"
+                        body="Start with one job at a time until you have seen how your hardware copes."
                     />
                     <RangeControl
                         label="Concurrent Jobs"
@@ -180,10 +162,8 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
 
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5 xl:col-span-2">
                     <SectionHeader
-                        icon={<FileCog size={18} />}
-                        eyebrow="Output and safety"
-                        title="Decide where finished files go and what can be removed"
-                        body="Alchemist should never surprise you with destructive output behavior. Keep these choices explicit."
+                        title="Finished files"
+                        body="Nothing is deleted unless you turn that on here."
                     />
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                         <LabeledInput label="Output Extension" value={files.output_extension} onChange={(output_extension) => updateFiles({ output_extension })} placeholder="mkv" />

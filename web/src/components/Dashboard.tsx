@@ -348,7 +348,7 @@ function Dashboard() {
                                                 : s === "failed"
                                                     ? "bg-status-error"
                                                 : s === "encoding" || s === "analyzing"
-                                                    ? "bg-helios-solar animate-pulse"
+                                                    ? "bg-helios-solar"
                                                 : "bg-helios-slate/40"
                                             }`} />
                                             <div className="flex flex-col min-w-0">
@@ -432,7 +432,7 @@ function Dashboard() {
                                                 : "Unavailable"}
                                     </span>
                                 </div>
-                                <p className="text-[11px] leading-4 text-helios-slate/70">
+                                <p className="text-xs leading-4 text-helios-slate/70">
                                     Based on {queueEta.sample_size} recent completed jobs.
                                 </p>
                             </div>

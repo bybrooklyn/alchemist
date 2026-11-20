@@ -3,24 +3,16 @@ import type { ReactNode } from "react";
 export { RangeControl, LabeledInput, LabeledSelect, ToggleSwitch, ToggleRow } from "../ui/FormControls";
 
 interface SectionHeaderProps {
-    icon: ReactNode;
-    eyebrow: string;
     title: string;
-    body: string;
+    body?: string;
 }
 
-/** Sub-section header used within a setup step (icon + eyebrow + title + body). */
-export function SectionHeader({ icon, eyebrow, title, body }: SectionHeaderProps) {
+/** Sub-section header used within a setup step: a short heading and one line. */
+export function SectionHeader({ title, body }: SectionHeaderProps) {
     return (
-        <div className="flex items-start gap-3">
-            <div className="rounded-lg bg-helios-solar/10 p-2 text-helios-solar">
-                {icon}
-            </div>
-            <div>
-                <p className="text-xs font-semibold uppercase text-helios-slate/70">{eyebrow}</p>
-                <h3 className="mt-1 text-base font-semibold text-helios-ink">{title}</h3>
-                <p className="mt-1 text-sm leading-relaxed text-helios-slate">{body}</p>
-            </div>
+        <div>
+            <h3 className="text-base font-semibold text-helios-ink">{title}</h3>
+            {body && <p className="mt-1 text-sm leading-relaxed text-helios-slate">{body}</p>}
         </div>
     );
 }

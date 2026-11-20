@@ -61,18 +61,16 @@ export default function RuntimeStep({
         <motion.div key="runtime" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8">
             <StepHeader
                 icon={<ShieldCheck size={20} className="text-helios-solar" />}
-                title="Hardware, Notifications & Automation"
-                subtitle="Finish the long-term operating profile: which encoders may run, when work is allowed, and where alerts should go."
+                title="Hardware and schedule"
+                subtitle="Which encoders may run, when, and who gets told."
                 className="max-w-3xl space-y-2"
             />
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_1fr]">
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5">
                     <SectionHeader
-                        icon={<Cpu size={18} />}
-                        eyebrow="Hardware policy"
-                        title="Prefer the detected encoder, then choose fallbacks"
-                        body="Auto-detection stays the safest default. Use overrides only when the host exposes multiple GPU paths or a container needs an explicit device."
+                        title="Hardware"
+                        body="Alchemist uses the encoder it detected. Change this only if the machine has more than one GPU."
                     />
 
                     {hardwareInfo ? (
@@ -130,10 +128,8 @@ export default function RuntimeStep({
 
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5">
                     <SectionHeader
-                        icon={<Calendar size={18} />}
-                        eyebrow="Automation windows"
-                        title="Let processing run always, or restrict it"
-                        body="No windows means the engine can work whenever jobs are available. Add windows only when you want a controlled operating schedule."
+                        title="Schedule"
+                        body="With no windows, encoding runs whenever there is work."
                     />
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -190,10 +186,8 @@ export default function RuntimeStep({
 
                 <section className="space-y-5 rounded-lg border border-helios-line/20 bg-helios-surface p-5 xl:col-span-2">
                     <SectionHeader
-                        icon={<Bell size={18} />}
-                        eyebrow="Notifications"
-                        title="Send only the events you care about"
-                        body="Targets stay optional during setup. You can leave this off and configure alerts later from Settings."
+                        title="Notifications"
+                        body="Optional. You can set these up later in Settings."
                     />
                     <ToggleRow title="Enable Notifications" body="Send configured alerts when selected queue events occur." checked={notifications.enabled} onChange={(enabled) => onNotificationsChange({ ...notifications, enabled })} />
 

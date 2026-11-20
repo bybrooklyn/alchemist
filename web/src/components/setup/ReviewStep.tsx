@@ -39,8 +39,8 @@ export default function ReviewStep({
         <motion.div key="review" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8">
             <StepHeader
                 icon={<CheckCircle size={20} className="text-helios-solar" />}
-                title="Final Review"
-                subtitle="Review the effective server paths, processing rules, and automation choices before Alchemist writes the config and starts the first scan."
+                title="Review"
+                subtitle="Check these before Alchemist saves the settings and scans your library."
             />
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

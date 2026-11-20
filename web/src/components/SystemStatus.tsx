@@ -74,7 +74,7 @@ export default function SystemStatus() {
     if (!stats) {
         return (
             <div className="flex items-center justify-between mb-2" aria-live="polite">
-                <span className="text-xs font-bold text-helios-slate uppercase tracking-wider">
+                <span className="text-xs font-bold text-helios-slater">
                     {error ? "Status Unavailable" : "Loading Status..."}
                 </span>
                 <span className={`w-2 h-2 rounded-full ${error ? "bg-status-error/70" : "bg-helios-slate/50 animate-pulse"}`}></span>
@@ -97,10 +97,9 @@ export default function SystemStatus() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <span className="relative flex h-2 w-2">
-                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isActive ? "bg-status-success" : "bg-helios-slate"}`}></span>
                             <span className={`relative inline-flex rounded-full h-2 w-2 ${isActive ? "bg-status-success" : "bg-helios-slate"}`}></span>
                         </span>
-                        <span className="text-xs font-bold text-helios-slate uppercase tracking-wider group-hover:text-helios-ink transition-colors">Engine Status</span>
+                        <span className="text-xs font-bold text-helios-slater group-hover:text-helios-ink transition-colors">Engine Status</span>
                     </div>
                     <div className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${isActive ? "bg-status-success/10 text-status-success" : "bg-helios-slate/10 text-helios-slate"}`}>
                         {isActive ? "ONLINE" : "IDLE"}
@@ -165,7 +164,7 @@ export default function SystemStatus() {
                                                 <h2 id="system-status-title" className="text-xl font-bold text-helios-ink tracking-tight">System Status</h2>
                                                 <div className="flex items-center gap-2 mt-0.5">
                                                     <span className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-status-success" : "bg-helios-slate"}`}></span>
-                                                    <span className="text-xs font-medium text-helios-slate uppercase tracking-wide">
+                                                    <span className="text-xs font-medium text-helios-slate">
                                                         {isActive ? "Engine Running" : "Engine Idle"}
                                                     </span>
                                                 </div>
@@ -185,7 +184,7 @@ export default function SystemStatus() {
                                         <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
                                             <Zap size={20} className="text-helios-solar opacity-80" />
                                             <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slate uppercase tracking-wider">Concurrency</span>
+                                                <span className="text-xs font-bold text-helios-slater">Concurrency</span>
                                                 <div className="flex items-baseline justify-center gap-1 mt-1">
                                                     <span className="text-3xl font-bold text-helios-ink">{stats.active}</span>
                                                     <span className="text-sm font-medium text-helios-slate opacity-60">/ {stats.concurrent_limit}</span>
@@ -202,7 +201,7 @@ export default function SystemStatus() {
                                         <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
                                             <Database size={20} className="text-blue-400 opacity-80" />
                                             <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slate uppercase tracking-wider">Total Jobs</span>
+                                                <span className="text-xs font-bold text-helios-slater">Total Jobs</span>
                                                 <span className="text-3xl font-bold text-helios-ink mt-1">{stats.total}</span>
                                             </div>
                                             <div className="text-xs text-helios-slate mt-1 px-2 py-0.5 bg-helios-line/10 rounded-md">Lifetime</div>
@@ -213,19 +212,19 @@ export default function SystemStatus() {
                                         <div className="p-3 rounded-xl bg-status-success/5 border border-status-success/10 flex flex-col items-center justify-center text-center">
                                             <CheckCircle2 size={16} className="text-status-success mb-1" />
                                             <span className="text-lg font-bold text-helios-ink">{stats.completed}</span>
-                                            <span className="text-xs font-bold text-status-success uppercase tracking-wider">Completed</span>
+                                            <span className="text-xs font-bold text-status-successr">Completed</span>
                                         </div>
 
                                         <div className="p-3 rounded-xl bg-status-error/5 border border-status-error/10 flex flex-col items-center justify-center text-center">
                                             <AlertTriangle size={16} className="text-status-error mb-1" />
                                             <span className="text-lg font-bold text-helios-ink">{stats.failed}</span>
-                                            <span className="text-xs font-bold text-status-error uppercase tracking-wider">Failed</span>
+                                            <span className="text-xs font-bold text-status-errorr">Failed</span>
                                         </div>
 
                                         <div className="p-3 rounded-xl bg-helios-surface-soft border border-helios-line/10 flex flex-col items-center justify-center text-center opacity-60">
                                             <Activity size={16} className="text-helios-slate mb-1" />
                                             <span className="text-lg font-bold text-helios-ink">--</span>
-                                            <span className="text-xs font-bold text-helios-slate uppercase tracking-wider">Est. Time</span>
+                                            <span className="text-xs font-bold text-helios-slater">Est. Time</span>
                                         </div>
                                     </div>
 
