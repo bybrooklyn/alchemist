@@ -831,16 +831,12 @@ fn output_replaces_source_problem(
 /// Arguments for joining resume segments back into one file.
 ///
 /// `-map 0` is required: without it FFmpeg's default stream selection keeps
-/// only one video and one audio stream, silently dropping every other audio
-/// track the segments carry. Subtitles and chapters come whole from
-/// the original file (`source`): a subtitle cue near a cut runs past the end
-/// of its segment, which made the segment report a longer duration and left a
-/// gap (frozen video, silent audio) at every join; the concat demuxer also
-/// drops chapters.
+/// only one video, one audio and one subtitle stream, silently dropping every
+/// other track the segments carry. The concat demuxer drops chapters, so they
+/// come from an FFmetadata file written from the source's chapter list.
 fn resume_concat_args(
     manifest_path: &Path,
-    source: Option<&Path>,
-    subtitles: &SubtitleStreamPlan,
+    chapters_ffmetadata: Option<&Path>,
     muxer: &str,
     output_path: &Path,
 ) -> Vec<std::ffi::OsString> {
@@ -859,26 +855,13 @@ fn resume_concat_args(
     .map(Into::into)
     .collect();
     args.push(manifest_path.as_os_str().to_os_string());
-    if let Some(source) = source {
+    if let Some(chapters) = chapters_ffmetadata {
         args.push("-i".into());
-        args.push(source.as_os_str().to_os_string());
+        args.push(chapters.as_os_str().to_os_string());
     }
     args.push("-map".into());
     args.push("0".into());
-    if source.is_some() {
-        match subtitles {
-            SubtitleStreamPlan::CopyAllCompatible => {
-                args.push("-map".into());
-                args.push("1:s?".into());
-            }
-            SubtitleStreamPlan::CopySelected { indices } => {
-                for index in indices {
-                    args.push("-map".into());
-                    args.push(format!("1:s:{index}").into());
-                }
-            }
-            _ => {}
-        }
+    if chapters_ffmetadata.is_some() {
         args.push("-map_chapters".into());
         args.push("1".into());
     }
@@ -889,13 +872,59 @@ fn resume_concat_args(
     args
 }
 
-/// Whether subtitles are copied whole from the source when segments are
-/// joined (so the segment encodes leave them out).
-fn subtitles_join_from_source(subtitles: &SubtitleStreamPlan) -> bool {
-    matches!(
-        subtitles,
-        SubtitleStreamPlan::CopyAllCompatible | SubtitleStreamPlan::CopySelected { .. }
-    )
+/// Writes the source's chapters as an FFmetadata file. Returns false when the
+/// source has none. Only the container header is read.
+async fn write_chapters_ffmetadata(source: &Path, destination: &Path) -> Result<bool> {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        #[serde(default)]
+        chapters: Vec<Chapter>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Chapter {
+        start_time: String,
+        end_time: String,
+        #[serde(default)]
+        tags: std::collections::HashMap<String, String>,
+    }
+    let output = tokio::process::Command::new("ffprobe")
+        .kill_on_drop(true)
+        .args(["-v", "error", "-print_format", "json", "-show_chapters"])
+        .arg(source)
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err(crate::error::AlchemistError::Analyzer(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ));
+    }
+    let probe: Probe = serde_json::from_slice(&output.stdout)
+        .map_err(|err| crate::error::AlchemistError::Analyzer(err.to_string()))?;
+    if probe.chapters.is_empty() {
+        return Ok(false);
+    }
+    let escape = |value: &str| {
+        let mut escaped = String::with_capacity(value.len());
+        for ch in value.chars() {
+            if matches!(ch, '=' | ';' | '#' | '\\' | '\n') {
+                escaped.push('\\');
+            }
+            escaped.push(ch);
+        }
+        escaped
+    };
+    let millis = |seconds: &str| (seconds.parse::<f64>().unwrap_or(0.0) * 1000.0).round() as i64;
+    let mut text = String::from(";FFMETADATA1\n");
+    for chapter in probe.chapters {
+        text.push_str("[CHAPTER]\nTIMEBASE=1/1000\n");
+        text.push_str(&format!("START={}\n", millis(&chapter.start_time)));
+        text.push_str(&format!("END={}\n", millis(&chapter.end_time)));
+        if let Some(title) = chapter.tags.get("title") {
+            text.push_str(&format!("title={}\n", escape(title)));
+        }
+    }
+    tokio::fs::write(destination, text).await?;
+    Ok(true)
 }
 
 impl Pipeline {
@@ -1139,10 +1168,6 @@ impl Pipeline {
 
         let mut segment_plan = plan.clone();
         segment_plan.output_path = Some(segment.temp_path.clone());
-        if subtitles_join_from_source(&plan.subtitles) {
-            // Added whole from the source when the segments are joined.
-            segment_plan.subtitles = SubtitleStreamPlan::Drop;
-        }
         let hardware_info = self.hardware_state.snapshot().await;
         let observer: Arc<dyn crate::orchestrator::ExecutionObserver> =
             Arc::new(ResumeSegmentObserver::new(
@@ -1209,8 +1234,8 @@ impl Pipeline {
         job_id: i64,
         session: &crate::db::JobResumeSession,
         segments: &[ResumeSegment],
-        // The original file and the subtitle plan whose tracks it supplies.
-        join_source: Option<(&Path, &SubtitleStreamPlan)>,
+        // The original file, for its chapters.
+        join_source: Option<&Path>,
         temp_output_path: &Path,
         container: &str,
     ) -> Result<()> {
@@ -1220,8 +1245,29 @@ impl Pipeline {
             manifest.push_str("file '");
             manifest.push_str(&escape_ffconcat_path(&segment.temp_path));
             manifest.push_str("'\n");
+            // The planned length, not whatever the segment file reports: a
+            // subtitle cue running past the cut makes the file report a longer
+            // duration, which used to leave a gap at the join.
+            manifest.push_str(&format!("duration {:.6}\n", segment.duration_secs));
         }
         tokio::fs::write(&manifest_path, manifest).await?;
+
+        // Chapters from a header-only probe of the source (reading the source
+        // as a second input would read the whole file again).
+        let chapters_file = match join_source {
+            Some(source) => {
+                let path = manifest_path.with_extension("chapters.ffmeta");
+                match write_chapters_ffmetadata(source, &path).await {
+                    Ok(true) => Some(path),
+                    Ok(false) => None,
+                    Err(err) => {
+                        tracing::warn!(job_id, "Could not read source chapters: {err}");
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
 
         if temp_output_path.exists() {
             let _ = tokio::fs::remove_file(temp_output_path).await;
@@ -1230,8 +1276,7 @@ impl Pipeline {
         let output = tokio::process::Command::new("ffmpeg")
             .args(resume_concat_args(
                 &manifest_path,
-                join_source.map(|(source, _)| source),
-                join_source.map_or(&SubtitleStreamPlan::Drop, |(_, subtitles)| subtitles),
+                chapters_file.as_deref(),
                 &ffmpeg_muxer_for_container(container),
                 temp_output_path,
             ))
@@ -1407,7 +1452,7 @@ impl Pipeline {
             job.id,
             &session,
             &completed_segments,
-            Some((Path::new(&job.input_path), &plan.subtitles)),
+            Some(Path::new(&job.input_path)),
             temp_output_path,
             &plan.container,
         )
@@ -1614,8 +1659,9 @@ fn mtime_hash_from_path(path: &Path) -> Result<String> {
 
 /// Bumped whenever the contents of a resume segment change, so sessions made
 /// by an older version are discarded instead of joined with new segments.
-/// 2: segments no longer carry subtitles (they come from the source at join).
-const RESUME_SEGMENT_FORMAT: u32 = 2;
+/// 3: segments carry subtitles; the join uses planned durations (format 2
+///    segments had no subtitles).
+const RESUME_SEGMENT_FORMAT: u32 = 3;
 
 fn plan_hash_for_resume(
     plan: &TranscodePlan,
@@ -3083,8 +3129,8 @@ mod tests {
         ffmpeg && ffprobe
     }
 
-    #[test]
-    fn resume_concat_keeps_every_stream_and_the_chapters()
+    #[tokio::test]
+    async fn resume_concat_keeps_every_stream_the_chapters_and_no_gaps()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         if !ffmpeg_ready() {
             return Ok(());
@@ -3094,13 +3140,15 @@ mod tests {
             rand::random::<u64>()
         ));
         std::fs::create_dir_all(&temp_root)?;
+        // A cue that runs past the end of each 1 s segment: the file then
+        // reports a longer duration than planned.
         let subtitle = temp_root.join("subs.srt");
-        std::fs::write(&subtitle, "1\n00:00:00,000 --> 00:00:00,900\nhello\n")?;
+        std::fs::write(&subtitle, "1\n00:00:00,500 --> 00:00:01,900\nhello\n")?;
         let chapters = temp_root.join("chapters.txt");
         std::fs::write(
             &chapters,
             ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n\
-             [CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n",
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two = 2\n",
         )?;
         let source = temp_root.join("source.mkv");
         let status = Command::new("ffmpeg")
@@ -3108,10 +3156,8 @@ mod tests {
             .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=2"])
             .arg("-i")
             .arg(&chapters)
-            .arg("-i")
-            .arg(&subtitle)
-            .args(["-map", "0", "-map", "2", "-map_chapters", "1"])
-            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:s", "srt"])
+            .args(["-map", "0", "-map_chapters", "1"])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
             .arg(&source)
             .status()?;
         assert!(status.success(), "failed to build test source");
@@ -3121,25 +3167,32 @@ mod tests {
             let segment = temp_root.join(format!("segment-{index:05}.mkv"));
             let status = Command::new("ffmpeg")
                 .args(["-hide_banner", "-loglevel", "error", "-y"])
-                .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=1"])
+                .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=1:r=24"])
                 .args(["-f", "lavfi", "-i", "sine=f=440:d=1"])
                 .args(["-f", "lavfi", "-i", "sine=f=660:d=1"])
-                .args(["-map", "0", "-map", "1", "-map", "2"])
+                .arg("-i")
+                .arg(&subtitle)
+                .args(["-map", "0", "-map", "1", "-map", "2", "-map", "3"])
                 .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+                .args(["-c:s", "srt"])
                 .arg(&segment)
                 .status()?;
             assert!(status.success(), "failed to build test segment");
-            manifest.push_str(&format!("file '{}'\n", segment.display()));
+            manifest.push_str(&format!(
+                "file '{}'\nduration 1.000000\n",
+                segment.display()
+            ));
         }
         let manifest_path = temp_root.join("concat.txt");
         std::fs::write(&manifest_path, manifest)?;
+        let chapters_file = temp_root.join("source.chapters.ffmeta");
+        assert!(write_chapters_ffmetadata(&source, &chapters_file).await?);
         let output = temp_root.join("joined.mkv");
 
         let status = Command::new("ffmpeg")
             .args(resume_concat_args(
                 &manifest_path,
-                Some(&source),
-                &SubtitleStreamPlan::CopyAllCompatible,
+                Some(&chapters_file),
                 "matroska",
                 &output,
             ))
@@ -3167,10 +3220,30 @@ mod tests {
             .args(["-v", "error", "-show_chapters", "-of", "csv=p=0"])
             .arg(&output)
             .output()?;
-        let chapter_count = String::from_utf8_lossy(&chapter_probe.stdout)
+        let chapter_text = String::from_utf8_lossy(&chapter_probe.stdout);
+        assert_eq!(chapter_text.lines().count(), 2, "chapters were dropped");
+        assert!(
+            chapter_text.contains("Two = 2"),
+            "chapter title mangled: {chapter_text}"
+        );
+
+        // The second segment's video must start right at 1 s, not after the
+        // first segment's subtitle tail.
+        let packets = Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0"])
+            .args(["-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+            .arg(&output)
+            .output()?;
+        let mut times: Vec<f64> = String::from_utf8_lossy(&packets.stdout)
             .lines()
-            .count();
-        assert_eq!(chapter_count, 2, "chapters were dropped");
+            .filter_map(|line| line.trim().parse().ok())
+            .collect();
+        times.sort_by(|a, b| a.total_cmp(b));
+        let largest_step = times
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .fold(0.0_f64, f64::max);
+        assert!(largest_step < 0.1, "gap of {largest_step:.3} s at a join");
 
         let _ = std::fs::remove_dir_all(&temp_root);
         Ok(())
