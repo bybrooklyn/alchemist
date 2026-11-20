@@ -450,7 +450,7 @@ test("hardware immediate-save changes keep the current device-path draft", async
   });
 });
 
-test("runtime telemetry is disabled in the UI while Alembic stabilizes", async ({ page }) => {
+test("runtime telemetry is shown as off and cannot be enabled", async ({ page }) => {
   await page.route("**/api/settings/system", async (route) => {
     if (route.request().method() === "GET") {
       await fulfillJson(route, 200, {
@@ -465,7 +465,7 @@ test("runtime telemetry is disabled in the UI while Alembic stabilizes", async (
 
   await page.goto("/settings?tab=system");
 
-  await expect(page.getByText("Temporarily unavailable while Alembic stabilizes. Telemetry stays off for now.")).toBeVisible();
+  await expect(page.getByText("Telemetry is off in this version of Alchemist and cannot be turned on yet.")).toBeVisible();
   await expect(page.getByLabel("Anonymous Telemetry")).toBeDisabled();
   await expect(page.getByLabel("Anonymous Telemetry")).not.toBeChecked();
 });

@@ -71,7 +71,7 @@ test("setup sidebar shows the full disabled app navigation", async ({ page }) =>
   await expect(page.locator("aside nav")).toHaveClass(/opacity-40/);
 });
 
-test("setup shows a persistent inline alert and disables telemetry", async ({ page }) => {
+test("setup shows a persistent inline alert and no telemetry control", async ({ page }) => {
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
@@ -135,8 +135,8 @@ test("setup shows a persistent inline alert and disables telemetry", async ({ pa
   await page.goto("/setup");
   await page.getByRole("button", { name: "Get Started" }).click();
 
-  await expect(page.getByLabel("Anonymous Usage Telemetry")).toBeDisabled();
-  await expect(page.getByText("Temporarily unavailable while Alembic stabilizes. Telemetry stays off for now.")).toBeVisible();
+  await expect(page.getByLabel("Anonymous Usage Telemetry")).toHaveCount(0);
+  await expect(page.getByText(/Alembic/)).toHaveCount(0);
 
   await page.getByPlaceholder("admin").fill("playwright");
   await page.getByPlaceholder("Choose a strong password").fill("playwright-password");

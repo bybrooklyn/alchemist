@@ -1,11 +1,6 @@
 import { motion } from "framer-motion";
 import { UserCircle } from "lucide-react";
-import {
-    TELEMETRY_TEMPORARILY_DISABLED,
-    TELEMETRY_TEMPORARILY_DISABLED_MESSAGE,
-    TELEMETRY_USAGE_COPY,
-} from "../../lib/telemetryAvailability";
-import { LabeledInput, ToggleRow, StepHeader } from "./SetupControls";
+import { LabeledInput, StepHeader } from "./SetupControls";
 
 interface AdminAccountStepProps {
     username: string;
@@ -43,7 +38,7 @@ export default function AdminAccountStep({
             <StepHeader
                 icon={<UserCircle size={20} className="text-helios-solar" />}
                 title="Create Your Admin Account"
-                subtitle="Set up the account you'll use to access Alchemist. You can change the interface theme after setup from the Appearance settings."
+                subtitle="You'll sign in to Alchemist with this account."
             />
 
             <div className="max-w-lg space-y-4">
@@ -68,15 +63,6 @@ export default function AdminAccountStep({
                     error={passwordError}
                 />
 
-                <ToggleRow
-                    title="Anonymous Usage Telemetry"
-                    body={TELEMETRY_TEMPORARILY_DISABLED_MESSAGE}
-                    checked={false}
-                    onChange={() => undefined}
-                    disabled={TELEMETRY_TEMPORARILY_DISABLED}
-                >
-                    <p className="text-xs text-helios-slate/80">{TELEMETRY_USAGE_COPY}</p>
-                </ToggleRow>
             </div>
         </motion.div>
     );
