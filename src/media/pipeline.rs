@@ -41,6 +41,10 @@ pub struct MediaMetadata {
     pub dynamic_range: DynamicRange,
     #[serde(default)]
     pub chapter_count: u32,
+    /// ISO 639-2 code of the title's original language, from Radarr/Sonarr
+    /// when configured. Filled in by the pipeline, not by ffprobe.
+    #[serde(default)]
+    pub original_language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,11 +62,26 @@ pub struct SubtitleStreamMetadata {
 pub struct AudioStreamMetadata {
     pub stream_index: usize,
     pub codec_name: String,
+    /// FFprobe profile, e.g. "DTS-HD MA". Absent in metadata cached by older versions.
+    #[serde(default)]
+    pub profile: Option<String>,
     pub language: Option<String>,
     pub title: Option<String>,
     pub channels: Option<u32>,
     pub default: bool,
     pub forced: bool,
+}
+
+/// True for lossless (or near-lossless, very large) audio worth re-encoding:
+/// TrueHD/MLP, DTS-HD (MA and HRA, which ffprobe reports as codec `dts` with a
+/// "DTS-HD" profile), FLAC, ALAC and PCM. Plain DTS, AC-3 and E-AC-3 are not.
+pub fn is_lossless_audio(codec_name: &str, profile: Option<&str>) -> bool {
+    let codec = codec_name.to_ascii_lowercase();
+    match codec.as_str() {
+        "truehd" | "mlp" | "flac" | "alac" => true,
+        "dts" => profile.is_some_and(|profile| profile.to_ascii_uppercase().contains("DTS-HD")),
+        other => other.starts_with("pcm_"),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -381,7 +400,7 @@ impl AudioCodec {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioStreamPlan {
     Copy,
@@ -391,15 +410,46 @@ pub enum AudioStreamPlan {
         channels: Option<u32>,
     },
     Drop,
+    /// A decision per kept source track, in output order. `audio_stream_indices`
+    /// is ignored when this is used; the tracks list is the selection.
+    PerTrack {
+        tracks: Vec<AudioTrackPlan>,
+    },
+}
+
+/// What happens to one source audio track.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AudioTrackPlan {
+    /// Audio-relative index in the source (`0:a:N`).
+    pub source_index: usize,
+    pub action: AudioTrackAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioTrackAction {
+    Copy,
+    Transcode {
+        codec: AudioCodec,
+        bitrate_kbps: u16,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubtitleStreamPlan {
     CopyAllCompatible,
+    /// Copy only these subtitle tracks (subtitle-relative indices, `0:s:N`).
+    CopySelected {
+        indices: Vec<usize>,
+    },
     Drop,
-    Burn { stream_index: usize },
-    Extract { outputs: Vec<SidecarOutputPlan> },
+    Burn {
+        stream_index: usize,
+    },
+    Extract {
+        outputs: Vec<SidecarOutputPlan>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -693,12 +743,13 @@ fn output_replaces_source_problem(
     if actual.video == 0 {
         return Some("it has no video stream".to_string());
     }
-    let expected_audio = if matches!(plan.audio, AudioStreamPlan::Drop) {
-        0
-    } else {
-        plan.audio_stream_indices
+    let expected_audio = match &plan.audio {
+        AudioStreamPlan::Drop => 0,
+        AudioStreamPlan::PerTrack { tracks } => tracks.len(),
+        _ => plan
+            .audio_stream_indices
             .as_ref()
-            .map_or(metadata.audio_streams.len(), Vec::len)
+            .map_or(metadata.audio_streams.len(), Vec::len),
     };
     if actual.audio != expected_audio {
         return Some(format!(
@@ -711,6 +762,7 @@ fn output_replaces_source_problem(
             Some(metadata.subtitle_streams.len())
         }
         SubtitleStreamPlan::CopyAllCompatible => None,
+        SubtitleStreamPlan::CopySelected { indices } => Some(indices.len()),
         SubtitleStreamPlan::Drop
         | SubtitleStreamPlan::Burn { .. }
         | SubtitleStreamPlan::Extract { .. } => Some(0),
@@ -1224,8 +1276,26 @@ impl Pipeline {
             if self.should_stop_job(job.id).await? {
                 return Err(crate::error::AlchemistError::Cancelled);
             }
-            self.encode_resume_segment(job, plan, metadata, segment)
-                .await?;
+            // One retry per segment: segment encodes have failed under heavy GPU
+            // load (an audio encoder opening late) and passed on a rerun.
+            if let Err(err) = self
+                .encode_resume_segment(job, plan, metadata, segment)
+                .await
+            {
+                if matches!(err, crate::error::AlchemistError::Cancelled)
+                    || self.should_stop_job(job.id).await?
+                {
+                    return Err(err);
+                }
+                let message = format!(
+                    "Segment {} failed ({err}); retrying it once.",
+                    segment.segment_index
+                );
+                tracing::warn!(job_id = job.id, "{message}");
+                self.record_job_log(job.id, "warn", &message).await;
+                self.encode_resume_segment(job, plan, metadata, segment)
+                    .await?;
+            }
         }
 
         self.db
@@ -2617,6 +2687,19 @@ impl Pipeline {
         self.verify_chapter_preservation(job_id, context.metadata, context.output_path)
             .await;
 
+        // Let Radarr/Sonarr pick up the new file (best effort, off the job path).
+        {
+            let integrations = self.config.read().await.integrations.clone();
+            if integrations.radarr.is_some() || integrations.sonarr.is_some() {
+                let path = context.output_path.to_path_buf();
+                tokio::spawn(async move {
+                    if crate::integrations::request_rescan(&integrations, &path).await {
+                        tracing::info!("Asked Radarr/Sonarr to rescan {}", path.display());
+                    }
+                });
+            }
+        }
+
         if let Ok(file_settings) = self.db.get_file_settings().await
             && file_settings.delete_source
         {
@@ -2864,6 +2947,19 @@ fn cpu_fallback_plan(
     };
 
     let mut cpu_plan = plan.clone();
+    cpu_plan.backend = Some(cpu_encoder.backend());
+    // Drop the GPU upload (and the pixel-format step that only prepares
+    // frames for it): a CPU encoder cannot take hardware frames.
+    let mut filters = Vec::with_capacity(plan.filters.len());
+    for (index, step) in plan.filters.iter().enumerate() {
+        let feeds_upload = matches!(step, FilterStep::Format { .. })
+            && matches!(plan.filters.get(index + 1), Some(FilterStep::HwUpload));
+        if matches!(step, FilterStep::HwUpload) || feeds_upload {
+            continue;
+        }
+        filters.push(step.clone());
+    }
+    cpu_plan.filters = filters;
     cpu_plan.encoder = Some(cpu_encoder);
     cpu_plan.encoder_preset = Some(preset_str);
     cpu_plan.rate_control = Some(RateControl::Crf { value: crf });
@@ -3005,6 +3101,7 @@ mod tests {
         let audio = |stream_index| AudioStreamMetadata {
             stream_index,
             codec_name: "ac3".to_string(),
+            profile: None,
             language: None,
             title: None,
             channels: Some(6),
@@ -3066,6 +3163,7 @@ mod tests {
             audio_streams: (0..8).map(audio).collect(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 2,
+            original_language: None,
         };
         (plan, metadata)
     }
@@ -3243,6 +3341,27 @@ mod tests {
         assert_eq!(Encoder::H264Qsv.cpu_equivalent(), Some(Encoder::H264X264));
         // A CPU encoder has no further CPU fallback.
         assert_eq!(Encoder::HevcX265.cpu_equivalent(), None);
+    }
+
+    #[test]
+    fn cpu_fallback_plan_drops_gpu_upload_filters() {
+        let config = crate::config::Config::default();
+        let (mut plan, _) = replace_check_fixture();
+        plan.filters = vec![
+            FilterStep::Format {
+                pixel_format: "nv12".to_string(),
+            },
+            FilterStep::HwUpload,
+        ];
+        let cpu_plan = cpu_fallback_plan(&plan, &config)
+            .unwrap_or_else(|| panic!("expected a CPU fallback plan"));
+        assert!(
+            cpu_plan.filters.is_empty(),
+            "filters left: {:?}",
+            cpu_plan.filters
+        );
+        assert_eq!(cpu_plan.backend, Some(EncoderBackend::Cpu));
+        assert_eq!(cpu_plan.encoder, Some(Encoder::Av1Svt));
     }
 
     #[test]
@@ -3480,6 +3599,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -3984,6 +4104,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4131,6 +4252,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4311,6 +4433,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,

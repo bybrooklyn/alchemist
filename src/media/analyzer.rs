@@ -21,9 +21,10 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
     "-print_format",
     "json",
     "-show_entries",
-    "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,disposition,color_primaries,color_transfer,color_space,color_range,field_order:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
+    "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,profile,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,disposition,color_primaries,color_transfer,color_space,color_range,field_order:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
 ];
-const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v1";
+// v2: streams carry `profile` (needed to tell DTS-HD MA from DTS core).
+const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v2";
 static FFPROBE_VERSION_MARKER: OnceCell<String> = OnceCell::const_new();
 
 async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output> {
@@ -158,6 +159,8 @@ pub struct Stream {
     /// deterministically not lossless, not burnable, not heavy.
     pub codec_name: Option<String>,
     pub codec_type: String,
+    #[serde(default)]
+    pub profile: Option<String>,
     pub pix_fmt: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -296,6 +299,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 .map(|(stream_index, stream)| AudioStreamMetadata {
                     stream_index,
                     codec_name: stream.codec_name_or_unknown().to_string(),
+                    profile: stream.profile.clone(),
                     language: stream.tags.as_ref().and_then(|tags| tags.language.clone()),
                     title: stream.tags.as_ref().and_then(|tags| tags.title.clone()),
                     channels: stream.channels,
@@ -395,6 +399,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 subtitle_streams,
                 audio_streams,
                 chapter_count: u32::try_from(metadata.chapters.len()).unwrap_or(u32::MAX),
+                original_language: None,
             };
 
             let analysis_report = build_analyzer_report(
@@ -815,17 +820,10 @@ impl Analyzer {
         // Standard compressed codecs (eac3, ac3, dts) copy
         // fine into MKV regardless of bitrate — eac3 Atmos
         // at 768 kbps is normal and should not be transcoded.
-        let heavy_codecs = [
-            "truehd",
-            "mlp",
-            "dts-hd",
-            "flac",
-            "pcm_s24le",
-            "pcm_s16le",
-            "pcm_s32le",
-            "pcm_f32le",
-        ];
-        heavy_codecs.contains(&stream.codec_name_or_unknown().to_lowercase().as_str())
+        crate::media::pipeline::is_lossless_audio(
+            stream.codec_name_or_unknown(),
+            stream.profile.as_deref(),
+        )
     }
 }
 
@@ -1230,6 +1228,7 @@ mod tests {
         Stream {
             codec_name: Some(codec_name.to_string()),
             codec_type: codec_type.to_string(),
+            profile: None,
             pix_fmt: None,
             width: None,
             height: None,
@@ -1279,6 +1278,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         }
     }
 
@@ -1296,6 +1296,7 @@ mod tests {
         let heavy = Stream {
             codec_name: Some("truehd".into()),
             codec_type: "audio".into(),
+            profile: None,
             pix_fmt: None,
             width: None,
             height: None,
@@ -1323,6 +1324,7 @@ mod tests {
         let standard = Stream {
             codec_name: Some("ac3".into()),
             codec_type: "audio".into(),
+            profile: None,
             pix_fmt: None,
             width: None,
             height: None,
@@ -1350,6 +1352,7 @@ mod tests {
         let atmos_eac3 = Stream {
             codec_name: Some("eac3".into()),
             codec_type: "audio".into(),
+            profile: None,
             pix_fmt: None,
             width: None,
             height: None,
@@ -1377,6 +1380,7 @@ mod tests {
         let lossless_pcm = Stream {
             codec_name: Some("pcm_s32le".into()),
             codec_type: "audio".into(),
+            profile: None,
             pix_fmt: None,
             width: None,
             height: None,

@@ -121,6 +121,8 @@ impl ConfigWizard {
                 subtitle_mode: crate::config::SubtitleMode::Copy,
                 stream_rules: crate::config::StreamRules::default(),
                 vmaf_min_score: None,
+                max_source_height: 0,
+                lossless_audio: crate::config::LosslessAudioMode::Opus,
             },
             hardware: crate::config::HardwareConfig {
                 preferred_vendor,
@@ -140,6 +142,7 @@ impl ConfigWizard {
             schedule: crate::config::ScheduleConfig::default(),
             quality: crate::config::QualityConfig::default(),
             system: crate::config::SystemConfig::default(),
+            integrations: crate::config::IntegrationsConfig::default(),
         };
 
         // Show summary

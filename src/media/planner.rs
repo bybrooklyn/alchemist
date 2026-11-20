@@ -170,18 +170,52 @@ impl Planner for BasicPlanner {
             }
         };
 
-        let audio = plan_audio(
-            analysis.metadata.audio_codec.as_deref(),
-            analysis.metadata.audio_channels,
-            analysis.metadata.audio_is_heavy,
-            &container,
-            audio_mode,
-            &self.encoder_caps,
-        );
+        let original_language = match &analysis.metadata.original_language {
+            Some(language) => Some(language.clone()),
+            None if self.config.transcode.stream_rules.keep_original_language => {
+                crate::integrations::original_language_for(
+                    &self.config.integrations,
+                    &analysis.metadata.path,
+                )
+                .await
+            }
+            None => None,
+        };
         let audio_stream_indices = filter_audio_streams(
             &analysis.metadata.audio_streams,
             &self.config.transcode.stream_rules,
+            original_language.as_deref(),
         );
+        // Automatic audio in MKV is decided per track (lossless tracks are
+        // re-encoded, everything else copied). An explicit audio mode, or MP4,
+        // keeps the older one-decision-for-all behaviour.
+        let audio = match (audio_mode, container.as_str()) {
+            (None, "mkv") if !analysis.metadata.audio_streams.is_empty() => plan_audio_tracks(
+                &analysis.metadata.audio_streams,
+                audio_stream_indices.as_deref(),
+                &container,
+                self.config.transcode.lossless_audio,
+                &self.encoder_caps,
+            ),
+            _ => plan_audio(
+                analysis.metadata.audio_codec.as_deref(),
+                analysis.metadata.audio_channels,
+                analysis.metadata.audio_is_heavy,
+                &container,
+                audio_mode,
+                &self.encoder_caps,
+            ),
+        };
+        let subtitles = match subtitles {
+            SubtitleStreamPlan::CopyAllCompatible => match filter_subtitle_streams(
+                &analysis.metadata.subtitle_streams,
+                &self.config.transcode.stream_rules,
+            ) {
+                Some(indices) => SubtitleStreamPlan::CopySelected { indices },
+                None => SubtitleStreamPlan::CopyAllCompatible,
+            },
+            other => other,
+        };
         let filters = plan_filters(analysis, encoder, &self.config, &subtitles, hdr_mode);
         let (rate_control, encoder_preset) =
             encoder_runtime_settings(encoder, &self.config, quality_profile, crf_override);
@@ -263,6 +297,16 @@ fn should_transcode(
     let metadata = &analysis.metadata;
     let target_codec_str = target_codec.as_str();
     let input_container = primary_container(&metadata.container);
+
+    let max_height = config.transcode.max_source_height;
+    if max_height > 0 && metadata.height > max_height {
+        return TranscodeDecision::Skip {
+            reason: format!(
+                "above_max_resolution|height={},max={max_height}",
+                metadata.height
+            ),
+        };
+    }
 
     let already_target_codec_reason = if metadata.codec_name.eq_ignore_ascii_case(target_codec_str)
         && metadata.bit_depth == Some(10)
@@ -777,13 +821,39 @@ fn plan_audio(
 fn filter_audio_streams(
     streams: &[crate::media::pipeline::AudioStreamMetadata],
     rules: &crate::config::StreamRules,
+    original_language: Option<&str>,
 ) -> Option<Vec<usize>> {
     if streams.is_empty() {
         return None;
     }
 
+    // The languages to keep. With "keep the original language" on but no
+    // known original language, the language filter is off entirely: dropping
+    // a dub on a guess cannot be undone.
+    let language_filter: Option<Vec<String>> = if rules.keep_audio_languages.is_empty() {
+        None
+    } else if rules.keep_original_language {
+        original_language.map(|original| {
+            let mut keep: Vec<String> = rules
+                .keep_audio_languages
+                .iter()
+                .map(|code| normalize_language(code))
+                .collect();
+            keep.push(normalize_language(original));
+            keep
+        })
+    } else {
+        Some(
+            rules
+                .keep_audio_languages
+                .iter()
+                .map(|code| normalize_language(code))
+                .collect(),
+        )
+    };
+
     if rules.strip_audio_by_title.is_empty()
-        && rules.keep_audio_languages.is_empty()
+        && language_filter.is_none()
         && !rules.keep_only_default_audio
     {
         return None;
@@ -805,20 +875,17 @@ fn filter_audio_streams(
                 }
             }
 
-            if !rules.keep_audio_languages.is_empty()
-                && let Some(language) = &stream.language
-                && !rules
-                    .keep_audio_languages
-                    .iter()
-                    .any(|allowed| allowed.eq_ignore_ascii_case(language))
+            // Untagged ("und" or missing) tracks are always kept.
+            if let Some(keep) = &language_filter
+                && let Some(language) = stream.language.as_deref().map(normalize_language)
+                && language != "und"
+                && !keep.contains(&language)
             {
                 return false;
             }
 
             // With no language list, "keep only default" keeps just the default track.
-            !(rules.keep_only_default_audio
-                && rules.keep_audio_languages.is_empty()
-                && !stream.default)
+            !(rules.keep_only_default_audio && language_filter.is_none() && !stream.default)
         })
         .map(|stream| stream.stream_index)
         .collect();
@@ -838,6 +905,143 @@ fn filter_audio_streams(
     }
 
     Some(kept)
+}
+
+/// Normalizes a language code or name to lowercase ISO 639-2/T, so "en",
+/// "eng" and "English" compare equal, as do bibliographic codes like "fre"
+/// and "fra". Unknown values are lowercased unchanged.
+pub(crate) fn normalize_language(value: &str) -> String {
+    let lower = value.trim().to_ascii_lowercase();
+    let mapped = match lower.as_str() {
+        "en" | "english" => "eng",
+        "ja" | "japanese" => "jpn",
+        "es" | "spanish" => "spa",
+        "fr" | "fre" | "french" => "fra",
+        "de" | "ger" | "german" => "deu",
+        "it" | "italian" => "ita",
+        "pt" | "portuguese" => "por",
+        "ru" | "russian" => "rus",
+        "zh" | "chi" | "chinese" | "mandarin" => "zho",
+        "cantonese" => "yue",
+        "ko" | "korean" => "kor",
+        "hi" | "hindi" => "hin",
+        "ar" | "arabic" => "ara",
+        "nl" | "dut" | "dutch" | "flemish" => "nld",
+        "sv" | "swedish" => "swe",
+        "no" | "nb" | "norwegian" => "nor",
+        "da" | "danish" => "dan",
+        "fi" | "finnish" => "fin",
+        "pl" | "polish" => "pol",
+        "cs" | "cze" | "czech" => "ces",
+        "hu" | "hungarian" => "hun",
+        "el" | "gre" | "greek" => "ell",
+        "tr" | "turkish" => "tur",
+        "th" | "thai" => "tha",
+        "he" | "hebrew" => "heb",
+        "fa" | "per" | "persian" => "fas",
+        "ro" | "rum" | "romanian" => "ron",
+        "sk" | "slo" | "slovak" => "slk",
+        "is" | "ice" | "icelandic" => "isl",
+        "id" | "indonesian" => "ind",
+        "vi" | "vietnamese" => "vie",
+        "uk" | "ukrainian" => "ukr",
+        "ta" | "tamil" => "tam",
+        "te" | "telugu" => "tel",
+        "" | "unknown" | "undetermined" => "und",
+        other => other,
+    };
+    mapped.to_string()
+}
+
+/// Subtitle tracks to keep under the stream rules, or `None` to keep all.
+/// Untagged and (optionally) forced tracks are always kept.
+fn filter_subtitle_streams(
+    streams: &[SubtitleStreamMetadata],
+    rules: &crate::config::StreamRules,
+) -> Option<Vec<usize>> {
+    if streams.is_empty() || rules.keep_subtitle_languages.is_empty() {
+        return None;
+    }
+    let keep: Vec<String> = rules
+        .keep_subtitle_languages
+        .iter()
+        .map(|code| normalize_language(code))
+        .collect();
+    let kept: Vec<usize> = streams
+        .iter()
+        .filter(|stream| {
+            if rules.keep_forced_subtitles && stream.forced {
+                return true;
+            }
+            match stream.language.as_deref().map(normalize_language) {
+                None => true,
+                Some(language) => language == "und" || keep.contains(&language),
+            }
+        })
+        .map(|stream| stream.stream_index)
+        .collect();
+    if kept.len() == streams.len() {
+        None
+    } else {
+        Some(kept)
+    }
+}
+
+/// Opus channel counts libopus handles with standard layouts.
+fn opus_supports_channels(channels: Option<u32>) -> bool {
+    matches!(channels, Some(1 | 2 | 6 | 8))
+}
+
+/// Opus bitrate for replacing a lossless track.
+fn lossless_replacement_opus_kbps(channels: Option<u32>) -> u16 {
+    match channels.unwrap_or(2) {
+        0 | 1 => 96,
+        2 => 160,
+        3..=6 => 384,
+        _ => 512,
+    }
+}
+
+/// One decision per kept audio track: lossless tracks become Opus (when the
+/// mode allows and the layout is safe), everything else is copied, and a
+/// codec the container cannot hold becomes AAC.
+fn plan_audio_tracks(
+    streams: &[crate::media::pipeline::AudioStreamMetadata],
+    kept: Option<&[usize]>,
+    container: &str,
+    lossless_mode: crate::config::LosslessAudioMode,
+    encoder_caps: &crate::media::ffmpeg::EncoderCapabilities,
+) -> AudioStreamPlan {
+    use crate::media::pipeline::{AudioTrackAction, AudioTrackPlan, is_lossless_audio};
+    let tracks = streams
+        .iter()
+        .filter(|stream| kept.is_none_or(|kept| kept.contains(&stream.stream_index)))
+        .map(|stream| {
+            let lossless = is_lossless_audio(&stream.codec_name, stream.profile.as_deref());
+            let action = if lossless
+                && lossless_mode == crate::config::LosslessAudioMode::Opus
+                && encoder_caps.has_libopus()
+                && opus_supports_channels(stream.channels)
+            {
+                AudioTrackAction::Transcode {
+                    codec: AudioCodec::Opus,
+                    bitrate_kbps: lossless_replacement_opus_kbps(stream.channels),
+                }
+            } else if audio_copy_supported(container, &stream.codec_name) {
+                AudioTrackAction::Copy
+            } else {
+                AudioTrackAction::Transcode {
+                    codec: AudioCodec::Aac,
+                    bitrate_kbps: audio_bitrate_kbps(AudioCodec::Aac, stream.channels),
+                }
+            };
+            AudioTrackPlan {
+                source_index: stream.stream_index,
+                action,
+            }
+        })
+        .collect();
+    AudioStreamPlan::PerTrack { tracks }
 }
 
 fn audio_copy_supported(container: &str, codec: &str) -> bool {
@@ -1165,7 +1369,200 @@ mod tests {
         AnalysisConfidence, AudioStreamMetadata, DynamicRange, MediaMetadata,
         SubtitleStreamMetadata,
     };
+    use crate::media::pipeline::{AudioTrackAction, AudioTrackPlan};
     use crate::system::hardware::{BackendCapability, ProbeSummary};
+
+    fn audio_track(
+        index: usize,
+        codec: &str,
+        profile: Option<&str>,
+        language: Option<&str>,
+        channels: u32,
+    ) -> crate::media::pipeline::AudioStreamMetadata {
+        crate::media::pipeline::AudioStreamMetadata {
+            stream_index: index,
+            codec_name: codec.to_string(),
+            profile: profile.map(str::to_string),
+            language: language.map(str::to_string),
+            title: None,
+            channels: Some(channels),
+            default: index == 0,
+            forced: false,
+        }
+    }
+
+    fn subtitle_track(
+        index: usize,
+        language: Option<&str>,
+        forced: bool,
+    ) -> SubtitleStreamMetadata {
+        SubtitleStreamMetadata {
+            stream_index: index,
+            codec_name: "hdmv_pgs_subtitle".to_string(),
+            language: language.map(str::to_string),
+            title: None,
+            default: false,
+            forced,
+            burnable: true,
+        }
+    }
+
+    fn english_plus_original() -> crate::config::StreamRules {
+        crate::config::StreamRules {
+            keep_audio_languages: vec!["eng".to_string()],
+            keep_original_language: true,
+            keep_subtitle_languages: vec!["eng".to_string()],
+            ..Default::default()
+        }
+    }
+
+    fn opus_caps() -> crate::media::ffmpeg::EncoderCapabilities {
+        crate::media::ffmpeg::EncoderCapabilities {
+            video_encoders: std::collections::HashSet::new(),
+            audio_encoders: ["libopus".to_string(), "aac".to_string()]
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn lossless_detection_uses_the_dts_profile() {
+        use crate::media::pipeline::is_lossless_audio;
+        assert!(is_lossless_audio("truehd", None));
+        assert!(is_lossless_audio("dts", Some("DTS-HD MA")));
+        assert!(is_lossless_audio("dts", Some("DTS-HD MA + DTS:X")));
+        assert!(is_lossless_audio("pcm_s24le", None));
+        assert!(!is_lossless_audio("dts", Some("DTS")));
+        assert!(!is_lossless_audio("dts", None));
+        assert!(!is_lossless_audio("eac3", None));
+        assert!(!is_lossless_audio("ac3", None));
+    }
+
+    #[test]
+    fn language_codes_and_names_normalize_together() {
+        assert_eq!(normalize_language("English"), "eng");
+        assert_eq!(normalize_language("en"), "eng");
+        assert_eq!(normalize_language("fre"), "fra");
+        assert_eq!(normalize_language("Japanese"), "jpn");
+        assert_eq!(normalize_language("cze"), "ces");
+    }
+
+    #[test]
+    fn keeps_english_and_the_original_language_only() {
+        let streams = vec![
+            audio_track(0, "dts", Some("DTS-HD MA"), Some("jpn"), 6),
+            audio_track(1, "eac3", None, Some("eng"), 6),
+            audio_track(2, "eac3", None, Some("spa"), 6),
+            audio_track(3, "eac3", None, Some("fre"), 6),
+            audio_track(4, "ac3", None, None, 2),
+        ];
+        let kept = filter_audio_streams(&streams, &english_plus_original(), Some("Japanese"));
+        assert_eq!(kept, Some(vec![0, 1, 4]), "japanese, english and untagged");
+    }
+
+    #[test]
+    fn unknown_original_language_keeps_every_dub() {
+        let streams = vec![
+            audio_track(0, "eac3", None, Some("ita"), 6),
+            audio_track(1, "eac3", None, Some("eng"), 6),
+        ];
+        assert_eq!(
+            filter_audio_streams(&streams, &english_plus_original(), None),
+            None
+        );
+    }
+
+    #[test]
+    fn never_drops_every_audio_track() {
+        let streams = vec![audio_track(0, "eac3", None, Some("ita"), 6)];
+        let rules = crate::config::StreamRules {
+            keep_audio_languages: vec!["eng".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(filter_audio_streams(&streams, &rules, None), None);
+    }
+
+    #[test]
+    fn subtitles_keep_english_forced_and_untagged() {
+        let streams = vec![
+            subtitle_track(0, Some("eng"), false),
+            subtitle_track(1, Some("spa"), false),
+            subtitle_track(2, Some("fre"), true),
+            subtitle_track(3, None, false),
+            subtitle_track(4, Some("en"), false),
+        ];
+        assert_eq!(
+            filter_subtitle_streams(&streams, &english_plus_original()),
+            Some(vec![0, 2, 3, 4])
+        );
+        assert_eq!(
+            filter_subtitle_streams(&streams, &crate::config::StreamRules::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn lossless_tracks_become_opus_and_the_rest_are_copied() {
+        let streams = vec![
+            audio_track(0, "truehd", None, Some("eng"), 8),
+            audio_track(1, "dts", Some("DTS-HD MA"), Some("eng"), 6),
+            audio_track(2, "dts", Some("DTS"), Some("eng"), 6),
+            audio_track(3, "eac3", None, Some("eng"), 6),
+            audio_track(4, "flac", None, Some("eng"), 3),
+        ];
+        let plan = plan_audio_tracks(
+            &streams,
+            None,
+            "mkv",
+            crate::config::LosslessAudioMode::Opus,
+            &opus_caps(),
+        );
+        let AudioStreamPlan::PerTrack { tracks } = plan else {
+            panic!("expected a per-track plan");
+        };
+        let actions: Vec<_> = tracks.iter().map(|track| track.action.clone()).collect();
+        assert_eq!(
+            actions,
+            vec![
+                AudioTrackAction::Transcode {
+                    codec: AudioCodec::Opus,
+                    bitrate_kbps: 512
+                },
+                AudioTrackAction::Transcode {
+                    codec: AudioCodec::Opus,
+                    bitrate_kbps: 384
+                },
+                AudioTrackAction::Copy,
+                AudioTrackAction::Copy,
+                // 3 channels is not a layout libopus maps safely: copied, not converted.
+                AudioTrackAction::Copy,
+            ]
+        );
+    }
+
+    #[test]
+    fn copy_mode_and_selection_are_respected() {
+        let streams = vec![
+            audio_track(0, "truehd", None, Some("eng"), 8),
+            audio_track(1, "eac3", None, Some("spa"), 6),
+        ];
+        let plan = plan_audio_tracks(
+            &streams,
+            Some(&[0]),
+            "mkv",
+            crate::config::LosslessAudioMode::Copy,
+            &opus_caps(),
+        );
+        assert_eq!(
+            plan,
+            AudioStreamPlan::PerTrack {
+                tracks: vec![AudioTrackPlan {
+                    source_index: 0,
+                    action: AudioTrackAction::Copy
+                }]
+            }
+        );
+    }
 
     fn config() -> Config {
         let mut config = Config::default();
@@ -1212,6 +1609,7 @@ mod tests {
                 audio_streams: vec![],
                 dynamic_range: DynamicRange::Sdr,
                 chapter_count: 0,
+                original_language: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,
@@ -1684,6 +2082,7 @@ mod tests {
             strip_audio_by_title: vec!["commentary".to_string()],
             keep_audio_languages: Vec::new(),
             keep_only_default_audio: false,
+            ..Default::default()
         };
 
         let kept = filter_audio_streams(
@@ -1691,6 +2090,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("eng".to_string()),
                     title: Some("Director Commentary".to_string()),
                     channels: Some(2),
@@ -1700,6 +2100,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("eng".to_string()),
                     title: Some("Main Audio".to_string()),
                     channels: Some(6),
@@ -1708,6 +2109,7 @@ mod tests {
                 },
             ],
             &rules,
+            None,
         );
 
         assert_eq!(kept, Some(vec![1]));
@@ -1719,6 +2121,7 @@ mod tests {
             strip_audio_by_title: vec!["commentary".to_string()],
             keep_audio_languages: vec!["jpn".to_string()],
             keep_only_default_audio: false,
+            ..Default::default()
         };
 
         let kept = filter_audio_streams(
@@ -1726,6 +2129,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("eng".to_string()),
                     title: Some("Commentary".to_string()),
                     channels: Some(2),
@@ -1735,6 +2139,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("eng".to_string()),
                     title: Some("Main Audio".to_string()),
                     channels: Some(6),
@@ -1743,6 +2148,7 @@ mod tests {
                 },
             ],
             &rules,
+            None,
         );
 
         assert_eq!(kept, Some(vec![1]));
@@ -1754,6 +2160,7 @@ mod tests {
             strip_audio_by_title: Vec::new(),
             keep_audio_languages: vec!["jpn".to_string()],
             keep_only_default_audio: true,
+            ..Default::default()
         };
 
         let kept = filter_audio_streams(
@@ -1761,6 +2168,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 0,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("eng".to_string()),
                     title: Some("English".to_string()),
                     channels: Some(2),
@@ -1770,6 +2178,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 1,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: Some("jpn".to_string()),
                     title: Some("Japanese".to_string()),
                     channels: Some(2),
@@ -1779,6 +2188,7 @@ mod tests {
                 AudioStreamMetadata {
                     stream_index: 2,
                     codec_name: "aac".to_string(),
+                    profile: None,
                     language: None,
                     title: Some("Unknown".to_string()),
                     channels: Some(2),
@@ -1787,6 +2197,7 @@ mod tests {
                 },
             ],
             &rules,
+            None,
         );
 
         assert_eq!(kept, Some(vec![1, 2]));

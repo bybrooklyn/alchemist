@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Per-track audio for MKV output: lossless tracks (TrueHD, DTS-HD MA/HRA,
+  FLAC, ALAC, PCM) are re-encoded to Opus at the same channel count (384 kbit/s
+  for 5.1, 512 for 7.1); every other track is copied. Before, one decision
+  based on the first track applied to all of them. `transcode.lossless_audio`
+  ("opus" or "copy") controls it.
+- Language rules: `stream_rules.keep_original_language` keeps the title's
+  original language next to `keep_audio_languages`, using Radarr/Sonarr's
+  original language. When it is unknown, every audio language is kept.
+  `keep_subtitle_languages` / `keep_forced_subtitles` filter subtitles the same
+  way. Untagged tracks are always kept and audio is never dropped to zero.
+- `[integrations.radarr]` / `[integrations.sonarr]` (url, api_key, optional
+  remote_root/local_root): original-language lookups, and a rescan request to
+  the owning Radarr/Sonarr title after each finished job.
+- `transcode.max_source_height`: skip sources taller than this (e.g. 1200 to
+  leave 4K alone), with its own skip explanation.
+
+### Fixed (encoding)
+
+- DTS-HD MA was never recognised as lossless: the list had "dts-hd", but
+  ffprobe reports codec `dts` with the "DTS-HD MA" profile, which was not
+  probed. The profile is now probed (probe cache schema bumped to v2).
+- An audio encoder failing to open no longer counts as the video encoder
+  failing, so it no longer triggers the CPU video fallback.
+- The CPU fallback plan kept the GPU upload filters and backend, so it could
+  never run. It now drops them.
+- A failed resume segment is retried once before the job fails (seen under
+  heavy GPU load).
+
 ### Fixed
 
 - "Delete source after success" now checks the finished file before removing

@@ -5,6 +5,7 @@ pub mod conversion;
 pub mod db;
 pub mod error;
 pub mod explanations;
+pub mod integrations;
 pub mod mcp;
 pub mod media;
 pub mod notifications;

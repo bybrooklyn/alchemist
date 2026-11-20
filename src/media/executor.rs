@@ -486,6 +486,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         };
         let analysis = MediaAnalysis {
             metadata,

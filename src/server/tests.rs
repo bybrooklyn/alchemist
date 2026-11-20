@@ -384,6 +384,7 @@ fn sample_media_analysis(path: &Path) -> crate::media::pipeline::MediaAnalysis {
             audio_streams: Vec::new(),
             dynamic_range: crate::media::pipeline::DynamicRange::Sdr,
             chapter_count: 0,
+            original_language: None,
         },
         warnings: Vec::new(),
         confidence: crate::media::pipeline::AnalysisConfidence::High,
@@ -2024,6 +2025,7 @@ async fn transcode_settings_round_trip_subtitle_mode()
         strip_audio_by_title: vec!["commentary".to_string()],
         keep_audio_languages: vec!["eng".to_string()],
         keep_only_default_audio: false,
+        ..Default::default()
     };
     let response = app
         .clone()

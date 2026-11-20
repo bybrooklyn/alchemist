@@ -22,6 +22,8 @@ pub struct Config {
     pub quality: QualityConfig,
     #[serde(default)]
     pub system: SystemConfig,
+    #[serde(default)]
+    pub integrations: IntegrationsConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
@@ -363,9 +365,16 @@ pub struct TranscodeConfig {
     pub stream_rules: StreamRules,
     #[serde(default)]
     pub vmaf_min_score: Option<f64>,
+    /// Skip sources taller than this many pixels (e.g. 1200 leaves 4K alone).
+    /// 0 disables the limit.
+    #[serde(default)]
+    pub max_source_height: u32,
+    /// What to do with lossless audio tracks.
+    #[serde(default)]
+    pub lossless_audio: LosslessAudioMode,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct StreamRules {
     /// Strip audio tracks whose title contains any of these
     /// strings (case-insensitive). Common use: ["commentary",
@@ -385,6 +394,72 @@ pub struct StreamRules {
     /// keep_audio_languages if both are set.
     #[serde(default)]
     pub keep_only_default_audio: bool,
+
+    /// With `keep_audio_languages` set, also keep the audio of the title's
+    /// original language, as reported by Radarr/Sonarr (see
+    /// `[integrations]`). When the original language is unknown, every audio
+    /// language is kept so nothing is dropped on a guess.
+    #[serde(default)]
+    pub keep_original_language: bool,
+
+    /// If non-empty, keep ONLY subtitle tracks whose language tag matches one
+    /// of these ISO 639-2 codes. Untagged and (with `keep_forced_subtitles`)
+    /// forced tracks are always kept. Empty keeps every subtitle (default).
+    #[serde(default)]
+    pub keep_subtitle_languages: Vec<String>,
+
+    /// Keep forced subtitle tracks regardless of language. Only applies when
+    /// `keep_subtitle_languages` is set.
+    #[serde(default = "default_true")]
+    pub keep_forced_subtitles: bool,
+}
+
+impl Default for StreamRules {
+    fn default() -> Self {
+        Self {
+            strip_audio_by_title: Vec::new(),
+            keep_audio_languages: Vec::new(),
+            keep_only_default_audio: false,
+            keep_original_language: false,
+            keep_subtitle_languages: Vec::new(),
+            keep_forced_subtitles: true,
+        }
+    }
+}
+
+/// Lossless audio (TrueHD, DTS-HD MA, FLAC, PCM) re-encoding.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LosslessAudioMode {
+    /// Re-encode lossless tracks to Opus at the same channel count (MKV only).
+    #[default]
+    Opus,
+    /// Copy lossless tracks untouched.
+    Copy,
+}
+
+/// Radarr/Sonarr connections. Used to learn a title's original language and
+/// to tell them to rescan a folder after Alchemist replaces a file.
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct IntegrationsConfig {
+    #[serde(default)]
+    pub radarr: Option<ArrConnection>,
+    #[serde(default)]
+    pub sonarr: Option<ArrConnection>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ArrConnection {
+    /// Base URL as Alchemist reaches it, e.g. "http://radarr:7878".
+    pub url: String,
+    pub api_key: String,
+    /// The library root as Radarr/Sonarr see it, when it differs from
+    /// Alchemist's view (e.g. "/movies" vs "/media/movies").
+    #[serde(default)]
+    pub remote_root: Option<String>,
+    /// The same root as Alchemist sees it.
+    #[serde(default)]
+    pub local_root: Option<String>,
 }
 
 // Removed default_quality_profile helper as Default trait on enum handles it now.
@@ -976,6 +1051,8 @@ impl Default for Config {
                 subtitle_mode: SubtitleMode::Copy,
                 stream_rules: StreamRules::default(),
                 vmaf_min_score: None,
+                max_source_height: 0,
+                lossless_audio: LosslessAudioMode::Opus,
             },
             hardware: HardwareConfig {
                 preferred_vendor: None,
@@ -1010,6 +1087,7 @@ impl Default for Config {
                 ui_theme: None,
                 log_format: LogFormat::default(),
             },
+            integrations: IntegrationsConfig::default(),
         }
     }
 }

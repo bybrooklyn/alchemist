@@ -268,7 +268,12 @@ impl<'a> FFmpegCommandBuilder<'a> {
         args.push("-map".to_string());
         args.push("0:v:0".to_string());
 
-        if !matches!(self.plan.audio, AudioStreamPlan::Drop) {
+        if let AudioStreamPlan::PerTrack { tracks } = &self.plan.audio {
+            for track in tracks {
+                args.push("-map".to_string());
+                args.push(format!("0:a:{}", track.source_index));
+            }
+        } else if !matches!(self.plan.audio, AudioStreamPlan::Drop) {
             match &self.plan.audio_stream_indices {
                 None => {
                     args.push("-map".to_string());
@@ -282,9 +287,18 @@ impl<'a> FFmpegCommandBuilder<'a> {
                 }
             }
         }
-        if matches!(self.plan.subtitles, SubtitleStreamPlan::CopyAllCompatible) {
-            args.push("-map".to_string());
-            args.push("0:s?".to_string());
+        match &self.plan.subtitles {
+            SubtitleStreamPlan::CopyAllCompatible => {
+                args.push("-map".to_string());
+                args.push("0:s?".to_string());
+            }
+            SubtitleStreamPlan::CopySelected { indices } => {
+                for index in indices {
+                    args.push("-map".to_string());
+                    args.push(format!("0:s:{index}"));
+                }
+            }
+            _ => {}
         }
 
         if self.plan.copy_video {
@@ -473,6 +487,39 @@ fn apply_audio_plan(args: &mut Vec<String>, plan: &AudioStreamPlan) {
         AudioStreamPlan::Drop => {
             args.push("-an".to_string());
         }
+        AudioStreamPlan::PerTrack { tracks } => {
+            if tracks.is_empty() {
+                args.push("-an".to_string());
+                return;
+            }
+            args.extend(["-c:a".to_string(), "copy".to_string()]);
+            for (output_index, track) in tracks.iter().enumerate() {
+                if let crate::media::pipeline::AudioTrackAction::Transcode {
+                    codec,
+                    bitrate_kbps,
+                } = track.action
+                {
+                    args.extend([
+                        format!("-c:a:{output_index}"),
+                        codec.ffmpeg_name().to_string(),
+                        format!("-b:a:{output_index}"),
+                        format!("{bitrate_kbps}k"),
+                    ]);
+                    if matches!(codec, AudioCodec::Opus) {
+                        // Feed libopus whole 20 ms frames. TrueHD decodes in
+                        // tiny frames, and libopus has been seen to fail at the
+                        // end of a segment when its queue runs short.
+                        args.extend([
+                            format!("-filter:a:{output_index}"),
+                            "asetnsamples=n=960:p=0".to_string(),
+                        ]);
+                    }
+                    if matches!(codec, AudioCodec::Aac) {
+                        args.extend([format!("-profile:a:{output_index}"), "aac_low".to_string()]);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -480,6 +527,13 @@ fn apply_subtitle_plan(args: &mut Vec<String>, plan: &SubtitleStreamPlan) {
     match plan {
         SubtitleStreamPlan::CopyAllCompatible => {
             args.extend(["-c:s".to_string(), "copy".to_string()]);
+        }
+        SubtitleStreamPlan::CopySelected { indices } => {
+            if indices.is_empty() {
+                args.push("-sn".to_string());
+            } else {
+                args.extend(["-c:s".to_string(), "copy".to_string()]);
+            }
         }
         SubtitleStreamPlan::Drop
         | SubtitleStreamPlan::Burn { .. }
@@ -957,6 +1011,7 @@ mod tests {
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Hdr10,
             chapter_count: 0,
+            original_language: None,
         }
     }
 
@@ -1397,6 +1452,57 @@ mod tests {
         assert_eq!(args.get(seeks[0] + 1).map(String::as_str), Some("2.500"));
         assert_eq!(args.get(seeks[1] + 1).map(String::as_str), Some("10.000"));
         assert!(args.windows(2).any(|window| window == ["-t", "8.000"]));
+    }
+
+    #[test]
+    fn per_track_audio_maps_each_track_and_converts_only_lossless() {
+        use crate::media::pipeline::{AudioTrackAction, AudioTrackPlan};
+        let metadata = metadata();
+        let mut plan = plan_for(Encoder::Av1Vaapi);
+        plan.audio = AudioStreamPlan::PerTrack {
+            tracks: vec![
+                AudioTrackPlan {
+                    source_index: 0,
+                    action: AudioTrackAction::Transcode {
+                        codec: AudioCodec::Opus,
+                        bitrate_kbps: 384,
+                    },
+                },
+                AudioTrackPlan {
+                    source_index: 2,
+                    action: AudioTrackAction::Copy,
+                },
+            ],
+        };
+        plan.subtitles = SubtitleStreamPlan::CopySelected {
+            indices: vec![0, 3],
+        };
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        let has = |pair: [&str; 2]| args.windows(2).any(|window| window == pair);
+        assert!(has(["-map", "0:a:0"]) && has(["-map", "0:a:2"]));
+        assert!(
+            !args.iter().any(|arg| arg == "0:a?"),
+            "no blanket audio map: {args:?}"
+        );
+        assert!(has(["-map", "0:s:0"]) && has(["-map", "0:s:3"]));
+        assert!(
+            !args.iter().any(|arg| arg == "0:s?"),
+            "no blanket subtitle map: {args:?}"
+        );
+        assert!(has(["-c:a", "copy"]));
+        assert!(has(["-c:a:0", "libopus"]) && has(["-b:a:0", "384k"]));
+        assert!(
+            !args.iter().any(|arg| arg == "-c:a:1"),
+            "copied track gets no codec: {args:?}"
+        );
+        assert!(has(["-c:s", "copy"]));
     }
 
     #[test]

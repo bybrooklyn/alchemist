@@ -329,6 +329,18 @@ pub fn decision_from_legacy(action: &str, legacy_reason: &str) -> Explanation {
             .with_measured("container", json!(container))
             .with_measured("target_extension", json!(target_extension))
         }
+        "above_max_resolution" => Explanation::new(
+            ExplanationCategory::Decision,
+            "above_max_resolution",
+            "Above the resolution limit",
+            format!(
+                "The video is {} pixels tall, above the configured limit of {}. Alchemist leaves it alone.",
+                measured.get("height").and_then(|v| v.as_u64()).unwrap_or_default(),
+                measured.get("max").and_then(|v| v.as_u64()).unwrap_or_default()
+            ),
+            Some("Raise or clear the maximum source height in Settings -> Transcoding to include it.".to_string()),
+            legacy_reason,
+        ),
         "bpp_below_threshold" => Explanation::new(
             ExplanationCategory::Decision,
             "bpp_below_threshold",
@@ -699,7 +711,28 @@ pub fn classify_ffmpeg_stderr(stderr: &str) -> Option<KnownFailure> {
 /// session (a deterministic, non-transient failure). The pipeline uses this to
 /// trigger a one-time CPU fallback instead of retrying the identical command.
 pub fn is_encoder_open_failure(stderr: &str) -> bool {
-    classify_ffmpeg_stderr(stderr).is_some_and(|failure| failure.code == "encoder_open_failed")
+    if !classify_ffmpeg_stderr(stderr).is_some_and(|failure| failure.code == "encoder_open_failed")
+    {
+        return false;
+    }
+    // FFmpeg tags each output stream's log lines ("[vost#0:0/av1_vaapi @ ...]",
+    // "[aost#0:1/libopus @ ...]"). When every "could not open encoder" line
+    // belongs to an audio or subtitle stream, the video encoder is fine and a
+    // CPU video fallback would not help.
+    let open_lines: Vec<String> = stderr
+        .lines()
+        .map(str::to_ascii_lowercase)
+        .filter(|line| {
+            line.contains("could not open encoder")
+                || line.contains("error while opening encoder")
+                || line.contains("cannot create compression session")
+        })
+        .collect();
+    let all_non_video = !open_lines.is_empty()
+        && open_lines
+            .iter()
+            .all(|line| line.contains("aost#") || line.contains("sost#"));
+    !all_non_video
 }
 
 pub fn failure_from_summary(summary: &str) -> Explanation {
@@ -1006,5 +1039,21 @@ mod tests {
         assert_eq!(failure.code, "encoder_open_failed");
         assert!(is_encoder_open_failure(stderr));
         assert!(!is_encoder_open_failure("[out] No space left on device"));
+    }
+}
+
+#[cfg(test)]
+mod encoder_open_attribution_tests {
+    use super::is_encoder_open_failure;
+
+    #[test]
+    fn audio_encoder_failures_do_not_blame_the_video_encoder() {
+        let audio_only = "[aost#0:1/libopus @ 0x1] Could not open encoder before EOF\n\
+                          [aost#0:1/libopus @ 0x1] Terminating thread with return code -22";
+        assert!(!is_encoder_open_failure(audio_only));
+        let video = "[vost#0:0/av1_vaapi @ 0x1] Could not open encoder before EOF";
+        assert!(is_encoder_open_failure(video));
+        let untagged = "Error while opening encoder for output stream #0:0";
+        assert!(is_encoder_open_failure(untagged));
     }
 }

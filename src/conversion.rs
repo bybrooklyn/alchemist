@@ -446,12 +446,22 @@ fn planned_audio_summary(audio: &AudioStreamPlan) -> String {
                 )
             })
             .unwrap_or_else(|| format!("{} / {} kbps", codec.ffmpeg_name(), bitrate_kbps)),
+        AudioStreamPlan::PerTrack { tracks } => {
+            let converted = tracks
+                .iter()
+                .filter(|track| {
+                    !matches!(track.action, crate::media::pipeline::AudioTrackAction::Copy)
+                })
+                .count();
+            format!("{} tracks, {} converted", tracks.len(), converted)
+        }
     }
 }
 
 fn planned_subtitle_summary(subtitles: &SubtitleStreamPlan) -> String {
     match subtitles {
         SubtitleStreamPlan::CopyAllCompatible => "copy compatible".to_string(),
+        SubtitleStreamPlan::CopySelected { indices } => format!("copy {} tracks", indices.len()),
         SubtitleStreamPlan::Drop => "remove".to_string(),
         SubtitleStreamPlan::Burn { .. } => "burn in".to_string(),
         SubtitleStreamPlan::Extract { .. } => "extract".to_string(),
@@ -519,6 +529,18 @@ fn estimate_output_size(
         AudioStreamPlan::Copy => analysis.metadata.audio_bitrate_bps.unwrap_or(0) as f64,
         AudioStreamPlan::Transcode { bitrate_kbps, .. } => f64::from(*bitrate_kbps) * 1000.0,
         AudioStreamPlan::Drop => 0.0,
+        AudioStreamPlan::PerTrack { tracks } => tracks
+            .iter()
+            .map(|track| match track.action {
+                crate::media::pipeline::AudioTrackAction::Copy => {
+                    analysis.metadata.audio_bitrate_bps.unwrap_or(0) as f64
+                        / analysis.metadata.audio_streams.len().max(1) as f64
+                }
+                crate::media::pipeline::AudioTrackAction::Transcode { bitrate_kbps, .. } => {
+                    f64::from(bitrate_kbps) * 1000.0
+                }
+            })
+            .sum(),
     };
 
     let output_bits = (planned_video_bps + planned_audio_bps) * duration;
@@ -892,6 +914,7 @@ mod tests {
                 audio_streams: Vec::new(),
                 dynamic_range: DynamicRange::Sdr,
                 chapter_count: 0,
+                original_language: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,
