@@ -794,6 +794,11 @@ pub struct FileSettingsConfig {
     pub replace_strategy: String,
     #[serde(default)]
     pub output_root: Option<String>,
+    /// Folder for resume segments while a job encodes (ideally a fast local
+    /// disk). Unset keeps them in a hidden folder next to the output, which on
+    /// a busy hard drive means extra seeking and three extra passes per file.
+    #[serde(default)]
+    pub scratch_dir: Option<String>,
 }
 
 impl Default for FileSettingsConfig {
@@ -804,6 +809,7 @@ impl Default for FileSettingsConfig {
             output_suffix: "-alchemist".to_string(),
             replace_strategy: "keep".to_string(),
             output_root: None,
+            scratch_dir: None,
         }
     }
 }

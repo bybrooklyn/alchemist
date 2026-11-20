@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `files.scratch_dir`: resume segments are written there (e.g. a local SSD)
+  instead of beside the output, so a busy library hard drive only sees the
+  source read and the final write.
+
 - CPU lane: `hardware.cpu_lane_jobs` runs that many extra jobs in software
   (SVT-AV1 at `cpu_lane_preset`, default 8, and `cpu_lane_crf`, default from
   the quality profile) alongside the GPU's jobs, so an idle CPU adds

@@ -1094,14 +1094,16 @@ impl Pipeline {
 
         let mtime_hash = mtime_hash_from_path(Path::new(&job.input_path))?;
         let plan_hash = plan_hash_for_resume(plan, output_path, &mtime_hash)?;
-        let temp_dir = resume_temp_dir_for(output_path, job.id);
+        let scratch_dir = self.config.read().await.files.scratch_dir.clone();
+        let temp_dir = resume_temp_dir_for(output_path, job.id, scratch_dir.as_deref());
         let concat_manifest_path = concat_manifest_path_for(&temp_dir);
         let existing_session = self.db.get_resume_session(job.id).await?;
 
         if let Some(session) = &existing_session
             && (session.strategy != RESUME_STRATEGY_SEGMENT_V1
                 || session.plan_hash != plan_hash
-                || session.mtime_hash != mtime_hash)
+                || session.mtime_hash != mtime_hash
+                || Path::new(&session.temp_dir) != temp_dir.as_path())
         {
             self.purge_resume_session_state(job.id).await?;
         }
@@ -1617,7 +1619,15 @@ fn temp_output_path_for(path: &Path, job_id: i64) -> PathBuf {
     parent.join(format!("{filename}.alchemist.{job_id}.tmp"))
 }
 
-fn resume_temp_dir_for(output_path: &Path, job_id: i64) -> PathBuf {
+fn resume_temp_dir_for(output_path: &Path, job_id: i64, scratch_dir: Option<&str>) -> PathBuf {
+    if let Some(scratch) = scratch_dir
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(Path::new)
+        .filter(|path| path.is_dir())
+    {
+        return scratch.join(format!("alchemist-resume-{job_id}"));
+    }
     let parent = output_path.parent().unwrap_or_else(|| Path::new(""));
     let filename = output_path
         .file_name()
@@ -3319,6 +3329,28 @@ mod tests {
             original_language: None,
         };
         (plan, metadata)
+    }
+
+    #[test]
+    fn resume_segments_go_to_the_scratch_dir_when_it_exists() {
+        let output = Path::new("/media/movies/Film (2000)/Film (2000)-alchemist.mkv");
+        assert_eq!(
+            resume_temp_dir_for(output, 7, None),
+            PathBuf::from(
+                "/media/movies/Film (2000)/.Film (2000)-alchemist.mkv.alchemist.resume-7"
+            )
+        );
+        let scratch = std::env::temp_dir();
+        let scratch_str = scratch.to_string_lossy().to_string();
+        assert_eq!(
+            resume_temp_dir_for(output, 7, Some(&scratch_str)),
+            scratch.join("alchemist-resume-7")
+        );
+        // A missing scratch folder falls back to beside the output.
+        assert!(
+            resume_temp_dir_for(output, 7, Some("/nonexistent/alchemist-scratch"))
+                .starts_with("/media/movies")
+        );
     }
 
     #[test]
