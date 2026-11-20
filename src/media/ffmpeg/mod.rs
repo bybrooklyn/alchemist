@@ -139,6 +139,21 @@ pub struct FFmpegCommandBuilder<'a> {
     clip_duration_seconds: Option<f64>,
 }
 
+/// Seconds of pre-roll decoded between the input seek and the clip start.
+const CLIP_SEEK_PREROLL_SECS: f64 = 10.0;
+
+/// Splits a clip start into (input seek, output seek). See `build_args`.
+fn split_clip_seek(clip_start_seconds: Option<f64>) -> (Option<f64>, Option<f64>) {
+    match clip_start_seconds {
+        Some(start) if start > CLIP_SEEK_PREROLL_SECS => (
+            Some(start - CLIP_SEEK_PREROLL_SECS),
+            Some(CLIP_SEEK_PREROLL_SECS),
+        ),
+        Some(start) => (None, Some(start)),
+        None => (None, None),
+    }
+}
+
 impl<'a> FFmpegCommandBuilder<'a> {
     pub fn new(
         input: &'a Path,
@@ -227,11 +242,22 @@ impl<'a> FFmpegCommandBuilder<'a> {
             "pipe:2".to_string(),
         ];
 
+        // Two-stage seek. An input `-ss` jumps straight to a keyframe a little
+        // before the clip start, then an output `-ss` trims the remaining
+        // pre-roll to the exact start. Output seeking alone decodes the whole
+        // file up to the start point (quadratic over resume segments); input
+        // seeking alone starts stream-copied audio at that earlier keyframe,
+        // which duplicates audio and freezes video at every segment join.
+        let (input_seek, output_seek) = split_clip_seek(self.clip_start_seconds);
+        if let Some(seconds) = input_seek {
+            args.push("-ss".to_string());
+            args.push(format!("{seconds:.3}"));
+        }
         args.push("-i".to_string());
         args.push(self.input.display().to_string());
-        if let Some(clip_start_seconds) = self.clip_start_seconds {
+        if let Some(seconds) = output_seek {
             args.push("-ss".to_string());
-            args.push(format!("{clip_start_seconds:.3}"));
+            args.push(format!("{seconds:.3}"));
         }
         if let Some(clip_duration_seconds) = self.clip_duration_seconds {
             args.push("-t".to_string());
@@ -1358,8 +1384,26 @@ mod tests {
         .with_clip(Some(12.5), Some(8.0))
         .build_args()
         .unwrap_or_else(|err| panic!("failed to build clipped args: {err}"));
-        assert!(args.windows(2).any(|window| window == ["-ss", "12.500"]));
+        // 12.5s = 2.5s input seek + 10s exact output trim.
+        let input = args.iter().position(|arg| arg == "-i");
+        let seeks: Vec<usize> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| *arg == "-ss")
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(seeks.len(), 2, "expected input and output seeks: {args:?}");
+        assert!(Some(seeks[0]) < input && Some(seeks[1]) > input);
+        assert_eq!(args.get(seeks[0] + 1).map(String::as_str), Some("2.500"));
+        assert_eq!(args.get(seeks[1] + 1).map(String::as_str), Some("10.000"));
         assert!(args.windows(2).any(|window| window == ["-t", "8.000"]));
+    }
+
+    #[test]
+    fn clip_seek_splits_into_input_and_output_parts() {
+        assert_eq!(split_clip_seek(None), (None, None));
+        assert_eq!(split_clip_seek(Some(4.0)), (None, Some(4.0)));
+        assert_eq!(split_clip_seek(Some(130.0)), (Some(120.0), Some(10.0)));
     }
 
     #[test]

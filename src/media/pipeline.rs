@@ -684,9 +684,11 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
 ///
 /// `-map 0` is required: without it FFmpeg's default stream selection keeps
 /// only one video, one audio and one subtitle stream, silently dropping every
-/// other audio track, subtitle track and attachment the segments carry.
+/// other audio and subtitle track the segments carry. The concat demuxer also
+/// drops chapters, so they are taken from the original source file.
 fn resume_concat_args(
     manifest_path: &Path,
+    chapters_source: Option<&Path>,
     muxer: &str,
     output_path: &Path,
 ) -> Vec<std::ffi::OsString> {
@@ -705,7 +707,17 @@ fn resume_concat_args(
     .map(Into::into)
     .collect();
     args.push(manifest_path.as_os_str().to_os_string());
-    for arg in ["-map", "0", "-c", "copy", "-f", muxer] {
+    if let Some(source) = chapters_source {
+        args.push("-i".into());
+        args.push(source.as_os_str().to_os_string());
+    }
+    args.push("-map".into());
+    args.push("0".into());
+    if chapters_source.is_some() {
+        args.push("-map_chapters".into());
+        args.push("1".into());
+    }
+    for arg in ["-c", "copy", "-f", muxer] {
         args.push(arg.into());
     }
     args.push(output_path.as_os_str().to_os_string());
@@ -1011,6 +1023,7 @@ impl Pipeline {
         job_id: i64,
         session: &crate::db::JobResumeSession,
         segments: &[ResumeSegment],
+        chapters_source: Option<&Path>,
         temp_output_path: &Path,
         container: &str,
     ) -> Result<()> {
@@ -1030,6 +1043,7 @@ impl Pipeline {
         let output = tokio::process::Command::new("ffmpeg")
             .args(resume_concat_args(
                 &manifest_path,
+                chapters_source,
                 &ffmpeg_muxer_for_container(container),
                 temp_output_path,
             ))
@@ -1187,6 +1201,7 @@ impl Pipeline {
             job.id,
             &session,
             &completed_segments,
+            Some(Path::new(&job.input_path)),
             temp_output_path,
             &plan.container,
         )
@@ -2811,7 +2826,7 @@ mod tests {
     }
 
     #[test]
-    fn resume_concat_keeps_every_audio_and_subtitle_stream()
+    fn resume_concat_keeps_every_stream_and_the_chapters()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         if !ffmpeg_ready() {
             return Ok(());
@@ -2823,6 +2838,29 @@ mod tests {
         std::fs::create_dir_all(&temp_root)?;
         let subtitle = temp_root.join("subs.srt");
         std::fs::write(&subtitle, "1\n00:00:00,000 --> 00:00:00,900\nhello\n")?;
+        let chapters = temp_root.join("chapters.txt");
+        std::fs::write(
+            &chapters,
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n",
+        )?;
+        let source = temp_root.join("source.mkv");
+        let status = Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "color=c=black:s=16x16:d=2"])
+            .arg("-i")
+            .arg(&chapters)
+            .args([
+                "-map_chapters",
+                "1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&source)
+            .status()?;
+        assert!(status.success(), "failed to build test source");
 
         let mut manifest = String::from("ffconcat version 1.0\n");
         for index in 0..2 {
@@ -2847,7 +2885,12 @@ mod tests {
         let output = temp_root.join("joined.mkv");
 
         let status = Command::new("ffmpeg")
-            .args(resume_concat_args(&manifest_path, "matroska", &output))
+            .args(resume_concat_args(
+                &manifest_path,
+                Some(&source),
+                "matroska",
+                &output,
+            ))
             .status()?;
         assert!(status.success(), "concat failed");
 
@@ -2867,6 +2910,15 @@ mod tests {
         assert_eq!(count("video"), 1);
         assert_eq!(count("audio"), 2, "second audio track was dropped");
         assert_eq!(count("subtitle"), 1);
+
+        let chapter_probe = Command::new("ffprobe")
+            .args(["-v", "error", "-show_chapters", "-of", "csv=p=0"])
+            .arg(&output)
+            .output()?;
+        let chapter_count = String::from_utf8_lossy(&chapter_probe.stdout)
+            .lines()
+            .count();
+        assert_eq!(chapter_count, 2, "chapters were dropped");
 
         let _ = std::fs::remove_dir_all(&temp_root);
         Ok(())
@@ -4414,7 +4466,7 @@ mod tests {
         // This will fail because FFmpeg isn't actually running and the segment is a dummy,
         // but we can verify the manifest content before it tries to run.
         let result = pipeline
-            .concat_resume_segments(1, &session, &segments, &temp_output, "mkv")
+            .concat_resume_segments(1, &session, &segments, None, &temp_output, "mkv")
             .await;
         assert!(result.is_err()); // Expected failure since dummy segment isn't a real MKV
 

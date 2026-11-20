@@ -7,10 +7,19 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Resumable encodes no longer lose audio tracks, subtitle tracks and
-  attachments. Joining the resume segments ran `ffmpeg -f concat ... -c copy`
+  chapters. Joining the resume segments ran `ffmpeg -f concat ... -c copy`
   without `-map 0`, so FFmpeg's default stream selection kept one video, one
   audio and one subtitle stream and dropped the rest: a remux with a
   commentary track or a second language came out with only the first one.
+  The concat demuxer also drops chapters, so they are now copied from the
+  source file. (Attachments such as embedded fonts are still not carried.)
+- Resume segments no longer decode the whole film up to their start point.
+  Each segment seeked with an output-side `-ss`, which decodes and discards
+  everything before it, so the total decode work grew with the square of the
+  film's length. Segments now seek on the input to 10 seconds before the
+  start and trim the rest on the output, which keeps the exact same frames and
+  audio packets. A 5.5-minute, three-segment remux excerpt went from 45 s to
+  30 s; the saving grows with length.
 - VAAPI encodes (Intel Arc and other Intel GPUs, AMD on Linux) no longer come
   out at the driver's worst quality. The quality value was inverted
   (`100 - 26 = 74`) before going to `-global_quality`, but iHD's ICQ mode and
