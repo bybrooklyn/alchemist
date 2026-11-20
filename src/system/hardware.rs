@@ -432,7 +432,7 @@ fn probe_args_for_backend(
     args
 }
 
-fn run_command_with_timeout(
+pub(crate) fn run_command_with_timeout(
     program: &str,
     args: &[String],
     timeout: Duration,

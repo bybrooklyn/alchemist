@@ -6,7 +6,7 @@ use crate::media::pipeline::{
     AudioCodec, AudioStreamPlan, Encoder, FilterStep, RateControl, SubtitleStreamPlan,
     TranscodePlan,
 };
-use crate::system::hardware::{CommandRunner, HardwareInfo, SystemCommandRunner};
+use crate::system::hardware::{CommandRunner, HardwareInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -29,7 +29,32 @@ pub struct HardwareAccelerators {
 
 impl HardwareAccelerators {
     pub fn detect() -> Result<Self> {
-        Self::detect_with_runner(&SystemCommandRunner)
+        // The listing itself is instant, but FFmpeg builds that initialise GPU
+        // libraries at launch can take several seconds to start while the GPU
+        // is busy (seen at container start with encodes and hardware probes
+        // running). The 8 s hardware-probe timeout was too short for that.
+        struct PatientRunner;
+        impl CommandRunner for PatientRunner {
+            fn output(
+                &self,
+                program: &str,
+                args: &[String],
+            ) -> std::io::Result<std::process::Output> {
+                crate::system::hardware::run_command_with_timeout(
+                    program,
+                    args,
+                    std::time::Duration::from_secs(45),
+                )
+            }
+        }
+        let first = Self::detect_with_runner(&PatientRunner);
+        match first {
+            Ok(caps) => Ok(caps),
+            Err(err) => {
+                tracing::warn!("Encoder scan failed ({err}); retrying once");
+                Self::detect_with_runner(&PatientRunner)
+            }
+        }
     }
 
     pub fn detect_with_runner<R: CommandRunner + ?Sized>(runner: &R) -> Result<Self> {
@@ -60,7 +85,32 @@ pub struct EncoderCapabilities {
 
 impl EncoderCapabilities {
     pub fn detect() -> Result<Self> {
-        Self::detect_with_runner(&SystemCommandRunner)
+        // The listing itself is instant, but FFmpeg builds that initialise GPU
+        // libraries at launch can take several seconds to start while the GPU
+        // is busy (seen at container start with encodes and hardware probes
+        // running). The 8 s hardware-probe timeout was too short for that.
+        struct PatientRunner;
+        impl CommandRunner for PatientRunner {
+            fn output(
+                &self,
+                program: &str,
+                args: &[String],
+            ) -> std::io::Result<std::process::Output> {
+                crate::system::hardware::run_command_with_timeout(
+                    program,
+                    args,
+                    std::time::Duration::from_secs(45),
+                )
+            }
+        }
+        let first = Self::detect_with_runner(&PatientRunner);
+        match first {
+            Ok(caps) => Ok(caps),
+            Err(err) => {
+                tracing::warn!("Encoder scan failed ({err}); retrying once");
+                Self::detect_with_runner(&PatientRunner)
+            }
+        }
     }
 
     pub fn detect_with_runner<R: CommandRunner + ?Sized>(runner: &R) -> Result<Self> {
