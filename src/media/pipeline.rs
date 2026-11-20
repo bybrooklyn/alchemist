@@ -680,6 +680,65 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
     }
 }
 
+/// Returns why a finished output must not replace its source, or `None` when it
+/// carries every stream the plan kept and has the source's length.
+///
+/// The duration allowance covers the few hundredths of a second each resume
+/// segment join adds (about 2 s over a two-hour film).
+fn output_replaces_source_problem(
+    plan: &TranscodePlan,
+    metadata: &MediaMetadata,
+    actual: &crate::media::analyzer::StreamCounts,
+) -> Option<String> {
+    if actual.video == 0 {
+        return Some("it has no video stream".to_string());
+    }
+    let expected_audio = if matches!(plan.audio, AudioStreamPlan::Drop) {
+        0
+    } else {
+        plan.audio_stream_indices
+            .as_ref()
+            .map_or(metadata.audio_streams.len(), Vec::len)
+    };
+    if actual.audio != expected_audio {
+        return Some(format!(
+            "it has {} audio tracks, expected {expected_audio}",
+            actual.audio
+        ));
+    }
+    let expected_subtitles = match &plan.subtitles {
+        SubtitleStreamPlan::CopyAllCompatible if plan.container.eq_ignore_ascii_case("mkv") => {
+            Some(metadata.subtitle_streams.len())
+        }
+        SubtitleStreamPlan::CopyAllCompatible => None,
+        SubtitleStreamPlan::Drop
+        | SubtitleStreamPlan::Burn { .. }
+        | SubtitleStreamPlan::Extract { .. } => Some(0),
+    };
+    if let Some(expected) = expected_subtitles
+        && actual.subtitle != expected
+    {
+        return Some(format!(
+            "it has {} subtitle tracks, expected {expected}",
+            actual.subtitle
+        ));
+    }
+    if metadata.duration_secs > 0.0 {
+        let Some(output_duration) = actual.duration_secs else {
+            return Some("its duration could not be read".to_string());
+        };
+        let allowance = 1.0 + metadata.duration_secs * 0.001;
+        let difference = (output_duration - metadata.duration_secs).abs();
+        if difference > allowance {
+            return Some(format!(
+                "it is {output_duration:.1} s long, the source is {:.1} s",
+                metadata.duration_secs
+            ));
+        }
+    }
+    None
+}
+
 /// Arguments for joining resume segments back into one file.
 ///
 /// `-map 0` is required: without it FFmpeg's default stream selection keeps
@@ -2563,7 +2622,25 @@ impl Pipeline {
         {
             // Safety: verify the promoted output is intact before destroying the source.
             // This prevents data loss if the filesystem silently corrupted the output
-            // during rename (e.g., stale NFS/SMB mount, full disk).
+            // during rename (e.g., stale NFS/SMB mount, full disk), and refuses to
+            // delete when the output is missing streams or is the wrong length.
+            let content_check =
+                match crate::media::analyzer::Analyzer::probe_stream_counts(context.output_path)
+                    .await
+                {
+                    Ok(actual) => {
+                        output_replaces_source_problem(context.plan, context.metadata, &actual)
+                    }
+                    Err(err) => Some(format!("could not probe the output ({err})")),
+                };
+            if let Some(problem) = content_check {
+                let message = format!(
+                    "Source kept: the output does not match it closely enough to delete the original: {problem}"
+                );
+                tracing::error!(job_id, "{}", message);
+                self.record_job_log(job_id, "error", &message).await;
+                return Ok(());
+            }
             match std::fs::metadata(context.output_path) {
                 Ok(m) if m.len() > 0 => {
                     if let Err(e) = std::fs::remove_file(input_path) {
@@ -2922,6 +2999,140 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&temp_root);
         Ok(())
+    }
+
+    fn replace_check_fixture() -> (TranscodePlan, MediaMetadata) {
+        let audio = |stream_index| AudioStreamMetadata {
+            stream_index,
+            codec_name: "ac3".to_string(),
+            language: None,
+            title: None,
+            channels: Some(6),
+            default: stream_index == 0,
+            forced: false,
+        };
+        let subtitle = |stream_index| SubtitleStreamMetadata {
+            stream_index,
+            codec_name: "hdmv_pgs_subtitle".to_string(),
+            language: None,
+            title: None,
+            default: false,
+            forced: false,
+            burnable: true,
+        };
+        let plan = TranscodePlan {
+            decision: TranscodeDecision::Transcode {
+                reason: "test".to_string(),
+            },
+            is_remux: false,
+            copy_video: false,
+            output_path: None,
+            container: "mkv".to_string(),
+            requested_codec: crate::config::OutputCodec::Av1,
+            output_codec: Some(crate::config::OutputCodec::Av1),
+            encoder: Some(Encoder::Av1Vaapi),
+            backend: Some(EncoderBackend::Vaapi),
+            rate_control: Some(RateControl::Cq { value: 22 }),
+            encoder_preset: None,
+            threads: 0,
+            audio: AudioStreamPlan::Copy,
+            audio_stream_indices: None,
+            subtitles: SubtitleStreamPlan::CopyAllCompatible,
+            filters: Vec::new(),
+            allow_fallback: true,
+            fallback: None,
+        };
+        let metadata = MediaMetadata {
+            path: PathBuf::from("/media/movie.mkv"),
+            duration_secs: 7200.0,
+            codec_name: "h264".to_string(),
+            width: 1920,
+            height: 1080,
+            bit_depth: Some(8),
+            color_primaries: None,
+            color_transfer: None,
+            color_space: None,
+            color_range: None,
+            size_bytes: 30_000_000_000,
+            video_bitrate_bps: Some(30_000_000),
+            container_bitrate_bps: Some(33_000_000),
+            fps: 23.976,
+            container: "mkv".to_string(),
+            audio_codec: Some("ac3".to_string()),
+            audio_bitrate_bps: Some(640_000),
+            audio_channels: Some(6),
+            audio_is_heavy: false,
+            subtitle_streams: (0..7).map(subtitle).collect(),
+            audio_streams: (0..8).map(audio).collect(),
+            dynamic_range: DynamicRange::Sdr,
+            chapter_count: 2,
+        };
+        (plan, metadata)
+    }
+
+    #[test]
+    fn replace_check_accepts_a_complete_output() {
+        let (plan, metadata) = replace_check_fixture();
+        let actual = crate::media::analyzer::StreamCounts {
+            video: 1,
+            audio: 8,
+            subtitle: 7,
+            duration_secs: Some(7202.1),
+        };
+        assert_eq!(
+            output_replaces_source_problem(&plan, &metadata, &actual),
+            None
+        );
+    }
+
+    #[test]
+    fn replace_check_refuses_missing_tracks_or_wrong_length() {
+        let (plan, metadata) = replace_check_fixture();
+        let complete = crate::media::analyzer::StreamCounts {
+            video: 1,
+            audio: 8,
+            subtitle: 7,
+            duration_secs: Some(7200.0),
+        };
+        let missing_audio = crate::media::analyzer::StreamCounts {
+            audio: 1,
+            ..complete
+        };
+        let missing_subs = crate::media::analyzer::StreamCounts {
+            subtitle: 1,
+            ..complete
+        };
+        let truncated = crate::media::analyzer::StreamCounts {
+            duration_secs: Some(3600.0),
+            ..complete
+        };
+        let no_video = crate::media::analyzer::StreamCounts {
+            video: 0,
+            ..complete
+        };
+        for actual in [missing_audio, missing_subs, truncated, no_video] {
+            assert!(
+                output_replaces_source_problem(&plan, &metadata, &actual).is_some(),
+                "should refuse {actual:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn replace_check_follows_the_planned_audio_selection() {
+        let (mut plan, metadata) = replace_check_fixture();
+        plan.audio_stream_indices = Some(vec![0, 3]);
+        plan.subtitles = SubtitleStreamPlan::Drop;
+        let actual = crate::media::analyzer::StreamCounts {
+            video: 1,
+            audio: 2,
+            subtitle: 0,
+            duration_secs: Some(7200.0),
+        };
+        assert_eq!(
+            output_replaces_source_problem(&plan, &metadata, &actual),
+            None
+        );
     }
 
     fn set_test_resume_segment_length(value: Option<i64>) {

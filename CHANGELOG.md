@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- "Delete source after success" now checks the finished file before removing
+  the original. The output must have a video stream, every audio track the
+  plan kept, every subtitle track (for MKV output), and the source's length
+  within 1 s + 0.1%. Otherwise the original is kept and the job log says why.
+  Before, the only check was that the output was not empty.
 - Resumable encodes no longer lose audio tracks, subtitle tracks and
   chapters. Joining the resume segments ran `ffmpeg -f concat ... -c copy`
   without `-map 0`, so FFmpeg's default stream selection kept one video, one
@@ -26,7 +31,9 @@ All notable changes to this project will be documented in this file.
   Mesa's CQP mode both read it as lower-is-better on a 1-51 scale, so HEVC
   encodes were clamped to 51: a 1080p remux came out near 0.2 Mbit/s. The
   value now passes through unchanged, clamped to 1-51, and follows the
-  quality profile (Quality 22, Balanced 26, Speed 30).
+  quality profile (Quality 22, Balanced 26, Speed 30). Measured on an Arc
+  A380 for both `hevc_vaapi` and `av1_vaapi`: quality is monotonic across
+  1-51; AV1 values above 51 wrap around unpredictably.
 - Clippy `needless_bool` on the default-audio stream rule (Rust 1.100).
 
 ## [0.3.5] - 2026-09-27

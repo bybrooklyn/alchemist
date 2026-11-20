@@ -513,6 +513,15 @@ impl FfmpegAnalyzer {
 
 pub struct Analyzer;
 
+/// Stream counts and duration of a media file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StreamCounts {
+    pub video: usize,
+    pub audio: usize,
+    pub subtitle: usize,
+    pub duration_secs: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutputProbe {
     pub codec_name: String,
@@ -545,6 +554,61 @@ impl Analyzer {
         })?;
 
         Ok(metadata)
+    }
+
+    /// Counts the video, audio and subtitle streams in a file and reads its
+    /// container duration. Used to check a finished output before its source
+    /// is deleted.
+    pub async fn probe_stream_counts(path: &Path) -> Result<StreamCounts> {
+        #[derive(Deserialize)]
+        struct CountProbe {
+            #[serde(default)]
+            streams: Vec<CountStream>,
+            #[serde(default)]
+            format: Option<CountFormat>,
+        }
+        #[derive(Deserialize)]
+        struct CountStream {
+            #[serde(default)]
+            codec_type: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct CountFormat {
+            #[serde(default)]
+            duration: Option<String>,
+        }
+
+        let output = run_ffprobe(
+            &[
+                "-v",
+                "error",
+                "-print_format",
+                "json",
+                "-show_entries",
+                "stream=codec_type:format=duration",
+            ],
+            path,
+        )
+        .await?;
+        let parsed: CountProbe = serde_json::from_slice(&output.stdout).map_err(|e| {
+            AlchemistError::Analyzer(format!("Failed to parse ffprobe JSON: {}", e))
+        })?;
+        let count = |kind: &str| {
+            parsed
+                .streams
+                .iter()
+                .filter(|stream| stream.codec_type.as_deref() == Some(kind))
+                .count()
+        };
+        Ok(StreamCounts {
+            video: count("video"),
+            audio: count("audio"),
+            subtitle: count("subtitle"),
+            duration_secs: parsed
+                .format
+                .and_then(|format| format.duration)
+                .and_then(|value| value.parse::<f64>().ok()),
+        })
     }
 
     pub async fn probe_chapter_count(path: &Path) -> Result<u32> {
