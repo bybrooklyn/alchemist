@@ -117,10 +117,10 @@ export default function ToastRegion() {
                             <motion.div
                                 key={toast.id}
                                 layout
-                                initial={{ opacity: 0, y: -6 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                                transition={{ duration: 0.15, ease: "easeOut" }}
+                                initial={{ opacity: 0, x: 40, scale: 0.95 }}
+                                animate={{ opacity: 1, x: 0, scale: 1 }}
+                                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
+                                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                                 role={toast.kind === "error" ? "alert" : "status"}
                                 className="pointer-events-auto rounded-md border border-helios-line/30 bg-helios-surface p-3 text-helios-ink shadow-lg"
                                 onMouseEnter={() => setHoveredId(toast.id)}

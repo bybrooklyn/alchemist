@@ -6,6 +6,7 @@ export default {
             fontFamily: {
                 display: ["\"DM Sans\"", "ui-sans-serif", "system-ui"],
                 mono: ["\"IBM Plex Mono\"", "ui-monospace", "monospace"],
+                heading: ["\"Torrens Serif\"", "Georgia", "\"Times New Roman\"", "serif"],
             },
             colors: {
                 helios: {

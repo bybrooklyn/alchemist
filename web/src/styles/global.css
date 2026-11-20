@@ -7,6 +7,24 @@
 @import "@fontsource/dm-sans/400-italic.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/600.css";
+/* Torrens Serif (SIL OFL 1.1, github.com/bybrooklyn/torrens-serif): the
+   heading face. Self-hosted from web/public/fonts so it loads under the CSP. */
+@font-face {
+    font-family: "Torrens Serif";
+    src: url("/fonts/torrens-serif/TorrensSerif-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Torrens Serif";
+    src: url("/fonts/torrens-serif/TorrensSerif-Italic-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: italic;
+    font-display: swap;
+}
+
 @import "tailwindcss";
 @config "../../tailwind.config.mjs";
 
@@ -489,6 +507,20 @@
 
     html {
         background: rgb(var(--bg-main));
+    }
+
+    h1,
+    h2,
+    h3,
+    .font-heading {
+        font-family: "Torrens Serif", Georgia, "Times New Roman", serif;
+        font-kerning: normal;
+        letter-spacing: normal;
+    }
+
+    h1,
+    h2 {
+        text-wrap: balance;
     }
 
     body {

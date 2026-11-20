@@ -33,7 +33,7 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
     const updateQuality = (patch: Partial<SetupSettings["quality"]>) => onQualityChange({ ...quality, ...patch });
 
     return (
-        <motion.div key="processing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-10">
+        <motion.div key="processing" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-10">
             <StepHeader
                 title="Encoding"
                 subtitle="What to encode to, how hard to work, and what happens to finished files."

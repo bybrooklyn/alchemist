@@ -70,7 +70,7 @@ export default function RuntimeStep({
         );
 
     return (
-        <motion.div key="runtime" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-10">
+        <motion.div key="runtime" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-10">
             <StepHeader
                 title="Hardware and schedule"
                 subtitle="Which encoders may run, when, and who gets told."

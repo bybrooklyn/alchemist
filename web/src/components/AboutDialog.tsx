@@ -39,10 +39,11 @@ interface UpdateInstallResponse {
 interface AboutDialogProps {
     isOpen: boolean;
     onClose: () => void;
-
+    /** The About button's position, so the dialog grows out of it. */
+    originRect?: DOMRect | null;
 }
 
-export default function AboutDialog({ isOpen, onClose }: AboutDialogProps) {
+export default function AboutDialog({ isOpen, onClose, originRect = null }: AboutDialogProps) {
     const [info, setInfo] = useState<SystemInfo | null>(null);
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [updateLoading, setUpdateLoading] = useState(false);
@@ -111,6 +112,7 @@ export default function AboutDialog({ isOpen, onClose }: AboutDialogProps) {
             labelledBy="about-dialog-title"
             maxWidth="max-w-md"
             zIndexBase={50}
+            originRect={originRect}
         >
             <div className="flex items-start justify-between gap-4 px-6 pb-4 pt-5">
                 <div>

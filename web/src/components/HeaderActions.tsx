@@ -15,6 +15,7 @@ export default function HeaderActions() {
     const { status: engineStatus } = useEngineStatus();
     const [engineLoading, setEngineLoading] = useState(false);
     const [showAbout, setShowAbout] = useState(false);
+    const [aboutOrigin, setAboutOrigin] = useState<DOMRect | null>(null);
     const { stats } = useSharedStats();
 
     const statusConfig = {
@@ -162,7 +163,10 @@ export default function HeaderActions() {
 
                 {/* About */}
                 <button
-                    onClick={() => setShowAbout(true)}
+                    onClick={(event) => {
+                        setAboutOrigin(event.currentTarget.getBoundingClientRect());
+                        setShowAbout(true);
+                    }}
                     className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors"
                 >
                     <Info size={15} />
@@ -183,6 +187,7 @@ export default function HeaderActions() {
             <AboutDialog
                 isOpen={showAbout}
                 onClose={() => setShowAbout(false)}
+                originRect={aboutOrigin}
             />
         </>
     );

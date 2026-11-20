@@ -114,15 +114,19 @@ export default function SystemStatus() {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.15, ease: "easeOut" }}
+                        transition={{ duration: 0.18 }}
                         onClick={() => setIsExpanded(false)}
-                        className="fixed inset-0 z-50 flex items-center justify-center bg-helios-main/80 p-4"
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
                     >
-                        <div
+                        <motion.div
                             ref={modalRef}
                             role="dialog"
                             aria-modal="true"
                             aria-labelledby="system-status-title"
+                            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                             className="w-full max-w-sm overflow-hidden rounded-lg border border-helios-line/30 bg-helios-surface shadow-2xl outline-none"
                             onClick={(e) => e.stopPropagation()}
                             tabIndex={-1}
@@ -154,7 +158,7 @@ export default function SystemStatus() {
                                 <dt className="text-helios-slate">All jobs</dt>
                                 <dd className="font-mono text-helios-ink">{stats.total}</dd>
                             </dl>
-                        </div>
+                        </motion.div>
                     </motion.div>
                 )}
             </AnimatePresence>
