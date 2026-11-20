@@ -108,7 +108,7 @@ test("active jobs hide delete and disable batch restart/delete", async ({ page }
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("View details");
   await expect(menu).not.toContainText("Delete");
-  await expect(menu.getByRole("menuitem", { name: "Stop / Cancel" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Cancel job" })).toBeVisible();
 });
 
 test("log clear failure is surfaced to the user", async ({ page }) => {

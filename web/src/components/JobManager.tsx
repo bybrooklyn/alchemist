@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { RefreshCw, Trash2, Ban, Plus, X } from "lucide-react";
+import { useSharedStats } from "../lib/statsStore";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { uniqueId } from "../lib/uniqueId";
 import { showToast } from "../lib/toast";
-import { cn } from "../lib/cn";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Modal from "./ui/Modal";
 import { withErrorBoundary } from "./ErrorBoundary";
@@ -16,27 +16,28 @@ import { JobsTable } from "./jobs/JobsTable";
 import { JobDetailModal } from "./jobs/JobDetailModal";
 import { EnqueuePathDialog } from "./jobs/EnqueuePathDialog";
 import { SaveViewDialog } from "./jobs/SaveViewDialog";
+import { JobViewsMenu } from "./jobs/JobViewsMenu";
 import { getStatusBadge } from "./jobs/jobStatusBadge";
 import { useJobDetailController } from "./jobs/useJobDetailController";
 
 const BUILT_IN_JOB_VIEWS: SavedJobView[] = [
     {
         id: "builtin-recent-failures",
-        label: "Recent Failures",
+        label: "Recent failures",
         activeTab: "failed",
         sortBy: "updated_at",
         sortDesc: true,
     },
     {
         id: "builtin-queued",
-        label: "Queued",
+        label: "Queue, oldest first",
         activeTab: "queued",
         sortBy: "created_at",
         sortDesc: false,
     },
     {
         id: "builtin-recent-completions",
-        label: "Recent Completions",
+        label: "Recent completions",
         activeTab: "completed",
         sortBy: "updated_at",
         sortDesc: true,
@@ -128,7 +129,6 @@ function JobManager() {
     const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
     const [activeTab, setActiveTab] = useState<TabType>("all");
     const [searchInput, setSearchInput] = useState("");
-    const [compactSearchOpen, setCompactSearchOpen] = useState(false);
     const debouncedSearch = useDebouncedValue(searchInput, 350);
     const [page, setPage] = useState(1);
     const [sortBy, setSortBy] = useState<SortField>("updated_at");
@@ -294,8 +294,6 @@ function JobManager() {
     };
     const menuRef = useRef<HTMLDivElement | null>(null);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
-    const compactSearchRef = useRef<HTMLDivElement | null>(null);
-    const compactSearchInputRef = useRef<HTMLInputElement | null>(null);
     const encodeStartTimes = useRef<Map<number, number>>(new Map());
     const focusedJobIdRef = useRef<number | null>(null);
     const refreshFocusedJobRef = useRef<() => Promise<void>>(async () => undefined);
@@ -305,43 +303,6 @@ function JobManager() {
         const id = window.setInterval(() => setTick(t => t + 1), 30_000);
         return () => window.clearInterval(id);
     }, []);
-
-    useEffect(() => {
-        if (searchInput.trim()) {
-            setCompactSearchOpen(true);
-        }
-    }, [searchInput]);
-
-    useEffect(() => {
-        if (!compactSearchOpen) {
-            return;
-        }
-
-        compactSearchInputRef.current?.focus();
-
-        const handlePointerDown = (event: MouseEvent) => {
-            if (
-                compactSearchRef.current &&
-                !compactSearchRef.current.contains(event.target as Node) &&
-                !searchInput.trim()
-            ) {
-                setCompactSearchOpen(false);
-            }
-        };
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape" && !searchInput.trim()) {
-                setCompactSearchOpen(false);
-            }
-        };
-
-        document.addEventListener("mousedown", handlePointerDown);
-        document.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", handlePointerDown);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [compactSearchOpen, searchInput]);
 
     const getStatusFilter = (tab: TabType) => {
         switch (tab) {
@@ -487,22 +448,8 @@ function JobManager() {
 
     useEffect(() => {
         const focusSearch = () => {
-            setCompactSearchOpen(true);
-            window.requestAnimationFrame(() => {
-                const desktopSearch = searchInputRef.current;
-                if (
-                    desktopSearch &&
-                    window.getComputedStyle(desktopSearch).display !== "none" &&
-                    desktopSearch.offsetParent !== null
-                ) {
-                    desktopSearch.focus();
-                    desktopSearch.select();
-                    return;
-                }
-
-                compactSearchInputRef.current?.focus();
-                compactSearchInputRef.current?.select();
-            });
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
         };
 
         const handleShortcut = (event: KeyboardEvent) => {
@@ -643,9 +590,13 @@ function JobManager() {
 
     const selectedJobs = jobs.filter((job) => selected.has(job.id));
     const hasSelectedActiveJobs = selectedJobs.some(isJobActive);
-    const activeCount = jobs.filter((job) => isJobActive(job)).length;
-    const failedCount = jobs.filter((job) => ["failed", "cancelled"].includes(job.status)).length;
-    const completedCount = jobs.filter((job) => job.status === "completed").length;
+    const { stats } = useSharedStats();
+    // /api/stats only knows these three; the other tabs show no count rather
+    // than a number that disagrees with their rows.
+    const tabCounts: Partial<Record<TabType, number>> = stats
+        ? { all: stats.total, active: stats.active, completed: stats.completed }
+        : {};
+    const pageStart = (page - 1) * JOBS_PAGE_LIMIT;
 
     const handleBatch = async (action: "cancel" | "restart" | "delete") => {
         if (selected.size === 0) return;
@@ -755,77 +706,16 @@ function JobManager() {
     };
 
     return (
-        <div className="space-y-6 relative">
-            <div
-                className="flex items-center gap-4 px-1 text-xs text-helios-slate"
-                title="Counts reflect only the jobs currently loaded on this page, not the whole queue."
-            >
-                <span>
-                    <span className="font-medium text-helios-ink">{activeCount}</span>
-                    {" "}active on this page
-                </span>
-                <span>
-                    <span className="font-medium text-status-error">{failedCount}</span>
-                    {" "}failed on this page
-                </span>
-                <span>
-                    <span className="font-medium text-emerald-500">{completedCount}</span>
-                    {" "}completed on this page
-                </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 px-1">
-                {BUILT_IN_JOB_VIEWS.map((view) => (
-                    <button
-                        key={view.id}
-                        onClick={() => applyView(view)}
-                        className={cn(
-                            "px-3 py-1 rounded-full text-xs font-semibold border transition-all",
-                            activeViewId === view.id
-                                ? "bg-helios-solar border-helios-solar text-white"
-                                : "bg-helios-surface border-helios-line/20 text-helios-slate hover:border-helios-solar hover:text-helios-solar"
-                        )}
-                    >
-                        {view.label}
-                    </button>
-                ))}
-                {savedViews.map((view) => (
-                    <div key={view.id} className="group relative flex items-center">
-                        <button
-                            onClick={() => applyView(view)}
-                            className={cn(
-                                "px-3 py-1 rounded-full text-xs font-semibold border transition-all pr-7",
-                                activeViewId === view.id
-                                    ? "bg-helios-solar border-helios-solar text-white"
-                                    : "bg-helios-surface border-helios-line/20 text-helios-slate hover:border-helios-solar hover:text-helios-solar"
-                            )}
-                        >
-                            {view.label}
-                        </button>
-                        <button
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                void deleteView(view.id);
-                            }}
-                            className={cn(
-                                "absolute right-2 p-0.5 rounded-full hover:bg-black/10 transition-colors opacity-0 group-hover:opacity-100",
-                                activeViewId === view.id ? "text-white/80 hover:text-white" : "text-helios-slate hover:text-status-error"
-                            )}
-                            title="Delete view"
-                            aria-label={`Delete ${view.label}`}
-                        >
-                            <Trash2 size={10} />
-                        </button>
-                    </div>
-                ))}
+        <div className="relative space-y-5">
+            <div className="flex items-center justify-between gap-4">
+                <h1 className="text-xl font-semibold text-helios-ink">Jobs</h1>
                 <button
-                    onClick={() => {
-                        setSaveViewName("");
-                        setSaveViewOpen(true);
-                    }}
-                    className="px-3 py-1 rounded-full text-xs font-semibold border border-dashed border-helios-line/40 text-helios-slate hover:border-helios-solar hover:text-helios-solar transition-all flex items-center gap-1"
+                    type="button"
+                    onClick={() => setEnqueueDialogOpen(true)}
+                    className="inline-flex h-9 items-center gap-2 rounded-md border border-helios-line/30 px-3 text-sm font-medium text-helios-ink hover:bg-helios-surface-soft"
                 >
-                    <Plus size={10} /> Save View
+                    <Plus size={16} />
+                    <span>Add file</span>
                 </button>
             </div>
 
@@ -833,20 +723,29 @@ function JobManager() {
                 activeTab={activeTab}
                 setActiveTab={setActiveTab}
                 setPage={setPage}
+                tabCounts={tabCounts}
                 searchInput={searchInput}
                 setSearchInput={setSearchInput}
-                compactSearchOpen={compactSearchOpen}
-                setCompactSearchOpen={setCompactSearchOpen}
                 searchInputRef={searchInputRef}
-                compactSearchRef={compactSearchRef}
-                compactSearchInputRef={compactSearchInputRef}
                 sortBy={sortBy}
                 setSortBy={setSortBy}
                 sortDesc={sortDesc}
                 setSortDesc={setSortDesc}
                 refreshing={refreshing}
                 fetchJobs={fetchJobs}
-                openEnqueueDialog={() => setEnqueueDialogOpen(true)}
+                viewsMenu={
+                    <JobViewsMenu
+                        builtInViews={BUILT_IN_JOB_VIEWS}
+                        savedViews={savedViews}
+                        activeViewId={activeViewId}
+                        onApply={applyView}
+                        onDelete={(id) => void deleteView(id)}
+                        onSaveCurrent={() => {
+                            setSaveViewName("");
+                            setSaveViewOpen(true);
+                        }}
+                    />
+                }
                 reasonCode={reasonCode}
                 onClearReasonCode={clearReasonCode}
                 failureCode={failureCode}
@@ -854,26 +753,24 @@ function JobManager() {
             />
 
             {actionError && (
-                <div role="alert" aria-live="polite" className="rounded-lg border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                <div role="alert" aria-live="polite" className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {actionError}
                 </div>
             )}
 
-            {/* Batch Actions Bar */}
             {selected.size > 0 && (
-                <div className="flex items-center justify-between bg-helios-solar/10 border border-helios-solar/20 px-6 py-3 rounded-lg animate-in fade-in slide-in-from-top-2">
-                    <div>
-                        <span className="text-sm font-bold text-helios-solar">
-                            {selected.size} jobs selected
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-helios-line/30 bg-helios-surface-soft px-4 py-2">
+                    <span className="text-sm font-medium text-helios-ink">
+                        {selected.size} selected
+                    </span>
+                    {hasSelectedActiveJobs && (
+                        <span className="text-[13px] text-helios-slate">
+                            Cancel running jobs before restarting or deleting them.
                         </span>
-                        {hasSelectedActiveJobs && (
-                            <p className="text-xs text-helios-slate mt-1">
-                                Active jobs must be cancelled before they can be restarted or deleted.
-                            </p>
-                        )}
-                    </div>
-                    <div className="flex gap-2">
+                    )}
+                    <div className="ml-auto flex items-center gap-1">
                         <button
+                            type="button"
                             onClick={() =>
                                 openConfirm({
                                     title: "Restart jobs",
@@ -883,41 +780,53 @@ function JobManager() {
                                 })
                             }
                             disabled={hasSelectedActiveJobs}
-                            className="p-2 hover:bg-helios-solar/20 rounded-lg text-helios-solar disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-helios-ink hover:bg-helios-surface disabled:opacity-40 disabled:hover:bg-transparent"
                             title="Restart"
                         >
-                            <RefreshCw size={18} />
+                            <RefreshCw size={14} /> Restart
                         </button>
                         <button
+                            type="button"
                             onClick={() =>
                                 openConfirm({
                                     title: "Cancel jobs",
                                     body: `Cancel ${selected.size} selected jobs?`,
-                                    confirmLabel: "Cancel",
+                                    confirmLabel: "Cancel jobs",
+                                    cancelLabel: "Keep them",
                                     confirmTone: "danger",
                                     onConfirm: () => handleBatch("cancel"),
                                 })
                             }
-                            className="p-2 hover:bg-helios-solar/20 rounded-lg text-helios-solar"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-helios-ink hover:bg-helios-surface"
                             title="Cancel"
                         >
-                            <Ban size={18} />
+                            <Ban size={14} /> Cancel
                         </button>
                         <button
+                            type="button"
                             onClick={() =>
                                 openConfirm({
                                     title: "Delete jobs",
-                                    body: `Delete ${selected.size} selected jobs from history?`,
+                                    body: `Remove ${selected.size} selected jobs from history? Files are not touched.`,
                                     confirmLabel: "Delete",
                                     confirmTone: "danger",
                                     onConfirm: () => handleBatch("delete"),
                                 })
                             }
                             disabled={hasSelectedActiveJobs}
-                            className="p-2 hover:bg-status-error/10 rounded-lg text-status-error disabled:opacity-40 disabled:hover:bg-transparent"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm text-status-error hover:bg-status-error/10 disabled:opacity-40 disabled:hover:bg-transparent"
                             title="Delete"
                         >
-                            <Trash2 size={18} />
+                            <Trash2 size={14} /> Delete
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setSelected(new Set())}
+                            className="ml-1 rounded-md p-1.5 text-helios-slate hover:bg-helios-surface hover:text-helios-ink"
+                            aria-label="Clear selection"
+                            title="Clear selection"
+                        >
+                            <X size={14} />
                         </button>
                     </div>
                 </div>
@@ -945,41 +854,44 @@ function JobManager() {
                 getStatusBadge={getStatusBadge}
             />
 
-            {/* Footer Actions */}
-            <div className="flex justify-between items-center pt-2">
-                <div className="flex items-center gap-3">
-                    <p className="text-xs text-helios-slate font-medium">Showing {jobs.length} jobs (Limit {JOBS_PAGE_LIMIT})</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-[13px] text-helios-slate">
+                    <span className="font-mono tabular-nums">
+                        {jobs.length > 0 ? `${pageStart + 1}–${pageStart + jobs.length}` : "0"}
+                    </span>
                     <div className="flex items-center gap-1">
                         <button
+                            type="button"
                             onClick={() => setPage((p) => Math.max(1, p - 1))}
                             disabled={page <= 1}
-                            className="px-2 py-1 rounded-md border border-helios-line/20 text-xs font-semibold text-helios-slate hover:border-helios-solar hover:text-helios-solar disabled:opacity-40 disabled:hover:border-helios-line/20 disabled:hover:text-helios-slate transition-all"
+                            className="rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
                         >
-                            Prev
+                            Previous
                         </button>
-                        <span className="px-2 text-xs font-mono text-helios-slate">Page {page}</span>
                         <button
+                            type="button"
                             onClick={() => setPage((p) => p + 1)}
                             disabled={jobs.length < JOBS_PAGE_LIMIT}
-                            className="px-2 py-1 rounded-md border border-helios-line/20 text-xs font-semibold text-helios-slate hover:border-helios-solar hover:text-helios-solar disabled:opacity-40 disabled:hover:border-helios-line/20 disabled:hover:text-helios-slate transition-all"
+                            className="rounded-md border border-helios-line/30 px-2.5 py-1 text-[13px] text-helios-ink hover:bg-helios-surface-soft disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                             Next
                         </button>
                     </div>
                 </div>
                 <button
+                    type="button"
                     onClick={() =>
                         openConfirm({
                             title: "Clear completed jobs",
-                            body: "Remove all completed jobs from history?",
+                            body: "Move every completed job to the archive? Stats are kept.",
                             confirmLabel: "Clear",
                             confirmTone: "danger",
                             onConfirm: () => clearCompleted(),
                         })
                     }
-                    className="text-xs text-status-error hover:text-status-error/80 font-bold flex items-center gap-1 transition-colors"
+                    className="rounded-md px-2.5 py-1 text-[13px] text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink"
                 >
-                    <Trash2 size={12} /> Clear Completed
+                    Clear completed
                 </button>
             </div>
 
@@ -1075,6 +987,7 @@ function JobManager() {
                 title={confirmState?.title ?? ""}
                 description={confirmState?.body ?? ""}
                 confirmLabel={confirmState?.confirmLabel ?? "Confirm"}
+                cancelLabel={confirmState?.cancelLabel}
                 tone={confirmState?.confirmTone ?? "primary"}
                 onClose={() => setConfirmState(null)}
                 onConfirm={async () => {

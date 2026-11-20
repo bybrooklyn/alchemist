@@ -1,5 +1,5 @@
-import { X, Clock, Info, Activity, Database, Zap, Maximize2, AlertCircle, RefreshCw, Ban, Trash2, ExternalLink } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
+import { X, RefreshCw, Ban, Trash2, ExternalLink } from "lucide-react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import type React from "react";
 import { apiJson } from "../../lib/api";
 import { cn } from "../../lib/cn";
@@ -17,15 +17,60 @@ function DocsCodeLink({ explanation }: { explanation: ExplanationView }) {
             href={url}
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-xs font-medium text-helios-solar hover:underline"
+            className="inline-flex items-center gap-1 text-[13px] text-helios-solar hover:underline"
         >
             <span className="font-mono">{explanation.code}</span>
             <span aria-hidden>·</span>
             Learn more
-            <ExternalLink size={11} />
+            <ExternalLink size={12} />
         </a>
     );
 }
+
+function Section({ title, tone, children }: { title: string; tone?: "error"; children: ReactNode }) {
+    return (
+        <section className="space-y-2">
+            <h3 className={cn("text-sm font-semibold", tone === "error" ? "text-status-error" : "text-helios-ink")}>
+                {title}
+            </h3>
+            {children}
+        </section>
+    );
+}
+
+/** Label/value rows. Values are plain spans so tests and screen readers
+ *  can address them individually. */
+function Facts({ rows, mono = false }: { rows: Array<[string, ReactNode]>; mono?: boolean }) {
+    return (
+        <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-6 gap-y-1.5 text-sm">
+            {rows.map(([label, value]) => (
+                <div key={label} className="contents">
+                    <dt className={cn("text-helios-slate", mono && "font-mono text-[13px]")}>{label}</dt>
+                    <dd className={cn("min-w-0 break-words text-helios-ink", mono && "font-mono text-[13px]")}>{value}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+function Explanation({ explanation, summaryOverride }: { explanation: ExplanationView; summaryOverride?: string }) {
+    const measured = Object.entries(explanation.measured);
+    return (
+        <div className="space-y-2">
+            <p className="text-sm font-medium text-helios-ink">{summaryOverride ?? explanation.summary}</p>
+            <p className="text-sm leading-relaxed text-helios-slate">{explanation.detail}</p>
+            {measured.length > 0 && (
+                <Facts mono rows={measured.map(([k, v]) => [k, <span key={k}>{String(v)}</span>])} />
+            )}
+            {explanation.operator_guidance && (
+                <p className="text-sm leading-relaxed text-helios-ink">{explanation.operator_guidance}</p>
+            )}
+        </div>
+    );
+}
+
+const secondaryButton =
+    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink";
 
 interface JobDetailModalProps {
     focusedJob: JobDetail | null;
@@ -76,6 +121,18 @@ export function JobDetailModal({
         };
     }, [focusedJob]);
 
+    const job = focusedJob?.job;
+    const metadata = focusedJob?.metadata ?? null;
+    const status = job?.status ?? "";
+    const running = ["encoding", "analyzing", "remuxing"].includes(status);
+    const showStatusNote =
+        focusedEmptyState !== null &&
+        !metadata &&
+        !completedEncodeStats &&
+        !(status === "failed" || status === "skipped");
+    const attempts = focusedJob?.encode_attempts ?? [];
+    const bitrate = metadata ? (metadata.video_bitrate_bps ?? metadata.container_bitrate_bps) : undefined;
+
     return (
         <Modal
             open={!!focusedJob}
@@ -86,466 +143,276 @@ export function JobDetailModal({
             panelRef={detailDialogRef}
             zIndexBase={100}
         >
-            {focusedJob && (
-                <>
-                    {/* Header */}
-                            <div className="p-6 border-b border-helios-line/10 flex justify-between items-start gap-4 bg-helios-surface-soft/50">
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-3 mb-1">
-                                        {getStatusBadge(focusedJob.job.status)}
-                                        <span className="text-xs font-medium text-helios-slate">Job ID #{focusedJob.job.id}</span>
-                                        <span className="text-xs font-medium text-helios-slate">Priority {focusedJob.job.priority}</span>
-                                    </div>
-                                    <h2 id="job-details-title" className="text-lg font-bold text-helios-ink truncate" title={focusedJob.job.input_path}>
-                                        {focusedJob.job.input_path.split(/[/\\]/).pop()}
-                                    </h2>
-                                    <p id="job-details-path" className="text-xs text-helios-slate truncate opacity-60">{focusedJob.job.input_path}</p>
-                                </div>
-                                <button
-                                    onClick={onClose}
-                                    className="p-2 hover:bg-helios-line/10 rounded-md transition-colors text-helios-slate"
-                                >
-                                    <X size={20} />
-                                </button>
+            {focusedJob && job && (
+                <div className="flex max-h-[85vh] flex-col">
+                    <div className="flex items-start justify-between gap-4 border-b border-helios-line/20 px-6 py-5">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                            <h2 id="job-details-title" className="truncate text-lg font-semibold text-helios-ink" title={job.input_path}>
+                                {job.input_path.split(/[/\\]/).pop()}
+                            </h2>
+                            <p id="job-details-path" className="break-all text-[13px] text-helios-slate">{job.input_path}</p>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[13px] text-helios-slate">
+                                {getStatusBadge(job.status)}
+                                {running && <span className="font-mono">{job.progress.toFixed(1)}%</span>}
+                                <span>Job {job.id}</span>
+                                {job.priority !== 0 && <span>Priority {job.priority > 0 ? `+${job.priority}` : job.priority}</span>}
                             </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label="Close job details"
+                            className="rounded-md p-2 text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink"
+                        >
+                            <X size={18} />
+                        </button>
+                    </div>
 
-                            <div className="p-6 space-y-8 max-h-[70vh] overflow-y-auto custom-scrollbar">
-                                {detailLoading && (
-                                    <p className="text-xs text-helios-slate" aria-live="polite">Loading job details...</p>
+                    <div className="flex-1 space-y-7 overflow-y-auto px-6 py-6 custom-scrollbar">
+                        {detailLoading && (
+                            <p className="text-sm text-helios-slate" aria-live="polite">Loading job details...</p>
+                        )}
+
+                        {running && focusedEmptyState && metadata && (
+                            <p className="text-sm text-helios-ink">{focusedEmptyState.title}</p>
+                        )}
+
+                        {showStatusNote && focusedEmptyState && (
+                            <div className="space-y-1">
+                                <p className="text-sm font-medium text-helios-ink">{focusedEmptyState.title}</p>
+                                <p className="text-sm text-helios-slate">{focusedEmptyState.detail}</p>
+                                {status === "queued" && focusedJob.queue_position != null && (
+                                    <p className="text-sm text-helios-slate">
+                                        Queue position: <span className="font-medium text-helios-ink">{focusedJob.queue_position}</span>
+                                    </p>
                                 )}
-                                {/* Active-encode status banner */}
-                                {focusedEmptyState && (focusedJob.job.status === "encoding" || focusedJob.job.status === "remuxing") && (
-                                    <div className="flex items-center gap-3 rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-3">
-                                        <div className="p-1.5 rounded-lg bg-helios-surface border border-helios-line/20 text-helios-slate shrink-0">
-                                            <Clock size={14} />
-                                        </div>
-                                        <p className="text-xs font-medium text-helios-ink">{focusedEmptyState.title}</p>
-                                    </div>
+                                {status === "queued" && processorStatus?.blocked_reason && (
+                                    <p className="text-sm text-helios-slate">
+                                        Blocked: <span className="font-medium text-helios-ink">{processorStatus.message}</span>
+                                    </p>
                                 )}
+                            </div>
+                        )}
 
-                                {focusedJob.metadata || completedEncodeStats ? (
-                                    <>
-                                        {focusedJob.metadata && (
-                                            <>
-                                                {/* Stats Grid */}
-                                                <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-                                                    <div className="p-4 rounded-lg bg-helios-surface-soft border border-helios-line/20 space-y-1">
-                                                        <div className="flex items-center gap-2 text-helios-slate mb-1">
-                                                            <Activity size={12} />
-                                                            <span className="text-xs font-medium text-helios-slate">Video Codec</span>
-                                                        </div>
-                                                        <p className="text-sm font-bold text-helios-ink capitalize">
-                                                            {focusedJob.metadata.codec_name || "Unknown"}
-                                                        </p>
-                                                        <p className="text-xs text-helios-slate">
-                                                            {(focusedJob.metadata.bit_depth ? `${focusedJob.metadata.bit_depth}-bit` : "Unknown bit depth")} • {focusedJob.metadata.container.toUpperCase()}
-                                                        </p>
-                                                    </div>
-
-                                                    <div className="p-4 rounded-lg bg-helios-surface-soft border border-helios-line/20 space-y-1">
-                                                        <div className="flex items-center gap-2 text-helios-slate mb-1">
-                                                            <Maximize2 size={12} />
-                                                            <span className="text-xs font-medium text-helios-slate">Resolution</span>
-                                                        </div>
-                                                        <p className="text-sm font-bold text-helios-ink">
-                                                            {`${focusedJob.metadata.width}x${focusedJob.metadata.height}`}
-                                                        </p>
-                                                        <p className="text-xs text-helios-slate">
-                                                            {focusedJob.metadata.fps.toFixed(2)} FPS
-                                                        </p>
-                                                    </div>
-
-                                                    <div className="p-4 rounded-lg bg-helios-surface-soft border border-helios-line/20 space-y-1">
-                                                        <div className="flex items-center gap-2 text-helios-slate mb-1">
-                                                            <Clock size={12} />
-                                                            <span className="text-xs font-medium text-helios-slate">Duration</span>
-                                                        </div>
-                                                        <p className="text-sm font-bold text-helios-ink">
-                                                            {formatDuration(focusedJob.metadata.duration_secs)}
-                                                        </p>
-                                                    </div>
-                                                </div>
-
-                                                {/* Media Details */}
-                                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                                                    <div className="space-y-4">
-                                                        <h3 className="text-xs font-medium text-helios-slate/70 flex items-center gap-2">
-                                                            <Database size={12} /> Input Details
-                                                        </h3>
-                                                        <div className="space-y-3">
-                                                            <div className="flex justify-between items-center text-xs">
-                                                                <span className="text-helios-slate font-medium">File Size</span>
-                                                                <span className="text-helios-ink font-bold">{formatBytes(focusedJob.metadata.size_bytes)}</span>
-                                                            </div>
-                                                            <div className="flex justify-between items-center text-xs">
-                                                                <span className="text-helios-slate font-medium">Video Bitrate</span>
-                                                                <span className="text-helios-ink font-bold">
-                                                                    {(focusedJob.metadata.video_bitrate_bps ?? focusedJob.metadata.container_bitrate_bps)
-                                                                        ? `${(((focusedJob.metadata.video_bitrate_bps ?? focusedJob.metadata.container_bitrate_bps) as number) / 1000).toFixed(0)} kbps`
-                                                                        : "-"}
-                                                                </span>
-                                                            </div>
-                                                            <div className="flex justify-between items-center text-xs">
-                                                                <span className="text-helios-slate font-medium">Audio</span>
-                                                                <span className="text-helios-ink font-bold capitalize">
-                                                                    {focusedJob.metadata.audio_codec || "N/A"} ({focusedJob.metadata.audio_channels || 0}ch)
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="space-y-4">
-                                                        <h3 className="text-xs font-medium text-helios-solar flex items-center gap-2">
-                                                            <Zap size={12} /> Output Details
-                                                        </h3>
-                                                        {focusedJob.encode_stats ? (
-                                                            <div className="space-y-3">
-                                                                <div className="flex justify-between items-center text-xs">
-                                                                    <span className="text-helios-slate font-medium">Result Size</span>
-                                                                    <span className="text-helios-solar font-bold">{formatBytes(focusedJob.encode_stats.output_size_bytes)}</span>
-                                                                </div>
-                                                                <div className="flex justify-between items-center text-xs">
-                                                                    <span className="text-helios-slate font-medium">Reduction</span>
-                                                                    <span className="text-green-500 font-bold">
-                                                                        {(focusedJob.encode_stats.compression_ratio * 100).toFixed(1)}% Saved
-                                                                    </span>
-                                                                </div>
-                                                                <div className="flex justify-between items-center text-xs">
-                                                                    <span className="text-helios-slate font-medium">VMAF Score</span>
-                                                                    <div className="flex items-center gap-1.5">
-                                                                        <div className="h-1.5 w-16 bg-helios-line/10 rounded-full overflow-hidden">
-                                                                            <div className="h-full bg-helios-solar" style={{ width: `${focusedJob.encode_stats.vmaf_score || 0}%` }} />
-                                                                        </div>
-                                                                        <span className="text-helios-ink font-bold">
-                                                                            {focusedJob.encode_stats.vmaf_score?.toFixed(1) || "-"}
-                                                                        </span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="h-[80px] flex items-center justify-center border border-dashed border-helios-line/20 rounded-lg text-xs text-helios-slate italic">
-                                                                {focusedJob.job.status === "encoding"
-                                                                    ? "Encoding in progress..."
-                                                                    : focusedJob.job.status === "remuxing"
-                                                                        ? "Remuxing in progress..."
-                                                                        : "No encode data available"}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </>
+                        {status === "failed" && (
+                            <Section title="Failure reason" tone="error">
+                                {focusedFailure ? (
+                                    <div className="space-y-2">
+                                        <p className="text-sm font-medium text-helios-ink">{focusedFailure.summary}</p>
+                                        <p className="text-sm leading-relaxed text-helios-slate">{focusedFailure.detail}</p>
+                                        {focusedFailure.operator_guidance && (
+                                            <p className="text-sm leading-relaxed text-helios-ink">{focusedFailure.operator_guidance}</p>
                                         )}
-
-                                        {completedEncodeStats && (
-                                            <div className="space-y-4">
-                                                <h3 className="text-xs font-medium text-helios-solar flex items-center gap-2">
-                                                    <Zap size={12} /> Encode Results
-                                                </h3>
-                                                <div className="p-4 rounded-lg bg-helios-surface-soft border border-helios-line/20 space-y-3">
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Input size</span>
-                                                        <span className="text-helios-ink font-bold">{formatBytes(completedEncodeStats.input_size_bytes)}</span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Output size</span>
-                                                        <span className="text-helios-ink font-bold">{formatBytes(completedEncodeStats.output_size_bytes)}</span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Reduction</span>
-                                                        <span className="text-green-500 font-bold">
-                                                            {completedEncodeStats.input_size_bytes > 0
-                                                                ? `${((1 - completedEncodeStats.output_size_bytes / completedEncodeStats.input_size_bytes) * 100).toFixed(1)}% saved`
-                                                                : "—"}
-                                                        </span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Encode time</span>
-                                                        <span className="text-helios-ink font-bold">{formatDuration(completedEncodeStats.encode_time_seconds)}</span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Speed</span>
-                                                        <span className="text-helios-ink font-bold">{`${completedEncodeStats.encode_speed.toFixed(2)}\u00d7 realtime`}</span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">Avg bitrate</span>
-                                                        <span className="text-helios-ink font-bold">{`${Math.round(completedEncodeStats.avg_bitrate_kbps)} kbps`}</span>
-                                                    </div>
-                                                    <div className="flex justify-between items-center text-xs">
-                                                        <span className="text-helios-slate font-medium">VMAF</span>
-                                                        <span className="text-helios-ink font-bold">{completedEncodeStats.vmaf_score?.toFixed(1) ?? "—"}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </>
-                                ) : focusedEmptyState ? (
-                                    <div className="flex items-center gap-3 rounded-lg border border-helios-line/20 bg-helios-surface-soft px-4 py-5">
-                                        <div className="p-2 rounded-lg bg-helios-surface border border-helios-line/20 text-helios-slate shrink-0">
-                                            <Clock size={18} />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm font-medium text-helios-ink">
-                                                {focusedEmptyState.title}
-                                            </p>
-                                            <p className="text-xs text-helios-slate mt-0.5">
-                                                {focusedEmptyState.detail}
-                                            </p>
-                                            {focusedJob.job.status === "queued" && focusedJob.queue_position != null && (
-                                                <p className="text-xs text-helios-slate mt-1">
-                                                    Queue position: <span className="font-semibold text-helios-ink">#{focusedJob.queue_position}</span>
-                                                </p>
-                                            )}
-                                            {focusedJob.job.status === "queued" && processorStatus?.blocked_reason && (
-                                                <p className="text-xs text-helios-slate mt-1">
-                                                    Blocked: <span className="font-semibold text-helios-ink">{processorStatus.message}</span>
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                ) : null}
-
-                                {/* Decision Info */}
-                                {focusedDecision && focusedJob.job.status !== "failed" && focusedJob.job.status !== "skipped" && (
-                                    <div className="p-4 rounded-lg bg-helios-solar/5 border border-helios-solar/10">
-                                        <div className="flex items-center gap-2 text-helios-solar mb-1">
-                                            <Info size={12} />
-                                            <span className="text-xs font-medium text-helios-slate">Decision Context</span>
-                                        </div>
-                                        <div className="space-y-3">
-                                            <p className="text-sm font-medium text-helios-ink">
-                                                {focusedJob.job.status === "completed"
-                                                    ? "Transcoded"
-                                                    : focusedDecision.summary}
-                                            </p>
-                                            <p className="text-xs leading-relaxed text-helios-slate">
-                                                {focusedDecision.detail}
-                                            </p>
-                                            {Object.keys(focusedDecision.measured).length > 0 && (
-                                                <div className="space-y-1.5 rounded-lg border border-helios-line/20 bg-helios-surface-soft px-3 py-2.5">
-                                                    {Object.entries(focusedDecision.measured).map(([k, v]) => (
-                                                        <div key={k} className="flex items-center justify-between text-xs">
-                                                            <span className="font-mono text-helios-slate">{k}</span>
-                                                            <span className="font-mono font-bold text-helios-ink">{String(v)}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                            {focusedDecision.operator_guidance && (
-                                                <div className="flex items-start gap-2 rounded-lg border border-helios-solar/20 bg-helios-solar/5 px-3 py-2.5">
-                                                    <span className="text-xs leading-relaxed text-helios-solar">
-                                                        {focusedDecision.operator_guidance}
-                                                    </span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {focusedJob.job.status === "skipped" && focusedDecision && (
-                                    <div className="p-4 rounded-lg bg-helios-surface-soft border border-helios-line/10">
-                                        <p className="text-sm text-helios-ink leading-relaxed">
-                                            Alchemist analysed this file and decided not to transcode it. Here&apos;s why:
-                                        </p>
-                                        <div className="mt-3 space-y-3">
-                                            <p className="text-sm font-medium text-helios-ink">
-                                                {focusedDecision.summary}
-                                            </p>
-                                            <p className="text-xs leading-relaxed text-helios-slate">
-                                                {focusedDecision.detail}
-                                            </p>
-                                            {Object.keys(focusedDecision.measured).length > 0 && (
-                                                <div className="space-y-1.5 rounded-lg border border-helios-line/20 bg-helios-surface px-3 py-2.5">
-                                                    {Object.entries(focusedDecision.measured).map(([k, v]) => (
-                                                        <div key={k} className="flex items-center justify-between text-xs">
-                                                            <span className="font-mono text-helios-slate">{k}</span>
-                                                            <span className="font-mono font-bold text-helios-ink">{String(v)}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                            {focusedDecision.operator_guidance && (
-                                                <div className="flex items-start gap-2 rounded-lg border border-helios-solar/20 bg-helios-solar/5 px-3 py-2.5">
-                                                    <span className="text-xs leading-relaxed text-helios-solar">
-                                                        {focusedDecision.operator_guidance}
-                                                    </span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {focusedJob.job.status === "failed" && (
-                                    <div className="rounded-lg border border-status-error/20 bg-status-error/5 px-4 py-4 space-y-2">
-                                        <div className="flex items-center gap-2">
-                                            <AlertCircle size={14} className="text-status-error shrink-0" />
-                                            <span className="text-xs font-semibold text-status-error">
-                                                Failure Reason
-                                            </span>
-                                        </div>
-                                        {focusedFailure ? (
-                                            <>
-                                                <p className="text-sm font-medium text-helios-ink">
-                                                    {focusedFailure.summary}
-                                                </p>
-                                                <p className="text-xs leading-relaxed text-helios-slate">
-                                                    {focusedFailure.detail}
-                                                </p>
-                                                {focusedFailure.operator_guidance && (
-                                                    <p className="text-xs leading-relaxed text-status-error">
-                                                        {focusedFailure.operator_guidance}
-                                                    </p>
-                                                )}
-                                                {focusedFailure.legacy_reason !== focusedFailure.detail && (
-                                                    <p className="text-xs font-mono text-helios-slate/70 break-all leading-relaxed">
-                                                        {focusedFailure.legacy_reason}
-                                                    </p>
-                                                )}
-                                                <DocsCodeLink explanation={focusedFailure} />
-                                            </>
-                                        ) : (
-                                            <p className="text-sm text-helios-slate">
-                                                No error details captured. Check the logs below.
+                                        {focusedFailure.legacy_reason !== focusedFailure.detail && (
+                                            <p className="break-all font-mono text-[13px] leading-relaxed text-helios-slate">
+                                                {focusedFailure.legacy_reason}
                                             </p>
                                         )}
+                                        <DocsCodeLink explanation={focusedFailure} />
                                     </div>
+                                ) : (
+                                    <p className="text-sm text-helios-slate">
+                                        No error details captured. Check the logs below.
+                                    </p>
                                 )}
+                            </Section>
+                        )}
 
-                                {(focusedJob.encode_attempts ?? []).length > 0 && (
-                                    <details className="rounded-lg border border-helios-line/15 bg-helios-surface-soft/40 p-4">
-                                        <summary className="cursor-pointer text-xs text-helios-solar">
-                                            Attempt History ({(focusedJob.encode_attempts ?? []).length})
-                                        </summary>
-                                        <div className="mt-3 space-y-2">
-                                            {(focusedJob.encode_attempts ?? []).map((attempt) => (
-                                                <div key={attempt.id} className="flex items-start gap-3 rounded-lg border border-helios-line/10 bg-helios-main/50 px-3 py-2 text-xs">
+                        {status === "skipped" && focusedDecision && (
+                            <Section title="Why it was skipped">
+                                <Explanation explanation={focusedDecision} />
+                            </Section>
+                        )}
+
+                        {focusedDecision && status !== "failed" && status !== "skipped" && (
+                            <Section title="Decision">
+                                <Explanation
+                                    explanation={focusedDecision}
+                                    summaryOverride={status === "completed" ? "Transcoded" : undefined}
+                                />
+                            </Section>
+                        )}
+
+                        {completedEncodeStats && (
+                            <Section title="Encode results">
+                                <Facts
+                                    rows={[
+                                        ["Input size", formatBytes(completedEncodeStats.input_size_bytes)],
+                                        ["Output size", formatBytes(completedEncodeStats.output_size_bytes)],
+                                        [
+                                            "Saved",
+                                            <span key="saved" className="text-status-success">
+                                                {completedEncodeStats.input_size_bytes > 0
+                                                    ? `${((1 - completedEncodeStats.output_size_bytes / completedEncodeStats.input_size_bytes) * 100).toFixed(1)}% saved`
+                                                    : "Unknown"}
+                                            </span>,
+                                        ],
+                                        ["Encode time", formatDuration(completedEncodeStats.encode_time_seconds)],
+                                        ["Speed", `${completedEncodeStats.encode_speed.toFixed(2)}× realtime`],
+                                        ["Average bitrate", `${Math.round(completedEncodeStats.avg_bitrate_kbps)} kbps`],
+                                        ["VMAF", completedEncodeStats.vmaf_score?.toFixed(1) ?? "Not measured"],
+                                    ]}
+                                />
+                            </Section>
+                        )}
+
+                        {metadata && (
+                            <Section title="Source file">
+                                <Facts
+                                    rows={[
+                                        ["Video codec", <span key="codec">{metadata.codec_name || "Unknown"}</span>],
+                                        [
+                                            "Format",
+                                            `${metadata.bit_depth ? `${metadata.bit_depth}-bit` : "Unknown bit depth"}, ${metadata.container.toUpperCase()}`,
+                                        ],
+                                        ["Resolution", <span key="res">{`${metadata.width}x${metadata.height}`}</span>],
+                                        ["Frame rate", `${metadata.fps.toFixed(2)} fps`],
+                                        ["Duration", formatDuration(metadata.duration_secs)],
+                                        ["File size", formatBytes(metadata.size_bytes)],
+                                        ["Video bitrate", bitrate ? `${(bitrate / 1000).toFixed(0)} kbps` : "Unknown"],
+                                        [
+                                            "Audio",
+                                            metadata.audio_codec
+                                                ? `${metadata.audio_codec}, ${metadata.audio_channels || 0} channels`
+                                                : "None",
+                                        ],
+                                    ]}
+                                />
+                            </Section>
+                        )}
+
+                        {attempts.length > 0 && (
+                            <details className="group">
+                                <summary className="cursor-pointer text-sm font-semibold text-helios-ink">
+                                    Attempt history ({attempts.length})
+                                </summary>
+                                <ol className="mt-3 divide-y divide-helios-line/20 border-y border-helios-line/20">
+                                    {attempts.map((attempt) => (
+                                        <li key={attempt.id} className="flex items-start gap-3 py-2.5 text-sm">
+                                            <span className="w-8 shrink-0 font-mono text-[13px] text-helios-slate">#{attempt.attempt_number}</span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-x-3">
                                                     <span className={cn(
-                                                        "mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono font-semibold",
-                                                        attempt.outcome === "completed" && "bg-status-success/15 text-status-success",
-                                                        attempt.outcome === "failed" && "bg-status-error/15 text-status-error",
-                                                        attempt.outcome === "cancelled" && "bg-helios-slate/15 text-helios-slate",
-                                                    )}>#{attempt.attempt_number}</span>
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="capitalize font-medium text-helios-ink">{attempt.outcome}</span>
-                                                            {attempt.encode_time_seconds != null && (
-                                                                <span className="text-helios-slate">{attempt.encode_time_seconds < 60
-                                                                    ? `${attempt.encode_time_seconds.toFixed(1)}s`
-                                                                    : `${(attempt.encode_time_seconds / 60).toFixed(1)}m`}</span>
-                                                            )}
-                                                            {attempt.input_size_bytes != null && attempt.output_size_bytes != null && (
-                                                                <span className="text-helios-slate">
-                                                                    {formatBytes(attempt.input_size_bytes)} → {formatBytes(attempt.output_size_bytes)}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        {attempt.failure_summary && (
-                                                            <p className="mt-0.5 text-helios-slate/80 truncate">{attempt.failure_summary}</p>
-                                                        )}
-                                                        <TimeDisplay value={attempt.finished_at} className="mt-0.5 block text-helios-slate/50" />
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </details>
-                                )}
-
-                                {shouldShowFfmpegOutput && (
-                                    <details className="rounded-lg border border-helios-line/15 bg-helios-surface-soft/40 p-4">
-                                        <summary className="cursor-pointer text-xs text-helios-solar">
-                                            Show FFmpeg output ({focusedJobLogs.length} lines)
-                                        </summary>
-                                        <div className="mt-3 max-h-48 overflow-y-auto rounded-lg bg-helios-main/70 p-3">
-                                            {focusedJobLogs.map((entry) => (
-                                                <div
-                                                    key={entry.id}
-                                                    className={cn(
-                                                        "font-mono text-xs leading-relaxed whitespace-pre-wrap break-words",
-                                                        logLevelClass(entry.level)
+                                                        "font-medium capitalize",
+                                                        attempt.outcome === "completed" && "text-status-success",
+                                                        attempt.outcome === "failed" && "text-status-error",
+                                                        attempt.outcome === "cancelled" && "text-helios-slate",
+                                                    )}>{attempt.outcome}</span>
+                                                    {attempt.encode_time_seconds != null && (
+                                                        <span className="text-helios-slate">{attempt.encode_time_seconds < 60
+                                                            ? `${attempt.encode_time_seconds.toFixed(1)}s`
+                                                            : `${(attempt.encode_time_seconds / 60).toFixed(1)}m`}</span>
                                                     )}
-                                                >
-                                                    {entry.message}
+                                                    {attempt.input_size_bytes != null && attempt.output_size_bytes != null && (
+                                                        <span className="text-helios-slate">
+                                                            {formatBytes(attempt.input_size_bytes)} → {formatBytes(attempt.output_size_bytes)}
+                                                        </span>
+                                                    )}
+                                                    <TimeDisplay value={attempt.finished_at} className="text-[13px] text-helios-slate" />
                                                 </div>
-                                            ))}
-                                        </div>
-                                    </details>
-                                )}
+                                                {attempt.failure_summary && (
+                                                    <p className="mt-0.5 truncate text-[13px] text-helios-slate">{attempt.failure_summary}</p>
+                                                )}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </details>
+                        )}
 
-                                {/* Action Toolbar */}
-                                <div className="flex items-center justify-between pt-4 border-t border-helios-line/10">
-                                    <div className="flex gap-2">
-                                        {!isJobActive(focusedJob.job) && (
-                                            <>
-                                                <button
-                                                    onClick={() => void handlePriority(focusedJob.job, focusedJob.job.priority + 10, "Priority boosted")}
-                                                    className="px-3 py-2 border border-helios-line/20 bg-helios-surface text-helios-slate rounded-lg text-sm font-bold hover:bg-helios-surface-soft transition-all"
-                                                >
-                                                    Boost +10
-                                                </button>
-                                                <button
-                                                    onClick={() => void handlePriority(focusedJob.job, focusedJob.job.priority - 10, "Priority lowered")}
-                                                    className="px-3 py-2 border border-helios-line/20 bg-helios-surface text-helios-slate rounded-lg text-sm font-bold hover:bg-helios-surface-soft transition-all"
-                                                >
-                                                    Lower -10
-                                                </button>
-                                                <button
-                                                    onClick={() => void handlePriority(focusedJob.job, 0, "Priority reset")}
-                                                    className="px-3 py-2 border border-helios-line/20 bg-helios-surface text-helios-slate rounded-lg text-sm font-bold hover:bg-helios-surface-soft transition-all"
-                                                >
-                                                    Reset
-                                                </button>
-                                            </>
-                                        )}
-                                        {(focusedJob.job.status === "failed" || focusedJob.job.status === "cancelled") && (
-                                            <button
-                                                onClick={() =>
-                                                    openConfirm({
-                                                        title: "Retry job",
-                                                        body: "Retry this job now?",
-                                                        confirmLabel: "Retry",
-                                                        onConfirm: () => handleAction(focusedJob.job.id, "restart"),
-                                                    })
-                                                }
-                                                className="px-4 py-2 bg-helios-solar text-helios-main rounded-lg text-sm font-bold flex items-center gap-2 hover:brightness-110 active:scale-95 transition-all shadow-sm"
-                                            >
-                                                <RefreshCw size={14} /> Retry Job
-                                            </button>
-                                        )}
-                                        {["encoding", "analyzing", "remuxing"].includes(focusedJob.job.status) && (
-                                            <button
-                                                onClick={() =>
-                                                    openConfirm({
-                                                        title: "Cancel job",
-                                                        body: "Stop this job immediately?",
-                                                        confirmLabel: "Cancel",
-                                                        confirmTone: "danger",
-                                                        onConfirm: () => handleAction(focusedJob.job.id, "cancel"),
-                                                    })
-                                                }
-                                                className="px-4 py-2 border border-helios-line/20 bg-helios-surface text-helios-slate rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-helios-surface-soft active:scale-95 transition-all"
-                                            >
-                                                <Ban size={14} /> Stop / Cancel
-                                            </button>
-                                        )}
-                                    </div>
-                                    {!isJobActive(focusedJob.job) && (
-                                        <button
-                                            onClick={() =>
-                                                openConfirm({
-                                                    title: "Delete job",
-                                                    body: "Delete this job from history?",
-                                                    confirmLabel: "Delete",
-                                                    confirmTone: "danger",
-                                                    onConfirm: () => handleAction(focusedJob.job.id, "delete"),
-                                                })
-                                            }
-                                            className="px-4 py-2 text-status-error hover:bg-status-error/5 rounded-lg text-sm font-bold flex items-center gap-2 transition-all"
+                        {shouldShowFfmpegOutput && (
+                            <details>
+                                <summary className="cursor-pointer text-sm font-semibold text-helios-ink">
+                                    Show FFmpeg output ({focusedJobLogs.length} lines)
+                                </summary>
+                                <div className="mt-3 max-h-56 overflow-y-auto rounded-md bg-helios-main p-3">
+                                    {focusedJobLogs.map((entry) => (
+                                        <div
+                                            key={entry.id}
+                                            className={cn(
+                                                "whitespace-pre-wrap break-words font-mono text-xs leading-relaxed",
+                                                logLevelClass(entry.level)
+                                            )}
                                         >
-                                            <Trash2 size={14} /> Delete
+                                            {entry.message}
+                                        </div>
+                                    ))}
+                                </div>
+                            </details>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-helios-line/20 px-6 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                            {(status === "failed" || status === "cancelled") && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        openConfirm({
+                                            title: "Retry job",
+                                            body: "Retry this job now?",
+                                            confirmLabel: "Retry",
+                                            onConfirm: () => handleAction(job.id, "restart"),
+                                        })
+                                    }
+                                    className="mr-2 inline-flex items-center gap-1.5 rounded-md bg-helios-solar px-3 py-1.5 text-sm font-medium text-helios-main hover:brightness-110"
+                                >
+                                    <RefreshCw size={14} /> Retry job
+                                </button>
+                            )}
+                            {running && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        openConfirm({
+                                            title: "Cancel job",
+                                            body: "Stop this job now?",
+                                            confirmLabel: "Cancel job",
+                                            cancelLabel: "Keep running",
+                                            confirmTone: "danger",
+                                            onConfirm: () => handleAction(job.id, "cancel"),
+                                        })
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                                >
+                                    <Ban size={14} /> Cancel job
+                                </button>
+                            )}
+                            {!isJobActive(job) && (
+                                <>
+                                    <button type="button" onClick={() => void handlePriority(job, job.priority + 10, "Priority raised")} className={secondaryButton}>
+                                        Raise priority
+                                    </button>
+                                    <button type="button" onClick={() => void handlePriority(job, job.priority - 10, "Priority lowered")} className={secondaryButton}>
+                                        Lower priority
+                                    </button>
+                                    {job.priority !== 0 && (
+                                        <button type="button" onClick={() => void handlePriority(job, 0, "Priority reset")} className={secondaryButton}>
+                                            Reset priority
                                         </button>
                                     )}
-                                </div>
-                            </div>
-                </>
+                                </>
+                            )}
+                        </div>
+                        {!isJobActive(job) && (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    openConfirm({
+                                        title: "Delete job",
+                                        body: "Remove this job from history? The file is not touched.",
+                                        confirmLabel: "Delete",
+                                        confirmTone: "danger",
+                                        onConfirm: () => handleAction(job.id, "delete"),
+                                    })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-status-error hover:bg-status-error/10"
+                            >
+                                <Trash2 size={14} /> Delete
+                            </button>
+                        )}
+                    </div>
+                </div>
             )}
         </Modal>
     );

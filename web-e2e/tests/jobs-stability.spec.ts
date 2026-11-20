@@ -349,7 +349,7 @@ test("add file submits the enqueue request and surfaces the response", async ({ 
   await page.goto("/jobs");
   await page.getByRole("button", { name: "Add file" }).click();
   await page.getByPlaceholder("/Volumes/Media/Movies/example.mkv").fill("/media/manual-add.mkv");
-  await page.getByRole("dialog").getByRole("button", { name: "Add File", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add to queue", exact: true }).click();
 
   await expect.poll(() => postedPath).toBe("/media/manual-add.mkv");
   await expect(page.getByText("Enqueued /media/manual-add.mkv.").first()).toBeVisible();
