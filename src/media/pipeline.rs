@@ -606,7 +606,10 @@ const RESUME_SESSION_STATUS_SEGMENTS_COMPLETE: &str = "segments_complete";
 const RESUME_SEGMENT_STATUS_PENDING: &str = "pending";
 const RESUME_SEGMENT_STATUS_ENCODING: &str = "encoding";
 const RESUME_SEGMENT_STATUS_COMPLETED: &str = "completed";
-const RESUME_SEGMENT_LENGTH_SECS: i64 = 120;
+/// Ten minutes: each segment starts a fresh FFmpeg (about 1.2-1.8 s of startup,
+/// GPU init and seek), which cost about 7% at the old 2 minutes. An interrupted
+/// job still loses at most one segment.
+const RESUME_SEGMENT_LENGTH_SECS: i64 = 600;
 #[cfg(test)]
 static RESUME_SEGMENT_LENGTH_OVERRIDE: std::sync::OnceLock<std::sync::Mutex<Option<i64>>> =
     std::sync::OnceLock::new();
