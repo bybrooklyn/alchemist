@@ -6,7 +6,7 @@ import {
     Loader2
 } from "lucide-react";
 import { apiAction, apiJson } from "../lib/api";
-import { applyRootTheme, cacheTheme, DEFAULT_THEME_ID, getRootTheme } from "../lib/theme";
+import { applyRootTheme, cacheTheme, getRootTheme, resolveThemeId } from "../lib/theme";
 import { cn } from "../lib/cn";
 
 interface Theme {
@@ -24,232 +24,238 @@ interface ThemeCategory {
 
 const THEME_CATEGORIES: ThemeCategory[] = [
     {
-        id: "vibrant",
-        label: "Vibrant & Energetic",
+        id: "default",
+        label: "Default",
         themes: [
             {
-                id: "helios-orange",
-                name: "Helios Orange",
-                description: "Warm ember tones with bright solar accents.",
+                id: "verdigris",
+                name: "Verdigris",
+                description: "Charcoal with a muted green accent.",
             },
+        ],
+    },
+    {
+        id: "vibrant",
+        label: "Warm",
+        themes: [
             {
                 id: "sunset",
                 name: "Sunset",
-                description: "Warm, radiant gradients inspired by dusk.",
+                description: "Dark red-brown with an orange accent.",
             },
             {
                 id: "neon",
                 name: "Neon",
-                description: "Electric high-contrast cyber aesthetics.",
+                description: "Near-black with a cyan accent.",
             },
             {
                 id: "crimson",
                 name: "Crimson",
-                description: "Charcoal reds with confident crimson energy.",
+                description: "Dark red with a red accent.",
             },
             {
                 id: "citrus",
                 name: "Citrus",
-                description: "Zesty tangerine with lime and bright highlights.",
+                description: "Dark brown with orange and lime accents.",
             },
             {
                 id: "ember",
                 name: "Ember",
-                description: "Molten oranges with glowing ember contrast.",
+                description: "Dark red-brown with an orange accent.",
             },
             {
                 id: "flare",
                 name: "Flare",
-                description: "Hot coral energy with bright ember highlights.",
+                description: "Dark brown with a coral accent.",
             },
             {
                 id: "tropic",
                 name: "Tropic",
-                description: "Sun-soaked warmth with lush teal sparks.",
+                description: "Dark brown with orange and teal accents.",
             },
         ],
     },
     {
         id: "cool",
-        label: "Cool & Calm",
+        label: "Cool",
         themes: [
             {
                 id: "deep-blue",
                 name: "Deep Blue",
-                description: "Navy panels with crisp, cool blue highlights.",
+                description: "Navy with a blue accent.",
             },
             {
                 id: "ocean",
                 name: "Ocean",
-                description: "Calm, deep teal and turquoise currents.",
+                description: "Dark teal with a teal accent.",
             },
             {
                 id: "emerald",
                 name: "Emerald",
-                description: "Deep green base with luminous emerald accents.",
+                description: "Dark green with a green accent.",
             },
             {
                 id: "glacier",
                 name: "Glacier",
-                description: "Icy blues with crisp, glassy contrast.",
+                description: "Dark blue with a pale blue accent.",
             },
             {
                 id: "fjord",
                 name: "Fjord",
-                description: "Slate blues with deep, coastal calm.",
+                description: "Slate blue with a blue accent.",
             },
             {
                 id: "aurora",
                 name: "Aurora",
-                description: "Teal greens with soft, luminous shimmer.",
+                description: "Dark teal with a green accent.",
             },
             {
                 id: "mint-night",
                 name: "Mint Night",
-                description: "Dark mint depths with cool, calm glow.",
+                description: "Dark green with a mint accent.",
             },
             {
                 id: "cascade",
                 name: "Cascade",
-                description: "Steel blues with gentle oceanic flow.",
+                description: "Steel blue with a blue accent.",
             },
         ],
     },
     {
         id: "soft",
-        label: "Soft & Dreamy",
+        label: "Pink and purple",
         themes: [
             {
                 id: "lavender",
                 name: "Lavender",
-                description: "Soft, dreamy pastels with deep purple undertones.",
+                description: "Dark purple with a lavender accent.",
             },
             {
                 id: "purple",
                 name: "Purple",
-                description: "Velvet violets with bright lavender accents.",
+                description: "Dark violet with a lavender accent.",
             },
             {
                 id: "rose",
                 name: "Rose",
-                description: "Muted rosewood with soft blush highlights.",
+                description: "Dark rose with a pink accent.",
             },
             {
                 id: "blush",
                 name: "Blush",
-                description: "Powdered pinks with gentle warmth.",
+                description: "Dark pink with a pink accent.",
             },
             {
                 id: "pearl",
                 name: "Pearl",
-                description: "Soft lilacs with pearly light.",
+                description: "Dark lilac with a pale lilac accent.",
             },
             {
                 id: "dusk",
                 name: "Dusk",
-                description: "Evening violets with muted glow.",
+                description: "Dark violet with a muted accent.",
             },
             {
                 id: "mauve",
                 name: "Mauve",
-                description: "Soft mauve haze with velvety highlights.",
+                description: "Dark mauve with a mauve accent.",
             },
             {
                 id: "haze",
                 name: "Haze",
-                description: "Dreamy lilac fog with calm contrast.",
+                description: "Dark lilac with a lilac accent.",
             },
         ],
     },
     {
         id: "light",
-        label: "Light & Airy",
+        label: "Light",
         themes: [
             {
                 id: "ivory",
                 name: "Ivory",
-                description: "Warm paper whites with soft amber accents.",
+                description: "Off-white with an amber accent.",
             },
             {
                 id: "cloud",
                 name: "Cloud",
-                description: "Soft gray whites with gentle sky-blue highlights.",
+                description: "Light gray with a sky-blue accent.",
             },
             {
                 id: "mint",
                 name: "Mint",
-                description: "Clean minty whites with calm green accents.",
+                description: "White with a green accent.",
             },
             {
                 id: "linen",
                 name: "Linen",
-                description: "Warm neutrals with sunlit undertones.",
+                description: "Warm off-white with a brown accent.",
             },
             {
                 id: "sunlit",
                 name: "Sunlit",
-                description: "Bright cream with golden highlights.",
+                description: "Cream with a gold accent.",
             },
             {
                 id: "sage",
                 name: "Sage",
-                description: "Soft green-white with herbaceous accents.",
+                description: "Green-white with a green accent.",
             },
             {
                 id: "sprout",
                 name: "Sprout",
-                description: "Fresh spring whites with leafy greens.",
+                description: "White with a leaf-green accent.",
             },
             {
                 id: "glow",
                 name: "Glow",
-                description: "Warm daylight cream with soft gold accents.",
+                description: "Cream with a gold accent.",
             },
         ],
     },
     {
         id: "dark",
-        label: "Dark & Minimal",
+        label: "Neutral and black",
         themes: [
             {
                 id: "midnight",
                 name: "Midnight",
-                description: "Pure OLED black with stark white accents.",
+                description: "Pure black with white accents. Good for OLED screens.",
             },
             {
                 id: "monochrome",
                 name: "Monochrome",
-                description: "Neutral graphite with clean grayscale accents.",
+                description: "Gray with gray accents.",
             },
             {
                 id: "carbon",
                 name: "Carbon",
-                description: "Smoky charcoal with sharp steel accents.",
+                description: "Charcoal with a steel accent.",
             },
             {
                 id: "obsidian",
                 name: "Obsidian",
-                description: "Inky black with cool blue highlights.",
+                description: "Black with a blue accent.",
             },
             {
                 id: "graphite",
                 name: "Graphite",
-                description: "Dense grays with refined metallic edges.",
+                description: "Dark gray with a silver accent.",
             },
             {
                 id: "ink",
                 name: "Ink",
-                description: "Deep navy blacks with electric accents.",
+                description: "Navy-black with a bright blue accent.",
             },
             {
                 id: "nocturne",
                 name: "Nocturne",
-                description: "Cool midnight tones with steel highlights.",
+                description: "Dark blue-gray with a steel accent.",
             },
             {
                 id: "slate",
                 name: "Slate",
-                description: "Muted charcoal with calm, mineral edges.",
+                description: "Charcoal with a gray-green accent.",
             },
         ],
     },
@@ -257,7 +263,7 @@ const THEME_CATEGORIES: ThemeCategory[] = [
 
 export default function AppearanceSettings() {
     const [activeThemeId, setActiveThemeId] = useState(
-        () => getRootTheme() || DEFAULT_THEME_ID
+        () => resolveThemeId(getRootTheme())
     );
     const [savingThemeId, setSavingThemeId] = useState<string | null>(null);
     const [error, setError] = useState("");
@@ -267,7 +273,7 @@ export default function AppearanceSettings() {
             .then((preferences) => {
                 const themeId = preferences.active_theme_id;
                 if (themeId) {
-                    setActiveThemeId(themeId);
+                    setActiveThemeId(resolveThemeId(themeId));
                     applyRootTheme(themeId);
                     cacheTheme(themeId);
                 }
@@ -314,7 +320,7 @@ export default function AppearanceSettings() {
         <div className="flex flex-col gap-6">
             <div className="flex items-center justify-between pb-2 border-b border-helios-line/10">
                 <div>
-                    <h3 className="text-base font-bold text-helios-ink tracking-tight uppercase tracking-[0.1em]">Color Profiles</h3>
+                    <h3 className="text-base font-bold text-helios-ink tracking-tight">Color Profiles</h3>
                     <p className="text-xs text-helios-slate mt-0.5">Customize the interface aesthetic across all your devices.</p>
                 </div>
                 <div className="p-2 bg-helios-solar/10 rounded-xl text-helios-solar">

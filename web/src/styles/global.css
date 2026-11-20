@@ -12,21 +12,25 @@
 
 @layer base {
 
+    /* Default profile: neutral charcoal with a verdigris accent.
+       "helios-orange" was the old default; it stays as an alias so saved
+       preferences and older config files keep working. */
     :root,
+    [data-color-profile="verdigris"],
     [data-color-profile="helios-orange"] {
-        --bg-main: 12 10 8;
-        --bg-panel: 20 17 14;
-        --bg-elevated: 28 24 20;
-        --accent-primary: 245 140 35;
-        --accent-secondary: 255 187 92;
-        --text-primary: 240 234 225;
-        --text-muted: 176 164 148;
-        --border-subtle: 66 58 48;
+        --bg-main: 14 15 15;
+        --bg-panel: 21 23 23;
+        --bg-elevated: 29 32 32;
+        --accent-primary: 86 176 152;
+        --accent-secondary: 150 206 188;
+        --text-primary: 232 235 233;
+        --text-muted: 160 168 165;
+        --border-subtle: 52 57 56;
         /* Shared by every dark-background profile that doesn't redefine
            these — see the light-profile override block below for why the
            8 near-white profiles need their own darker values instead. */
-        --status-success: 70 185 118;
-        --status-warning: 239 169 57;
+        --status-success: 120 200 96;
+        --status-warning: 232 176 64;
         --status-error: 232 92 90;
     }
 

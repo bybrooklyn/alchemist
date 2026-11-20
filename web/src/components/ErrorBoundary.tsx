@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
           <button
             onClick={() => window.location.reload()}
-            className="px-6 py-2 bg-helios-orange hover:bg-helios-orange/80 text-helios-main font-medium rounded transition"
+            className="px-6 py-2 bg-helios-solar hover:bg-helios-solar/80 text-helios-main font-medium rounded transition"
           >
             Reload Page
           </button>
