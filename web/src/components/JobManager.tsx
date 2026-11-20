@@ -593,7 +593,10 @@ function JobManager() {
     const { stats } = useSharedStats();
     // /api/stats only knows these three; the other tabs show no count rather
     // than a number that disagrees with their rows.
-    const tabCounts: Partial<Record<TabType, number>> = stats
+    // Counts describe the whole library, so hide them while a search or
+    // code filter narrows the rows.
+    const filtered = Boolean(debouncedSearch.trim() || reasonCode || failureCode);
+    const tabCounts: Partial<Record<TabType, number>> = stats && !filtered
         ? { all: stats.total, active: stats.active, completed: stats.completed }
         : {};
     const pageStart = (page - 1) * JOBS_PAGE_LIMIT;
@@ -950,12 +953,9 @@ function JobManager() {
             >
                 <div className="flex items-start justify-between gap-4">
                     <div>
-                        <h3 id="jobs-shortcuts-title" className="text-lg font-bold text-helios-ink">
+                        <h2 id="jobs-shortcuts-title" className="text-lg font-semibold text-helios-ink">
                             Keyboard shortcuts
-                        </h3>
-                        <p className="mt-1 text-sm text-helios-slate">
-                            Jobs page
-                        </p>
+                        </h2>
                     </div>
                     <button
                         type="button"

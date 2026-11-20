@@ -93,13 +93,14 @@ function StatusDetail({ job, tick, encodeStartTimes }: {
             if (job.encoder) parts.push(job.encoder);
         }
     } else if (job.status === "failed" || job.status === "cancelled") {
+        // Countdown first so a long summary can't truncate it away.
+        const countdown = retryCountdown(job);
+        if (countdown) parts.push(countdown);
         const summary = job.failure_explanation?.summary;
         if (summary) {
             parts.push(summary);
             title = summary;
         }
-        const countdown = retryCountdown(job);
-        if (countdown) parts.push(countdown);
     } else if (job.status === "skipped") {
         const reason = normalizeDecisionExplanation(job.decision_explanation, job.decision_reason)?.summary;
         if (reason) {
@@ -139,7 +140,7 @@ export function JobsTable({
             <table className="w-full table-fixed border-collapse text-left">
                 <thead className="border-b border-helios-line/30 text-[13px] text-helios-slate">
                     <tr>
-                        <th className="w-12 py-3 pl-4 pr-2">
+                        <th className="w-10 py-3 pl-3 pr-1 sm:w-12 sm:pl-4 sm:pr-2">
                             <input type="checkbox"
                                 checked={jobs.length > 0 && jobs.every(j => selected.has(j.id))}
                                 onChange={toggleSelectAll}
@@ -148,9 +149,9 @@ export function JobsTable({
                             />
                         </th>
                         <th className="px-3 py-3 font-medium">File</th>
-                        <th className="w-44 px-3 py-3 font-medium sm:w-60">Status</th>
+                        <th className="w-32 px-3 py-3 font-medium sm:w-60">Status</th>
                         <th className="hidden w-36 px-3 py-3 font-medium md:table-cell">Updated</th>
-                        <th className="w-14 py-3 pl-2 pr-4"><span className="sr-only">Actions</span></th>
+                        <th className="w-12 py-3 pl-1 pr-2 sm:w-14 sm:pl-2 sm:pr-4"><span className="sr-only">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-helios-line/20">
@@ -198,7 +199,7 @@ export function JobsTable({
                                         focusedJobId === job.id && "bg-helios-solar/5"
                                     )}
                                 >
-                                    <td className="py-4 pl-4 pr-2 align-top" onClick={(e) => e.stopPropagation()}>
+                                    <td className="py-4 pl-3 pr-1 align-top sm:pl-4 sm:pr-2" onClick={(e) => e.stopPropagation()}>
                                         <input type="checkbox"
                                             checked={selected.has(job.id)}
                                             onClick={(e) => {
@@ -250,7 +251,7 @@ export function JobsTable({
                                     <td className="hidden px-3 py-4 align-top text-sm text-helios-slate md:table-cell">
                                         <TimeDisplay value={job.updated_at} />
                                     </td>
-                                    <td className="py-3 pl-2 pr-4 align-top" onClick={(e) => e.stopPropagation()}>
+                                    <td className="py-3 pl-1 pr-2 align-top sm:pl-2 sm:pr-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="relative" ref={menuJobId === job.id ? (menuRef as React.RefObject<HTMLDivElement>) : null}>
                                             <button
                                                 onClick={() => {
