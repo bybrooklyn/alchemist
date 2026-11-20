@@ -42,6 +42,18 @@ All notable changes to this project will be documented in this file.
   failing, so it no longer triggers the CPU video fallback.
 - The CPU fallback plan kept the GPU upload filters and backend, so it could
   never run. It now drops them.
+- Resumable encodes no longer pause at segment joins. A subtitle cue near a
+  cut ran past the end of its segment, the segment then reported a longer
+  duration, and the concat step left a 0.3-3.5 s gap (frozen video, silent
+  audio) at those joins. The concat manifest now gives each segment its
+  planned duration, and chapters come from a header-only probe of the source.
+- `-global_quality` is applied to the video encoder only (VAAPI/QSV). Unqualified,
+  it reached libopus, which rejects it, so every job converting lossless audio
+  to Opus failed on its first segment.
+- Probe commands drain their output while running. Reading it only after exit
+  deadlocked once Linux shrank the pipe under load, so the startup encoder scan
+  hung and Alchemist believed libopus was missing.
+- A failed encoder scan is no longer cached for the life of the process.
 - A failed resume segment is retried once before the job fails (seen under
   heavy GPU load).
 
