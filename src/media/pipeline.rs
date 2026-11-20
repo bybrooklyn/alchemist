@@ -362,7 +362,7 @@ pub struct HardwareCapabilities {
     pub constraints: HashMap<Encoder, EncoderLimits>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RateControl {
     Crf { value: u8 },
@@ -575,6 +575,8 @@ pub struct Pipeline {
     hardware_state: HardwareState,
     event_channels: Arc<crate::db::EventChannels>,
     dry_run: bool,
+    /// Plan this job for the CPU lane: software encoder, lane preset and CRF.
+    cpu_lane: bool,
 }
 
 struct FinalizeJobContext<'a> {
@@ -736,6 +738,35 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
     }
 }
 
+/// The CPU lane's encoder settings: SVT-AV1 (or x265/x264) at the lane preset
+/// and a CRF matched to the GPU's quality profile. Measured on Big Hero 6
+/// against an Arc A380 at ICQ 22 (XPSNR 40.2, 6.4 Mbit/s): SVT-AV1 preset 8
+/// CRF 20 gave XPSNR 40.0 at 5.3 Mbit/s.
+fn apply_cpu_lane_settings(
+    mut plan: TranscodePlan,
+    config: &crate::config::Config,
+) -> TranscodePlan {
+    let Some(encoder) = plan.encoder else {
+        return plan;
+    };
+    if encoder.is_hardware() {
+        return plan;
+    }
+    let crf = config
+        .hardware
+        .cpu_lane_crf
+        .unwrap_or(match config.transcode.quality_profile {
+            crate::config::QualityProfile::Quality => 20,
+            crate::config::QualityProfile::Balanced => 24,
+            crate::config::QualityProfile::Speed => 28,
+        });
+    if encoder == Encoder::Av1Svt {
+        plan.encoder_preset = Some(config.hardware.cpu_lane_preset.to_string());
+    }
+    plan.rate_control = Some(RateControl::Crf { value: crf });
+    plan
+}
+
 /// Returns why a finished output must not replace its source, or `None` when it
 /// carries every stream the plan kept and has the source's length.
 ///
@@ -883,7 +914,15 @@ impl Pipeline {
             hardware_state,
             event_channels,
             dry_run,
+            cpu_lane: false,
         }
+    }
+
+    /// Runs jobs on the CPU lane: planned without the GPU, encoded in software
+    /// with `hardware.cpu_lane_preset` / `cpu_lane_crf`.
+    pub fn for_cpu_lane(mut self) -> Self {
+        self.cpu_lane = true;
+        self
     }
 
     async fn store_job_input_metadata(&self, job_id: i64, metadata: &MediaMetadata) {
@@ -1927,7 +1966,8 @@ impl Pipeline {
                 }
             }
         } else {
-            let planner = BasicPlanner::new(Arc::new(config_snapshot.clone()), hw_info.clone());
+            let planner_hw = if self.cpu_lane { None } else { hw_info.clone() };
+            let planner = BasicPlanner::new(Arc::new(config_snapshot.clone()), planner_hw);
             let profile = match self.db.get_profile_for_path(&job.input_path).await {
                 Ok(profile) => profile,
                 Err(err) => {
@@ -1943,6 +1983,7 @@ impl Pipeline {
                 .plan(&analysis, &output_path, profile.as_ref())
                 .await
             {
+                Ok(plan) if self.cpu_lane => apply_cpu_lane_settings(plan, &config_snapshot),
                 Ok(plan) => plan,
                 Err(e) => {
                     self.mark_job_failed(job.id, &format!("Planner failed: {e}"))
@@ -3205,6 +3246,28 @@ mod tests {
             original_language: None,
         };
         (plan, metadata)
+    }
+
+    #[test]
+    fn cpu_lane_uses_its_preset_and_the_profile_crf() {
+        let mut config = crate::config::Config::default();
+        config.transcode.quality_profile = crate::config::QualityProfile::Quality;
+        let (mut plan, _) = replace_check_fixture();
+        plan.encoder = Some(Encoder::Av1Svt);
+        plan.backend = Some(EncoderBackend::Cpu);
+        let lane = apply_cpu_lane_settings(plan.clone(), &config);
+        assert_eq!(lane.encoder_preset.as_deref(), Some("8"));
+        assert_eq!(lane.rate_control, Some(RateControl::Crf { value: 20 }));
+
+        config.hardware.cpu_lane_crf = Some(26);
+        let lane = apply_cpu_lane_settings(plan.clone(), &config);
+        assert_eq!(lane.rate_control, Some(RateControl::Crf { value: 26 }));
+
+        // A hardware plan is left alone.
+        plan.encoder = Some(Encoder::Av1Vaapi);
+        plan.rate_control = Some(RateControl::Cq { value: 22 });
+        let untouched = apply_cpu_lane_settings(plan, &config);
+        assert_eq!(untouched.rate_control, Some(RateControl::Cq { value: 22 }));
     }
 
     #[test]

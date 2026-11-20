@@ -130,6 +130,9 @@ impl ConfigWizard {
                 allow_cpu_fallback,
                 cpu_preset,
                 allow_cpu_encoding,
+                cpu_lane_jobs: 0,
+                cpu_lane_preset: 8,
+                cpu_lane_crf: None,
             },
             scanner: crate::config::ScannerConfig {
                 directories,

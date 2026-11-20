@@ -21,6 +21,10 @@ pub fn append_args(
                 preset.unwrap_or(CpuPreset::Medium.params().0).to_string(),
                 "-crf".to_string(),
                 crf,
+                // 10-bit is part of AV1's Main profile: smoother gradients at
+                // the same size, and how the CPU lane CRF was calibrated.
+                "-pix_fmt".to_string(),
+                "yuv420p10le".to_string(),
             ]);
         }
         Encoder::Av1Aom => {

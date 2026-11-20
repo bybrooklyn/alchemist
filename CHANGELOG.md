@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- CPU lane: `hardware.cpu_lane_jobs` runs that many extra jobs in software
+  (SVT-AV1 at `cpu_lane_preset`, default 8, and `cpu_lane_crf`, default from
+  the quality profile) alongside the GPU's jobs, so an idle CPU adds
+  throughput. Off by default.
+- Hardware AV1/HEVC on VAAPI decodes on the GPU and keeps 10-bit sources
+  10-bit; SVT-AV1 now encodes 10-bit. Resume segments are 10 minutes.
+
 - Per-track audio for MKV output: lossless tracks (TrueHD, DTS-HD MA/HRA,
   FLAC, ALAC, PCM) are re-encoded to Opus at the same channel count (384 kbit/s
   for 5.1, 512 for 7.1); every other track is copied. Before, one decision

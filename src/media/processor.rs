@@ -27,6 +27,8 @@ pub struct Agent {
     pub(crate) engine_mode: Arc<tokio::sync::RwLock<crate::config::EngineMode>>,
     dry_run: bool,
     in_flight_jobs: Arc<AtomicUsize>,
+    /// Jobs currently running on the CPU lane (also counted in in_flight_jobs).
+    cpu_lane_in_flight: Arc<AtomicUsize>,
     idle_notified: Arc<AtomicBool>,
     analyzing_boot: Arc<AtomicBool>,
     analysis_semaphore: Arc<tokio::sync::Semaphore>,
@@ -67,6 +69,7 @@ impl Agent {
             engine_mode: Arc::new(tokio::sync::RwLock::new(engine_mode)),
             dry_run,
             in_flight_jobs: Arc::new(AtomicUsize::new(0)),
+            cpu_lane_in_flight: Arc::new(AtomicUsize::new(0)),
             idle_notified: Arc::new(AtomicBool::new(false)),
             analyzing_boot: Arc::new(AtomicBool::new(false)),
             analysis_semaphore: Arc::new(tokio::sync::Semaphore::new(concurrent_jobs.clamp(1, 4))),
@@ -715,14 +718,94 @@ impl Agent {
         }
     }
 
+    /// The CPU lane: while the GPU works through its own slots, claim up to
+    /// `hardware.cpu_lane_jobs` more jobs and encode them in software. The
+    /// limit is read every pass, so changing it needs no restart.
+    pub async fn run_cpu_lane_loop(self: Arc<Self>) {
+        debug!("CPU lane loop started.");
+        loop {
+            let (lane_limit, cpu_allowed) = {
+                let config = self.config.read().await;
+                (
+                    config.hardware.cpu_lane_jobs,
+                    config.hardware.allow_cpu_encoding,
+                )
+            };
+            let idle = lane_limit == 0
+                || !cpu_allowed
+                || self.is_paused()
+                || self.is_boot_analyzing()
+                || self.is_draining()
+                || self.cpu_lane_in_flight.load(Ordering::SeqCst) >= lane_limit;
+            if idle {
+                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                continue;
+            }
+            if self.disk_guardrail_should_hold().await {
+                tokio::time::sleep(tokio::time::Duration::from_secs(30)).await;
+                continue;
+            }
+
+            match self
+                .db
+                .claim_next_job_with_mode(crate::config::EngineMode::Throughput)
+                .await
+            {
+                Ok(Some(job)) => {
+                    self.idle_notified.store(false, Ordering::SeqCst);
+                    self.in_flight_jobs.fetch_add(1, Ordering::SeqCst);
+                    let lane_now = self.cpu_lane_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    info!(
+                        "CPU lane claimed job {} (cpu lane {}/{})",
+                        job.id, lane_now, lane_limit
+                    );
+                    let agent = self.clone();
+                    let job_id = job.id;
+                    let job_span = tracing::info_span!("job", job_id, lane = "cpu");
+                    tokio::spawn(async move {
+                        use tracing::Instrument;
+                        struct LaneGuard(Arc<AtomicUsize>, Arc<AtomicUsize>);
+                        impl Drop for LaneGuard {
+                            fn drop(&mut self) {
+                                self.0.fetch_sub(1, Ordering::SeqCst);
+                                self.1.fetch_sub(1, Ordering::SeqCst);
+                            }
+                        }
+                        let _guard = LaneGuard(
+                            agent.in_flight_jobs.clone(),
+                            agent.cpu_lane_in_flight.clone(),
+                        );
+                        if let Err(e) = agent
+                            .process_job_on(job, agent.pipeline().for_cpu_lane())
+                            .instrument(job_span)
+                            .await
+                        {
+                            error!(job_id, "CPU lane job error: {}", e);
+                        }
+                    });
+                }
+                Ok(None) => {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
+                }
+                Err(e) => {
+                    error!("Database error in CPU lane loop: {}", e);
+                    tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
+                }
+            }
+        }
+    }
+
     pub async fn process_job(&self, job: crate::db::Job) -> Result<()> {
+        self.process_job_on(job, self.pipeline()).await
+    }
+
+    async fn process_job_on(&self, job: crate::db::Job, pipeline: Pipeline) -> Result<()> {
         use crate::media::pipeline::JobFailure;
 
         let job_id = job.id;
         // The pipeline increments attempt_count during the run, so the number of
         // attempts made once it returns is the pre-run count plus one.
         let attempts_made = job.attempt_count.saturating_add(1);
-        let pipeline = self.pipeline();
 
         match pipeline.process_job(job).await {
             Ok(()) => Ok(()),

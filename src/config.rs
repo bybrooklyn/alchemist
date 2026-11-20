@@ -473,6 +473,21 @@ pub struct HardwareConfig {
     pub cpu_preset: CpuPreset,
     #[serde(default = "default_allow_cpu_encoding")]
     pub allow_cpu_encoding: bool,
+    /// Extra jobs encoded on the CPU alongside the GPU's jobs (the "CPU lane").
+    /// 0 turns it off. Needs `allow_cpu_encoding`.
+    #[serde(default)]
+    pub cpu_lane_jobs: usize,
+    /// SVT-AV1 preset for CPU-lane jobs (lower is slower and smaller).
+    #[serde(default = "default_cpu_lane_preset")]
+    pub cpu_lane_preset: u8,
+    /// CRF for CPU-lane jobs. Unset follows the quality profile (Quality 20,
+    /// Balanced 24, Speed 28), matched to the VAAPI levels on an Arc A380.
+    #[serde(default)]
+    pub cpu_lane_crf: Option<u8>,
+}
+
+fn default_cpu_lane_preset() -> u8 {
+    8
 }
 
 // Removed default_cpu_preset helper as Default trait on enum handles it now.
@@ -1060,6 +1075,9 @@ impl Default for Config {
                 allow_cpu_fallback: true,
                 cpu_preset: CpuPreset::Medium,
                 allow_cpu_encoding: true,
+                cpu_lane_jobs: 0,
+                cpu_lane_preset: 8,
+                cpu_lane_crf: None,
             },
             scanner: ScannerConfig {
                 directories: Vec::new(),
