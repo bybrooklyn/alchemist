@@ -172,8 +172,6 @@ export default function HeaderActions() {
                         );
                         setShowAbout(true);
                     }}
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
                     className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink transition-colors"
                 >
                     <Info size={15} />

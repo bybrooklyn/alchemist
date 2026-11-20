@@ -114,7 +114,7 @@ export default function AboutDialog({ isOpen, onClose, originRect }: AboutDialog
             originRect={originRect}
             zIndexBase={50}
         >
-            <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-b from-helios-solar/10 to-transparent pointer-events-none" />
+            
 
             <div className="p-8 relative">
                 <div className="flex items-center justify-end mb-6">

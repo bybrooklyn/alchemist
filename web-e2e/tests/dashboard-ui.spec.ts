@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("Last 7 Days panel is shown on dashboard", async ({ page }) => {
+test("progress panel shows this week's savings", async ({ page }) => {
   await page.unroute("**/api/stats/daily");
   await page.route("**/api/stats/daily", async (route) => {
     await fulfillJson(route, 200, [
@@ -39,12 +39,12 @@ test("Last 7 Days panel is shown on dashboard", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByText("Last 7 Days")).toBeVisible();
-  await expect(page.getByText("Space recovered")).toBeVisible();
-  await expect(page.getByText("Jobs completed")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+  await expect(page.getByText("Space saved this week")).toBeVisible();
+  await expect(page.getByText("Finished this week")).toBeVisible();
 });
 
-test("Queue ETA panel shows aggregate estimate", async ({ page }) => {
+test("progress panel shows the queue estimate", async ({ page }) => {
   await page.unroute("**/api/stats/queue-eta");
   await page.route("**/api/stats/queue-eta", async (route) => {
     await fulfillJson(route, 200, {
@@ -56,19 +56,18 @@ test("Queue ETA panel shows aggregate estimate", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByText("Queue ETA")).toBeVisible();
-  await expect(page.getByText("3 jobs remaining")).toBeVisible();
-  await expect(page.getByText("About 1h 0m left")).toBeVisible();
-  await expect(page.getByText("Based on 4 recent completed jobs.")).toBeVisible();
+  await expect(page.getByText("Time left")).toBeVisible();
+  await expect(page.getByText("3 waiting")).toBeVisible();
+  await expect(page.getByText("About 1h 0m")).toBeVisible();
 });
 
-test("ENGINE PAUSED banner is shown when engine is paused and mentions auto-analysis", async ({
+test("paused banner is shown when the engine is paused and mentions analysis", async ({
   page,
 }) => {
   await page.goto("/");
 
-  await expect(page.getByText("ENGINE PAUSED")).toBeVisible();
-  await expect(page.getByText(/Analysis runs automatically/i)).toBeVisible();
+  await expect(page.getByText(/Encoding is paused/)).toBeVisible();
+  await expect(page.getByText(/still scanned and analyzed/i)).toBeVisible();
   await expect(page.getByText(/won't start encoding until/i)).not.toBeVisible();
 });
 
@@ -82,7 +81,7 @@ test("ENGINE PAUSED banner is hidden when engine is running", async ({ page }) =
 
   await page.goto("/");
 
-  await expect(page.getByText("ENGINE PAUSED")).not.toBeVisible();
+  await expect(page.getByText(/Encoding is paused/)).not.toBeVisible();
 });
 
 test("mobile dashboard prioritizes active jobs", async ({ page }) => {
@@ -105,7 +104,7 @@ test("mobile dashboard prioritizes active jobs", async ({ page }) => {
 
   await page.goto("/");
 
-  const activeNow = page.getByRole("region", { name: "Active Now" });
+  const activeNow = page.getByRole("region", { name: "Encoding now" });
   await expect(activeNow).toBeVisible();
   await expect(activeNow.getByText("active-now.mkv")).toBeVisible();
   await expect(activeNow.getByText("42%")).toBeVisible();
@@ -154,7 +153,7 @@ test("About modal opens and does not contain Al badge", async ({ page }) => {
 test("System Status modal exits cleanly by close button and Escape", async ({ page }) => {
   await page.goto("/");
 
-  const engineStatus = page.getByText("Engine Status", { exact: true });
+  const engineStatus = page.locator("aside").getByText("Encoding now", { exact: true });
   const dialog = page.getByRole("dialog", { name: "System Status" });
 
   await engineStatus.click();

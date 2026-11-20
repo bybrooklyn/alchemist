@@ -458,7 +458,7 @@ export default function StatsCharts() {
                     </h3>
                     <div className="relative h-10 bg-helios-surface-soft rounded-full overflow-hidden mb-4">
                         <div
-                            className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full transition-all duration-1000"
+                            className="absolute inset-y-0 left-0 bg-status-success rounded-full transition-all duration-1000"
                             style={{ width: `${100 - parseFloat(savingsPercent)}%` }}
                         />
                         <div className="absolute inset-0 flex items-center justify-center text-sm font-bold text-helios-main drop-shadow">
@@ -474,7 +474,7 @@ export default function StatsCharts() {
                     <h4 className="text-sm font-bold text-helios-ink mb-3">Performance Metrics</h4>
                     <div className="grid grid-cols-3 gap-3">
                         <MetricCard icon={Gauge} label="Avg Ratio" value={`${avgCompression}x`} colorClass="text-cyan-500" />
-                        <MetricCard icon={Timer} label="Avg Speed" value={`${avgSpeed} fps`} colorClass="text-orange-500" />
+                        <MetricCard icon={Timer} label="Avg Speed" value={`${avgSpeed} fps`} colorClass="text-helios-solar" />
                         <MetricCard icon={FileVideo} label="Avg Bitrate" value={`${avgBitrate} kbps`} colorClass="text-pink-500" />
                     </div>
                 </div>

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiJson, isApiError } from "../lib/api";
-import { Activity, Cpu, HardDrive, Clock, Layers } from "lucide-react";
-import { motion } from "framer-motion";
+import { Cpu, HardDrive, Clock } from "lucide-react";
 
 interface SystemResources {
     cpu_percent: number;
@@ -125,11 +124,11 @@ export default function ResourceMonitor() {
     if (!stats) {
         if (!error) {
             return (
-                <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-3" aria-live="polite">
-                    {Array.from({ length: 5 }).map((_, index) => (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-5" aria-live="polite">
+                    {Array.from({ length: 4 }).map((_, index) => (
                         <div
                             key={index}
-                            className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40"
+                            className="min-w-0"
                         >
                             <div className="h-4 w-24 rounded-md bg-helios-surface-soft/60 animate-pulse" />
                             <div className="mt-4 h-7 w-20 rounded-md bg-helios-surface-soft/60 animate-pulse" />
@@ -145,7 +144,7 @@ export default function ResourceMonitor() {
         }
 
         return (
-            <div className="p-6 rounded-lg bg-helios-surface border border-helios-line/40 h-48 flex items-center justify-center">
+            <div className="h-24 flex items-center justify-center">
                 <div className="text-center" aria-live="polite">
                     <div className="text-sm text-status-error">Unable to load system stats.</div>
                     <div className="text-xs text-helios-slate/60 mt-2">{error} Retrying automatically...</div>
@@ -155,11 +154,9 @@ export default function ResourceMonitor() {
     }
 
     return (
-        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-3" aria-live="polite">
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40"
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-5" aria-live="polite">
+            <div
+                className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
@@ -181,13 +178,10 @@ export default function ResourceMonitor() {
                         <span>{stats.cpu_count} Logical</span>
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40"
+            <div
+                className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
@@ -209,39 +203,10 @@ export default function ResourceMonitor() {
                         <span>{(stats.memory_total_mb / 1024).toFixed(0)} GB total</span>
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40"
-            >
-                <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
-                        <Layers size={16} /> Active Jobs
-                    </div>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-helios-solar/10 text-helios-solar">
-                        {stats.active_jobs} / {stats.concurrent_limit}
-                    </span>
-                </div>
-                <div className="flex items-end gap-1 h-8 mt-2">
-                    {Array.from({ length: stats.concurrent_limit }).map((_, i) => (
-                        <div
-                            key={i}
-                            className={`flex-1 rounded-sm transition-all duration-300 ${
-                                i < stats.active_jobs ? "bg-helios-solar h-6" : "bg-helios-surface-soft/50 h-2"
-                            }`}
-                        />
-                    ))}
-                </div>
-            </motion.div>
-
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40"
+            <div
+                className="min-w-0"
             >
                 <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
@@ -269,22 +234,18 @@ export default function ResourceMonitor() {
                         <span>{stats.gpu_memory_percent?.toFixed(0) || "-"}% used</span>
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 }}
-                className="min-w-0 p-3 rounded-lg bg-helios-surface border border-helios-line/40 flex flex-col justify-between"
+            <div
+                className="min-w-0 flex flex-col justify-between"
             >
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-helios-slate text-sm font-medium">
                         <Clock size={16} /> Uptime
                     </div>
-                    <Activity size={14} className="text-status-success" />
                 </div>
                 <div className="text-2xl font-bold text-helios-ink">{formatUptime(stats.uptime_seconds)}</div>
-            </motion.div>
+            </div>
         </div>
     );
 }

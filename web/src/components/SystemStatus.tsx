@@ -74,8 +74,8 @@ export default function SystemStatus() {
     if (!stats) {
         return (
             <div className="flex items-center justify-between mb-2" aria-live="polite">
-                <span className="text-xs font-bold text-helios-slater">
-                    {error ? "Status Unavailable" : "Loading Status..."}
+                <span className="text-xs font-bold text-helios-slate">
+                    {error ? "Status unavailable" : "Loading…"}
                 </span>
                 <span className={`w-2 h-2 rounded-full ${error ? "bg-status-error/70" : "bg-helios-slate/50 animate-pulse"}`}></span>
             </div>
@@ -90,25 +90,11 @@ export default function SystemStatus() {
         <MotionConfig reducedMotion="user">
             <motion.div
                 onClick={() => setIsExpanded(true)}
-                className="flex flex-col gap-3 cursor-pointer group p-4 rounded-xl bg-helios-surface-soft border border-helios-line/40 shadow-sm"
-                whileHover={{ scale: 1.02 }}
-                transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                className="flex flex-col gap-3 cursor-pointer group p-4 rounded-lg bg-helios-surface-soft border border-helios-line/40 hover:border-helios-line transition-colors"
             >
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <span className="relative flex h-2 w-2">
-                            <span className={`relative inline-flex rounded-full h-2 w-2 ${isActive ? "bg-status-success" : "bg-helios-slate"}`}></span>
-                        </span>
-                        <span className="text-xs font-bold text-helios-slater group-hover:text-helios-ink transition-colors">Engine Status</span>
-                    </div>
-                    <div className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${isActive ? "bg-status-success/10 text-status-success" : "bg-helios-slate/10 text-helios-slate"}`}>
-                        {isActive ? "ONLINE" : "IDLE"}
-                    </div>
-                </div>
-
                 <div className="space-y-1.5">
                     <div className="flex items-end justify-between text-helios-ink">
-                        <span className="text-xs font-medium opacity-80">Active Jobs</span>
+                        <span className="text-xs font-medium text-helios-slate group-hover:text-helios-ink transition-colors">Encoding now</span>
                         <div className="flex items-baseline gap-0.5">
                             <span className={`text-lg font-bold ${isFull ? "text-status-warning" : "text-helios-solar"}`}>
                                 {stats.active}
@@ -152,7 +138,7 @@ export default function SystemStatus() {
                                 onClick={(e) => e.stopPropagation()}
                                 tabIndex={-1}
                             >
-                                <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-b from-helios-solar/10 to-transparent pointer-events-none" />
+                                
 
                                 <div className="p-8 relative">
                                     <div className="flex items-center justify-between mb-8">
@@ -184,7 +170,7 @@ export default function SystemStatus() {
                                         <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
                                             <Zap size={20} className="text-helios-solar opacity-80" />
                                             <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slater">Concurrency</span>
+                                                <span className="text-xs font-bold text-helios-slate">Concurrency</span>
                                                 <div className="flex items-baseline justify-center gap-1 mt-1">
                                                     <span className="text-3xl font-bold text-helios-ink">{stats.active}</span>
                                                     <span className="text-sm font-medium text-helios-slate opacity-60">/ {stats.concurrent_limit}</span>
@@ -201,7 +187,7 @@ export default function SystemStatus() {
                                         <div className="bg-helios-surface-soft/50 rounded-lg p-5 border border-helios-line/10 flex flex-col items-center text-center gap-2">
                                             <Database size={20} className="text-blue-400 opacity-80" />
                                             <div className="flex flex-col">
-                                                <span className="text-xs font-bold text-helios-slater">Total Jobs</span>
+                                                <span className="text-xs font-bold text-helios-slate">Total Jobs</span>
                                                 <span className="text-3xl font-bold text-helios-ink mt-1">{stats.total}</span>
                                             </div>
                                             <div className="text-xs text-helios-slate mt-1 px-2 py-0.5 bg-helios-line/10 rounded-md">Lifetime</div>
@@ -224,7 +210,7 @@ export default function SystemStatus() {
                                         <div className="p-3 rounded-xl bg-helios-surface-soft border border-helios-line/10 flex flex-col items-center justify-center text-center opacity-60">
                                             <Activity size={16} className="text-helios-slate mb-1" />
                                             <span className="text-lg font-bold text-helios-ink">--</span>
-                                            <span className="text-xs font-bold text-helios-slater">Est. Time</span>
+                                            <span className="text-xs font-bold text-helios-slate">Est. Time</span>
                                         </div>
                                     </div>
 

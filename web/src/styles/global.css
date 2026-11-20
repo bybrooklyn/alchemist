@@ -488,8 +488,7 @@
     }
 
     html {
-        background: radial-gradient(circle at top, rgb(var(--accent-primary) / 0.04), transparent 60%),
-            linear-gradient(180deg, color-mix(in srgb, rgb(var(--bg-main)) 85%, black), rgb(var(--bg-panel)));
+        background: rgb(var(--bg-main));
     }
 
     body {

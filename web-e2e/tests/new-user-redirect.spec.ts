@@ -139,7 +139,7 @@ test("does not redirect when directories are configured", async ({ page }) => {
   await page.goto("/");
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Recent Activity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent jobs" })).toBeVisible();
 });
 
 test("does not redirect when setup is already complete", async ({ page }) => {
@@ -148,5 +148,5 @@ test("does not redirect when setup is already complete", async ({ page }) => {
   await page.goto("/");
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Recent Activity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent jobs" })).toBeVisible();
 });
