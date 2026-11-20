@@ -1570,14 +1570,20 @@ fn mtime_hash_from_path(path: &Path) -> Result<String> {
     ))
 }
 
+/// Bumped whenever the contents of a resume segment change, so sessions made
+/// by an older version are discarded instead of joined with new segments.
+/// 2: segments no longer carry subtitles (they come from the source at join).
+const RESUME_SEGMENT_FORMAT: u32 = 2;
+
 fn plan_hash_for_resume(
     plan: &TranscodePlan,
     output_path: &Path,
     mtime_hash: &str,
 ) -> Result<String> {
-    let serialized = serde_json::to_vec(&(plan, output_path, mtime_hash)).map_err(|err| {
-        crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}"))
-    })?;
+    let serialized = serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash))
+        .map_err(|err| {
+            crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}"))
+        })?;
     let mut hasher = Sha256::new();
     hasher.update(serialized);
     let digest = hasher.finalize();
