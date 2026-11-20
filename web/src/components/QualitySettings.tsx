@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
-import { ToggleSwitch } from "./ui/FormControls";
+import { ToggleRow } from "./ui/FormControls";
 import Button from "./ui/Button";
 import SkeletonList from "./ui/Skeleton";
 
@@ -61,94 +60,68 @@ export default function QualitySettings() {
     };
 
     if (loading) {
-        return <SkeletonList count={4} itemClassName="h-14 w-full" className="p-8" />;
+        return <SkeletonList count={4} itemClassName="h-10 w-full" />;
     }
 
     if (!bundle) {
-        return <div className="p-8 text-status-error">Failed to load quality settings.</div>;
+        return <div className="text-sm text-status-error">Failed to load quality settings.</div>;
     }
 
+    const quality = bundle.settings.quality;
+    const setQuality = (updates: Partial<SettingsBundleResponse["settings"]["quality"]>) =>
+        setBundle({
+            ...bundle,
+            settings: {
+                ...bundle.settings,
+                quality: { ...quality, ...updates },
+            },
+        });
+
     return (
-        <div className="space-y-6" aria-live="polite">
+        <div className="space-y-8" aria-live="polite">
             {error && (
-                <div className="rounded-lg border border-status-error/20 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
                 </div>
             )}
 
-            <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4 flex items-center justify-between">
-                <div>
-                    <p className="text-xs font-medium text-helios-slate">Enable VMAF</p>
-                    <p className="text-xs text-helios-slate mt-1">
-                        Compute a quality score after encoding. <a href="/help/quality" className="text-helios-solar hover:underline">Learn how quality gates work.</a>
-                    </p>
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Quality check</h3>
+                <div className="divide-y divide-helios-line/20">
+                    <ToggleRow
+                        title="Measure VMAF"
+                        body={<>Score each encode after it finishes. <a href="/help/quality" className="text-helios-solar hover:underline">How quality checks work</a></>}
+                        checked={quality.enable_vmaf}
+                        onChange={(checked) => setQuality({ enable_vmaf: checked })}
+                    />
+                    <ToggleRow
+                        title="Keep the source on low quality"
+                        body="Throw away the encode if its score is below the minimum."
+                        checked={quality.revert_on_low_quality}
+                        onChange={(checked) => setQuality({ revert_on_low_quality: checked })}
+                    />
                 </div>
-                <ToggleSwitch
-                    checked={bundle.settings.quality.enable_vmaf}
-                    onChange={(checked) => setBundle({
-                        ...bundle,
-                        settings: {
-                            ...bundle.settings,
-                            quality: {
-                                ...bundle.settings.quality,
-                                enable_vmaf: checked,
-                            },
-                        },
-                    })}
-                    label="Enable VMAF"
-                />
-            </div>
-
-            <div className="space-y-3">
-                <label className="text-xs font-medium text-helios-slate">Minimum VMAF Score</label>
-                <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={bundle.settings.quality.min_vmaf_score}
-                    onChange={(e) => setBundle({
-                        ...bundle,
-                        settings: {
-                            ...bundle.settings,
-                            quality: {
-                                ...bundle.settings.quality,
-                                min_vmaf_score: parseFloat(e.target.value) || 0,
-                            },
-                        },
-                    })}
-                    className="w-full rounded-xl border border-helios-line/30 bg-helios-surface px-4 py-3 text-helios-ink focus:border-helios-solar focus:ring-1 focus:ring-helios-solar outline-none transition-all"
-                />
-            </div>
-
-            <div className="rounded-lg border border-helios-line/20 bg-helios-surface-soft/60 p-4 flex items-center justify-between">
-                <div>
-                    <p className="text-xs font-medium text-helios-slate">Revert on Low Quality</p>
-                    <p className="text-xs text-helios-slate mt-1">Keep the source if the VMAF score drops below the threshold.</p>
+                <div className="space-y-1.5">
+                    <label htmlFor="quality-min-vmaf" className="block text-sm text-helios-slate">Minimum VMAF score</label>
+                    <input
+                        id="quality-min-vmaf"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={quality.min_vmaf_score}
+                        onChange={(e) => setQuality({ min_vmaf_score: parseFloat(e.target.value) || 0 })}
+                        className="w-full max-w-[10rem] rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar"
+                    />
                 </div>
-                <ToggleSwitch
-                    checked={bundle.settings.quality.revert_on_low_quality}
-                    onChange={(checked) => setBundle({
-                        ...bundle,
-                        settings: {
-                            ...bundle.settings,
-                            quality: {
-                                ...bundle.settings.quality,
-                                revert_on_low_quality: checked,
-                            },
-                        },
-                    })}
-                    label="Revert on low quality"
-                />
-            </div>
+            </section>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end border-t border-helios-line/20 pt-4">
                 <Button
                     onClick={() => void handleSave()}
                     disabled={saving}
                 >
-                    <Save size={18} />
-                    {saving ? "Saving..." : "Save Quality Settings"}
+                    {saving ? "Saving..." : "Save settings"}
                 </Button>
             </div>
         </div>

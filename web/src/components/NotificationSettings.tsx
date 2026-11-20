@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { Bell, Plus, Trash2, Zap } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Button from "./ui/Button";
 import SkeletonList from "./ui/Skeleton";
+import { ToggleSwitch } from "./ui/FormControls";
 
 type NotificationTargetType =
     | "discord_webhook"
@@ -45,11 +46,11 @@ interface LegacyNotificationTarget {
 }
 
 const TARGET_TYPES: Array<{ value: NotificationTargetType; label: string }> = [
-    { value: "discord_webhook", label: "Discord Webhook" },
-    { value: "discord_bot", label: "Discord Bot" },
+    { value: "discord_webhook", label: "Discord webhook" },
+    { value: "discord_bot", label: "Discord bot" },
     { value: "gotify", label: "Gotify" },
     { value: "ntfy", label: "ntfy" },
-    { value: "webhook", label: "Generic Webhook" },
+    { value: "webhook", label: "Webhook" },
     { value: "telegram", label: "Telegram" },
     { value: "email", label: "Email" },
 ];
@@ -205,7 +206,7 @@ export default function NotificationSettings() {
             showToast({
                 kind: "success",
                 title: "Notifications",
-                message: "Notification schedule settings saved.",
+                message: "Notification timing saved.",
             });
         } catch (e) {
             const message = isApiError(e) ? e.message : "Failed to save notification schedule settings";
@@ -299,62 +300,64 @@ export default function NotificationSettings() {
     };
 
     return (
-        <div className="space-y-6" aria-live="polite">
-            <div className="grid gap-4 md:grid-cols-[1fr_auto] items-end">
-                <div className="space-y-4">
-                    <div className="rounded-xl border border-helios-line/20 bg-helios-surface-soft p-4">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-helios-ink">
-                            <Bell size={16} className="text-helios-solar" />
-                            Daily Summary Time
+        <div className="space-y-8" aria-live="polite">
+            {error && (
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error">
+                    {error}
+                </div>
+            )}
+
+            <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-helios-ink">Timing</h3>
+                <div className="space-y-1.5">
+                    <label htmlFor="notif-daily-summary" className="text-sm text-helios-slate">Daily summary time</label>
+                    <input
+                        id="notif-daily-summary"
+                        type="time"
+                        value={dailySummaryTime}
+                        onChange={(event) => setDailySummaryTime(event.target.value)}
+                        className={`${FIELD_CLASS} max-w-[10rem]`}
+                    />
+                    <p className="text-[13px] text-helios-slate">
+                        One send time for every target that has daily summaries turned on.
+                    </p>
+                </div>
+                <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-4">
+                        <div>
+                            <p className="text-sm font-medium text-helios-ink">Quiet hours</p>
+                            <p className="mt-0.5 text-[13px] text-helios-slate">
+                                Hold back non-critical notifications during this window.
+                            </p>
                         </div>
-                        <p className="mt-1 text-xs text-helios-slate">
-                            Daily summaries are opt-in per target, but they all use one global local-time send window.
-                        </p>
-                        <input
-                            type="time"
-                            value={dailySummaryTime}
-                            onChange={(event) => setDailySummaryTime(event.target.value)}
-                            className="mt-3 w-full max-w-xs bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
+                        <ToggleSwitch
+                            checked={quietHoursEnabled}
+                            onChange={setQuietHoursEnabled}
+                            label="Quiet hours"
                         />
                     </div>
-                    <div className="rounded-xl border border-helios-line/20 bg-helios-surface-soft p-4">
-                        <div className="flex items-center justify-between gap-4">
-                            <div>
-                                <div className="text-sm font-semibold text-helios-ink">Quiet Hours</div>
-                                <p className="mt-1 text-xs text-helios-slate">
-                                    Suppress non-critical notifications inside a local-time window.
-                                </p>
-                            </div>
-                            <label className="inline-flex items-center gap-2 text-sm text-helios-ink">
-                                <input
-                                    type="checkbox"
-                                    checked={quietHoursEnabled}
-                                    onChange={(event) => setQuietHoursEnabled(event.target.checked)}
-                                />
-                                Enabled
-                            </label>
+                    <div className="grid max-w-sm grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                            <label htmlFor="notif-quiet-start" className="text-sm text-helios-slate">Start</label>
+                            <input
+                                id="notif-quiet-start"
+                                type="time"
+                                value={quietHoursStart}
+                                onChange={(event) => setQuietHoursStart(event.target.value)}
+                                disabled={!quietHoursEnabled}
+                                className={FIELD_CLASS}
+                            />
                         </div>
-                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
-                            <div>
-                                <label className="block text-xs font-medium text-helios-slate mb-1">Start</label>
-                                <input
-                                    type="time"
-                                    value={quietHoursStart}
-                                    onChange={(event) => setQuietHoursStart(event.target.value)}
-                                    disabled={!quietHoursEnabled}
-                                    className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink disabled:opacity-60"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-medium text-helios-slate mb-1">End</label>
-                                <input
-                                    type="time"
-                                    value={quietHoursEnd}
-                                    onChange={(event) => setQuietHoursEnd(event.target.value)}
-                                    disabled={!quietHoursEnabled}
-                                    className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink disabled:opacity-60"
-                                />
-                            </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="notif-quiet-end" className="text-sm text-helios-slate">End</label>
+                            <input
+                                id="notif-quiet-end"
+                                type="time"
+                                value={quietHoursEnd}
+                                onChange={(event) => setQuietHoursEnd(event.target.value)}
+                                disabled={!quietHoursEnabled}
+                                className={FIELD_CLASS}
+                            />
                         </div>
                     </div>
                 </div>
@@ -362,296 +365,283 @@ export default function NotificationSettings() {
                     onClick={() => void saveNotificationSettings()}
                     disabled={savingSchedule}
                 >
-                    {savingSchedule ? "Saving..." : "Save Schedule Settings"}
+                    {savingSchedule ? "Saving..." : "Save timing"}
                 </Button>
-            </div>
+            </section>
 
-            <div className="flex justify-end">
-                <button
-                    onClick={() => setShowForm((current) => !current)}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-helios-surface border border-helios-line/30 hover:bg-helios-surface-soft text-helios-ink rounded-lg text-xs font-medium transition-colors"
-                >
-                    <Plus size={14} />
-                    {showForm ? "Cancel" : "Add Target"}
-                </button>
-            </div>
-
-            {error && (
-                <div className="p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
-                    {error}
+            <section className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                    <h3 className="text-sm font-semibold text-helios-ink">Targets</h3>
+                    <button
+                        type="button"
+                        onClick={() => setShowForm((current) => !current)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink transition-colors hover:bg-helios-surface-soft"
+                    >
+                        {!showForm && <Plus size={14} />}
+                        {showForm ? "Cancel" : "Add target"}
+                    </button>
                 </div>
-            )}
 
-            {showForm && (
-                <form onSubmit={handleAdd} className="bg-helios-surface-soft p-4 rounded-xl space-y-4 border border-helios-line/20 mb-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">Name</label>
-                            <input
-                                value={draftName}
-                                onChange={(event) => setDraftName(event.target.value)}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
-                                placeholder="My Discord"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">Type</label>
-                            <select
-                                value={draftType}
-                                onChange={(event) => {
-                                    const nextType = event.target.value as NotificationTargetType;
-                                    setDraftType(nextType);
-                                    setDraftConfig(defaultConfigForType(nextType));
-                                }}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
-                            >
-                                {TARGET_TYPES.map((type) => (
-                                    <option key={type.value} value={type.value}>
-                                        {type.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    {draftType === "discord_webhook" && (
-                        <TextField
-                            label="Webhook URL"
-                            value={String(draftConfig.webhook_url ?? "")}
-                            onChange={(value) => setConfigField("webhook_url", value)}
-                            placeholder="https://discord.com/api/webhooks/..."
-                        />
-                    )}
-
-                    {draftType === "discord_bot" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="Bot Token"
-                                value={String(draftConfig.bot_token ?? "")}
-                                onChange={(value) => setConfigField("bot_token", value)}
-                                placeholder="Discord bot token"
-                            />
-                            <TextField
-                                label="Channel ID"
-                                value={String(draftConfig.channel_id ?? "")}
-                                onChange={(value) => setConfigField("channel_id", value)}
-                                placeholder="123456789012345678"
-                            />
-                        </div>
-                    )}
-
-                    {draftType === "gotify" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="Server URL"
-                                value={String(draftConfig.server_url ?? "")}
-                                onChange={(value) => setConfigField("server_url", value)}
-                                placeholder="https://gotify.example.com/message"
-                            />
-                            <TextField
-                                label="App Token"
-                                value={String(draftConfig.app_token ?? "")}
-                                onChange={(value) => setConfigField("app_token", value)}
-                                placeholder="Gotify app token"
-                            />
-                        </div>
-                    )}
-
-                    {draftType === "ntfy" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="Server URL"
-                                value={String(draftConfig.server_url ?? "")}
-                                onChange={(value) => setConfigField("server_url", value)}
-                                placeholder="https://ntfy.sh"
-                            />
-                            <TextField
-                                label="Topic"
-                                value={String(draftConfig.topic ?? "")}
-                                onChange={(value) => setConfigField("topic", value)}
-                                placeholder="alchemist-alerts"
-                            />
-                            <TextField
-                                label="Access Token (Optional)"
-                                value={String(draftConfig.access_token ?? "")}
-                                onChange={(value) => setConfigField("access_token", value)}
-                                placeholder="ntfy access token"
-                            />
-                        </div>
-                    )}
-
-                    {draftType === "webhook" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="Endpoint URL"
-                                value={String(draftConfig.url ?? "")}
-                                onChange={(value) => setConfigField("url", value)}
-                                placeholder="https://example.com/webhook"
-                            />
-                            <TextField
-                                label="Bearer Token (Optional)"
-                                value={String(draftConfig.auth_token ?? "")}
-                                onChange={(value) => setConfigField("auth_token", value)}
-                                placeholder="Bearer token"
-                            />
-                        </div>
-                    )}
-
-                    {draftType === "telegram" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="Bot Token"
-                                value={String(draftConfig.bot_token ?? "")}
-                                onChange={(value) => setConfigField("bot_token", value)}
-                                placeholder="Telegram bot token"
-                            />
-                            <TextField
-                                label="Chat ID"
-                                value={String(draftConfig.chat_id ?? "")}
-                                onChange={(value) => setConfigField("chat_id", value)}
-                                placeholder="Telegram chat ID"
-                            />
-                        </div>
-                    )}
-
-                    {draftType === "email" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextField
-                                label="SMTP Host"
-                                value={String(draftConfig.smtp_host ?? "")}
-                                onChange={(value) => setConfigField("smtp_host", value)}
-                                placeholder="smtp.example.com"
-                            />
-                            <TextField
-                                label="SMTP Port"
-                                value={String(draftConfig.smtp_port ?? 587)}
-                                onChange={(value) => setConfigField("smtp_port", Number(value))}
-                                placeholder="587"
-                            />
-                            <TextField
-                                label="Username"
-                                value={String(draftConfig.username ?? "")}
-                                onChange={(value) => setConfigField("username", value)}
-                                placeholder="Optional"
-                            />
-                            <TextField
-                                label="Password"
-                                value={String(draftConfig.password ?? "")}
-                                onChange={(value) => setConfigField("password", value)}
-                                placeholder="Optional"
-                            />
-                            <TextField
-                                label="From Address"
-                                value={String(draftConfig.from_address ?? "")}
-                                onChange={(value) => setConfigField("from_address", value)}
-                                placeholder="alchemist@example.com"
-                            />
-                            <TextField
-                                label="To Addresses"
-                                value={Array.isArray(draftConfig.to_addresses) ? String((draftConfig.to_addresses as string[]).join(", ")) : ""}
-                                onChange={(value) =>
-                                    setConfigField(
-                                        "to_addresses",
-                                        value
-                                            .split(",")
-                                            .map((candidate) => candidate.trim())
-                                            .filter(Boolean),
-                                    )
-                                }
-                                placeholder="ops@example.com, alerts@example.com"
-                            />
-                            <div>
-                                <label className="block text-xs font-medium text-helios-slate mb-1">Security</label>
+                {showForm && (
+                    <form onSubmit={handleAdd} className="space-y-4 border-b border-helios-line/20 pb-6">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="notif-target-name" className="text-sm text-helios-slate">Name</label>
+                                <input
+                                    id="notif-target-name"
+                                    value={draftName}
+                                    onChange={(event) => setDraftName(event.target.value)}
+                                    className={FIELD_CLASS}
+                                    placeholder="My Discord"
+                                    required
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="notif-target-type" className="text-sm text-helios-slate">Type</label>
                                 <select
-                                    value={String(draftConfig.security ?? "starttls")}
-                                    onChange={(event) => setConfigField("security", event.target.value)}
-                                    className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
+                                    id="notif-target-type"
+                                    value={draftType}
+                                    onChange={(event) => {
+                                        const nextType = event.target.value as NotificationTargetType;
+                                        setDraftType(nextType);
+                                        setDraftConfig(defaultConfigForType(nextType));
+                                    }}
+                                    className={FIELD_CLASS}
                                 >
-                                    <option value="starttls">STARTTLS</option>
-                                    <option value="tls">TLS / SMTPS</option>
-                                    <option value="none">None</option>
+                                    {TARGET_TYPES.map((type) => (
+                                        <option key={type.value} value={type.value}>
+                                            {type.label}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
                         </div>
-                    )}
 
-                    <div>
-                        <label className="block text-xs font-medium text-helios-slate mb-2">Events</label>
-                        <div className="flex gap-2 flex-wrap">
-                            {EVENT_OPTIONS.map((evt) => (
-                                <button
-                                    key={evt}
-                                    type="button"
-                                    onClick={() => toggleEvent(evt)}
-                                    className={`rounded-full border px-3 py-2 text-xs font-semibold transition-all ${
-                                        draftEvents.includes(evt)
-                                            ? "border-helios-solar bg-helios-solar/10 text-helios-ink"
-                                            : "border-helios-line/20 text-helios-slate"
-                                    }`}
-                                >
-                                    {evt}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+                        {draftType === "discord_webhook" && (
+                            <TextField
+                                label="Webhook URL"
+                                value={String(draftConfig.webhook_url ?? "")}
+                                onChange={(value) => setConfigField("webhook_url", value)}
+                                placeholder="https://discord.com/api/webhooks/..."
+                            />
+                        )}
 
-                    <button type="submit" className="w-full bg-helios-solar text-helios-main font-bold py-2 rounded-lg hover:opacity-90 transition-opacity">
-                        Save Target
-                    </button>
-                </form>
-            )}
+                        {draftType === "discord_bot" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="Bot token"
+                                    value={String(draftConfig.bot_token ?? "")}
+                                    onChange={(value) => setConfigField("bot_token", value)}
+                                    placeholder="Discord bot token"
+                                />
+                                <TextField
+                                    label="Channel ID"
+                                    value={String(draftConfig.channel_id ?? "")}
+                                    onChange={(value) => setConfigField("channel_id", value)}
+                                    placeholder="123456789012345678"
+                                />
+                            </div>
+                        )}
 
-            {loading ? (
-                <SkeletonList count={3} itemClassName="h-16 w-full" />
-            ) : (
-                <div className="space-y-3">
-                    {targets.map((target) => (
-                        <div key={target.id} className="flex items-center justify-between p-4 bg-helios-surface border border-helios-line/10 rounded-xl group/item">
-                            <div className="flex items-center gap-4">
-                                <div className="p-2 bg-helios-surface-soft rounded-lg text-helios-slate">
-                                    <Bell size={18} />
-                                </div>
-                                <div className="min-w-0">
-                                    <h3 className="font-bold text-sm text-helios-ink">{target.name}</h3>
-                                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                        <span className="text-xs font-medium text-helios-slate bg-helios-surface-soft px-1.5 rounded">
-                                            {target.target_type}
-                                        </span>
-                                        <span className="text-xs text-helios-slate break-all">
-                                            {targetSummary(target)}
-                                        </span>
-                                    </div>
-                                    <div className="mt-2 flex flex-wrap gap-2">
-                                        {target.events.map((eventName) => (
-                                            <span key={eventName} className="rounded-full border border-helios-line/20 px-2 py-0.5 text-xs text-helios-slate">
-                                                {eventName}
-                                            </span>
-                                        ))}
-                                    </div>
+                        {draftType === "gotify" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="Server URL"
+                                    value={String(draftConfig.server_url ?? "")}
+                                    onChange={(value) => setConfigField("server_url", value)}
+                                    placeholder="https://gotify.example.com/message"
+                                />
+                                <TextField
+                                    label="App token"
+                                    value={String(draftConfig.app_token ?? "")}
+                                    onChange={(value) => setConfigField("app_token", value)}
+                                    placeholder="Gotify app token"
+                                />
+                            </div>
+                        )}
+
+                        {draftType === "ntfy" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="Server URL"
+                                    value={String(draftConfig.server_url ?? "")}
+                                    onChange={(value) => setConfigField("server_url", value)}
+                                    placeholder="https://ntfy.sh"
+                                />
+                                <TextField
+                                    label="Topic"
+                                    value={String(draftConfig.topic ?? "")}
+                                    onChange={(value) => setConfigField("topic", value)}
+                                    placeholder="alchemist-alerts"
+                                />
+                                <TextField
+                                    label="Access token (optional)"
+                                    value={String(draftConfig.access_token ?? "")}
+                                    onChange={(value) => setConfigField("access_token", value)}
+                                    placeholder="ntfy access token"
+                                />
+                            </div>
+                        )}
+
+                        {draftType === "webhook" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="Endpoint URL"
+                                    value={String(draftConfig.url ?? "")}
+                                    onChange={(value) => setConfigField("url", value)}
+                                    placeholder="https://example.com/webhook"
+                                />
+                                <TextField
+                                    label="Bearer token (optional)"
+                                    value={String(draftConfig.auth_token ?? "")}
+                                    onChange={(value) => setConfigField("auth_token", value)}
+                                    placeholder="Bearer token"
+                                />
+                            </div>
+                        )}
+
+                        {draftType === "telegram" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="Bot token"
+                                    value={String(draftConfig.bot_token ?? "")}
+                                    onChange={(value) => setConfigField("bot_token", value)}
+                                    placeholder="Telegram bot token"
+                                />
+                                <TextField
+                                    label="Chat ID"
+                                    value={String(draftConfig.chat_id ?? "")}
+                                    onChange={(value) => setConfigField("chat_id", value)}
+                                    placeholder="Telegram chat ID"
+                                />
+                            </div>
+                        )}
+
+                        {draftType === "email" && (
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <TextField
+                                    label="SMTP host"
+                                    value={String(draftConfig.smtp_host ?? "")}
+                                    onChange={(value) => setConfigField("smtp_host", value)}
+                                    placeholder="smtp.example.com"
+                                />
+                                <TextField
+                                    label="SMTP port"
+                                    value={String(draftConfig.smtp_port ?? 587)}
+                                    onChange={(value) => setConfigField("smtp_port", Number(value))}
+                                    placeholder="587"
+                                />
+                                <TextField
+                                    label="Username"
+                                    value={String(draftConfig.username ?? "")}
+                                    onChange={(value) => setConfigField("username", value)}
+                                    placeholder="Optional"
+                                />
+                                <TextField
+                                    label="Password"
+                                    value={String(draftConfig.password ?? "")}
+                                    onChange={(value) => setConfigField("password", value)}
+                                    placeholder="Optional"
+                                />
+                                <TextField
+                                    label="From address"
+                                    value={String(draftConfig.from_address ?? "")}
+                                    onChange={(value) => setConfigField("from_address", value)}
+                                    placeholder="alchemist@example.com"
+                                />
+                                <TextField
+                                    label="To addresses"
+                                    value={Array.isArray(draftConfig.to_addresses) ? String((draftConfig.to_addresses as string[]).join(", ")) : ""}
+                                    onChange={(value) =>
+                                        setConfigField(
+                                            "to_addresses",
+                                            value
+                                                .split(",")
+                                                .map((candidate) => candidate.trim())
+                                                .filter(Boolean),
+                                        )
+                                    }
+                                    placeholder="ops@example.com, alerts@example.com"
+                                />
+                                <div className="space-y-1.5">
+                                    <label htmlFor="notif-email-security" className="text-sm text-helios-slate">Security</label>
+                                    <select
+                                        id="notif-email-security"
+                                        value={String(draftConfig.security ?? "starttls")}
+                                        onChange={(event) => setConfigField("security", event.target.value)}
+                                        className={FIELD_CLASS}
+                                    >
+                                        <option value="starttls">STARTTLS</option>
+                                        <option value="tls">TLS / SMTPS</option>
+                                        <option value="none">None</option>
+                                    </select>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <button
-                                    onClick={() => void handleTest(target)}
-                                    disabled={testingId === target.id}
-                                    className="p-2 text-helios-slate hover:text-helios-solar hover:bg-helios-solar/10 rounded-lg transition-colors"
-                                    title="Test Notification"
-                                >
-                                    <Zap size={16} className={testingId === target.id ? "animate-pulse" : ""} />
-                                </button>
-                                <button
-                                    onClick={() => setPendingDeleteId(target.id)}
-                                    className="p-2 text-helios-slate hover:text-status-error hover:bg-status-error/10 rounded-lg transition-colors"
-                                    aria-label={`Delete notification target ${target.name}`}
-                                >
-                                    <Trash2 size={16} />
-                                </button>
+                        )}
+
+                        <fieldset className="space-y-2">
+                            <legend className="text-sm text-helios-slate">Events</legend>
+                            <div className="flex flex-wrap gap-x-5 gap-y-2">
+                                {EVENT_OPTIONS.map((evt) => (
+                                    <label key={evt} className="inline-flex items-center gap-2 font-mono text-[13px] text-helios-ink">
+                                        <input
+                                            type="checkbox"
+                                            checked={draftEvents.includes(evt)}
+                                            onChange={() => toggleEvent(evt)}
+                                            className="accent-helios-solar"
+                                        />
+                                        {evt}
+                                    </label>
+                                ))}
                             </div>
-                        </div>
-                    ))}
-                </div>
-            )}
+                        </fieldset>
+
+                        <Button type="submit">Save target</Button>
+                    </form>
+                )}
+
+                {loading ? (
+                    <SkeletonList count={3} itemClassName="h-16 w-full" />
+                ) : targets.length === 0 ? (
+                    <p className="text-sm text-helios-slate">No targets yet.</p>
+                ) : (
+                    <ul className="divide-y divide-helios-line/20 rounded-md border border-helios-line/30">
+                        {targets.map((target) => (
+                            <li key={target.id} className="flex items-start justify-between gap-4 px-4 py-3">
+                                <div className="min-w-0 space-y-0.5">
+                                    <p className="text-sm font-medium text-helios-ink">{target.name}</p>
+                                    <p className="break-all text-[13px] text-helios-slate">
+                                        {TARGET_TYPES.find((type) => type.value === target.target_type)?.label ?? target.target_type}
+                                        {targetSummary(target) ? ` · ${targetSummary(target)}` : ""}
+                                    </p>
+                                    <p className="font-mono text-xs text-helios-slate">
+                                        {target.events.join(", ")}
+                                    </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleTest(target)}
+                                        disabled={testingId === target.id}
+                                        className="rounded-md px-2.5 py-1.5 text-sm text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-helios-ink disabled:opacity-60"
+                                        title="Test notification"
+                                    >
+                                        {testingId === target.id ? "Sending..." : "Test"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPendingDeleteId(target.id)}
+                                        className="rounded-md p-2 text-helios-slate transition-colors hover:bg-helios-surface-soft hover:text-status-error"
+                                        aria-label={`Delete notification target ${target.name}`}
+                                    >
+                                        <Trash2 size={15} />
+                                    </button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
 
             <ConfirmDialog
                 open={pendingDeleteId !== null}
@@ -669,6 +659,9 @@ export default function NotificationSettings() {
     );
 }
 
+const FIELD_CLASS =
+    "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar disabled:opacity-60";
+
 function TextField({
     label,
     value,
@@ -680,13 +673,15 @@ function TextField({
     onChange: (value: string) => void;
     placeholder: string;
 }) {
+    const id = useId();
     return (
-        <div>
-            <label className="block text-xs font-medium text-helios-slate mb-1">{label}</label>
+        <div className="space-y-1.5">
+            <label htmlFor={id} className="text-sm text-helios-slate">{label}</label>
             <input
+                id={id}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
-                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
+                className={FIELD_CLASS}
                 placeholder={placeholder}
             />
         </div>

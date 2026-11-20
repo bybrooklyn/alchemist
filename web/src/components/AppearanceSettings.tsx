@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-    Palette,
-    AlertCircle,
-    CheckCircle2,
-    Loader2
-} from "lucide-react";
+import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { apiAction, apiJson } from "../lib/api";
 import { applyRootTheme, cacheTheme, getRootTheme, resolveThemeId } from "../lib/theme";
 import { cn } from "../lib/cn";
@@ -18,7 +13,7 @@ interface Theme {
 interface ThemeCategory {
     id: string;
     label: string;
-    icon?: React.ReactNode;
+
     themes: Theme[];
 }
 
@@ -81,7 +76,7 @@ const THEME_CATEGORIES: ThemeCategory[] = [
         themes: [
             {
                 id: "deep-blue",
-                name: "Deep Blue",
+                name: "Deep blue",
                 description: "Navy with a blue accent.",
             },
             {
@@ -111,7 +106,7 @@ const THEME_CATEGORIES: ThemeCategory[] = [
             },
             {
                 id: "mint-night",
-                name: "Mint Night",
+                name: "Mint night",
                 description: "Dark green with a mint accent.",
             },
             {
@@ -317,107 +312,62 @@ export default function AppearanceSettings() {
     );
 
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex items-center justify-between pb-2 border-b border-helios-line/10">
-                <div>
-                    <h3 className="text-base font-bold text-helios-ink tracking-tight">Color Profiles</h3>
-                    <p className="text-xs text-helios-slate mt-0.5">Customize the interface aesthetic across all your devices.</p>
-                </div>
-                <div className="p-2 bg-helios-solar/10 rounded-xl text-helios-solar">
-                    <Palette size={20} />
-                </div>
-            </div>
-
+        <div className="space-y-8">
             {error && (
-                <div className="py-2.5 px-4 rounded-lg flex items-center gap-2 border border-status-error/20 bg-status-error/10 text-status-error">
+                <div className="flex items-center gap-2 rounded-md border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error">
                     <AlertCircle size={16} />
-                    <span className="text-xs font-semibold">{error}</span>
+                    <span>{error}</span>
                 </div>
             )}
 
-            <div className="flex flex-col gap-10">
-                {THEME_CATEGORIES.map((category) => (
-                    <div key={category.id} className="flex flex-col gap-4">
-                        <div className="flex items-center gap-2 px-1">
-                            {category.icon}
-                            <h4 className="text-xs font-medium text-helios-slate/60">
-                                {category.label}
-                            </h4>
-                        </div>
+            {THEME_CATEGORIES.map((category) => (
+                <section key={category.id} className="space-y-3">
+                    <h3 className="text-sm font-semibold text-helios-ink">{category.label}</h3>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {category.themes.map((theme) => {
+                            const isActive = theme.id === activeThemeId;
+                            const isSaving = savingThemeId === theme.id;
 
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            {category.themes.map((theme) => {
-                                const isActive = theme.id === activeThemeId;
-                                const isSaving = savingThemeId === theme.id;
-
-                                return (
-                                    <button
-                                        key={theme.id}
-                                        onClick={() => handleSelect(theme.id)}
-                                        disabled={Boolean(savingThemeId)}
-                                        className={cn(
-                                            "group relative flex flex-col items-start gap-4 rounded-lg border p-4 text-left transition-all duration-300 outline-none",
-                                            isActive
-                                                ? "border-helios-solar bg-helios-solar/10 shadow-[0_0_20px_rgba(var(--accent-primary),0.12)] ring-1 ring-helios-solar/30"
-                                                : "border-helios-line/40 bg-helios-surface/80 hover:border-helios-solar/40 hover:bg-helios-surface hover:shadow-xl hover:shadow-black/10"
-                                        )}
+                            return (
+                                <button
+                                    key={theme.id}
+                                    type="button"
+                                    onClick={() => handleSelect(theme.id)}
+                                    disabled={Boolean(savingThemeId)}
+                                    aria-pressed={isActive}
+                                    className={cn(
+                                        "flex items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors outline-none focus-visible:border-helios-solar",
+                                        isActive
+                                            ? "border-helios-solar"
+                                            : "border-helios-line/30 hover:bg-helios-surface-soft"
+                                    )}
+                                >
+                                    <span
+                                        aria-hidden
+                                        data-color-profile={theme.id}
+                                        className="relative flex h-8 w-8 shrink-0 items-end overflow-hidden rounded border border-helios-line/30"
+                                        style={{ backgroundColor: "rgb(var(--bg-main))" }}
                                     >
-                                        <div className="flex w-full items-center justify-between gap-3">
-                                            <div
-                                                className="h-12 w-12 rounded-lg border border-white/10 shadow-inner flex-shrink-0 flex items-center justify-center relative overflow-hidden"
-                                                data-color-profile={theme.id}
-                                                style={{
-                                                    background: `linear-gradient(140deg, rgb(var(--bg-main)), rgb(var(--bg-panel)))`,
-                                                }}
-                                            >
-                                                <div
-                                                    className="absolute inset-0 opacity-30"
-                                                    style={{
-                                                        background: `linear-gradient(to bottom right, rgb(var(--accent-primary)), transparent)`
-                                                    }}
-                                                />
-                                                <div
-                                                    className="relative z-10 w-3 h-3 rounded-full shadow-[0_0_10px_rgb(var(--accent-primary))]"
-                                                    style={{ backgroundColor: `rgb(var(--accent-primary))` }}
-                                                />
-                                            </div>
-
-                                            {isSaving && (
-                                                <Loader2 size={16} className="animate-spin text-helios-solar" />
-                                            )}
-                                        </div>
-
-                                        <div className="flex flex-col gap-1 min-w-0">
-                                            <span className={cn(
-                                                "text-sm font-bold tracking-tight",
-                                                isActive ? 'text-helios-ink' : 'text-helios-ink/90'
-                                            )}>
-                                                {theme.name}
-                                            </span>
-                                            <span className="text-xs text-helios-slate font-medium leading-relaxed opacity-70">
-                                                {theme.description}
-                                            </span>
-                                        </div>
-
-                                        <div className="mt-1 flex w-full gap-1.5 opacity-40 transition-opacity group-hover:opacity-80" data-color-profile={theme.id}>
-                                            <div className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: 'rgb(var(--accent-primary))' }} />
-                                            <div className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: 'rgb(var(--accent-secondary))' }} />
-                                            <div className="h-1.5 flex-1 rounded-full opacity-40" style={{ backgroundColor: 'rgb(var(--accent-primary))' }} />
-                                        </div>
-
-                                        {isActive && (
-                                            <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-helios-solar text-helios-mist px-2.5 py-1 rounded-full shadow">
-                                                <CheckCircle2 size={12} />
-                                                <span className="text-xs font-medium">Active</span>
-                                            </div>
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                        <span
+                                            className="h-2 w-full"
+                                            style={{ backgroundColor: "rgb(var(--accent-primary))" }}
+                                        />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-sm font-medium text-helios-ink">{theme.name}</span>
+                                        <span className="block truncate text-[13px] text-helios-slate">{theme.description}</span>
+                                    </span>
+                                    {isSaving ? (
+                                        <Loader2 size={16} className="shrink-0 animate-spin text-helios-slate" />
+                                    ) : isActive ? (
+                                        <Check size={16} className="shrink-0 text-helios-solar" aria-label="Active" />
+                                    ) : null}
+                                </button>
+                            );
+                        })}
                     </div>
-                ))}
-            </div>
+                </section>
+            ))}
         </div>
     );
 }

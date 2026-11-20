@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Clock, Plus, Trash2, Calendar } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -95,128 +95,132 @@ export default function ScheduleSettings() {
         }
     };
 
+    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 font-mono text-sm text-helios-ink outline-none focus:border-helios-solar";
+
     return (
-        <div className="space-y-6" aria-live="polite">
-            <div className="flex justify-end mb-6">
-                <button
-                    onClick={() => setShowForm(!showForm)}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-helios-surface border border-helios-line/30 hover:bg-helios-surface-soft text-helios-ink rounded-lg text-xs font-medium transition-colors"
-                >
-                    <Plus size={14} />
-                    {showForm ? "Cancel" : "Add Schedule"}
-                </button>
-            </div>
-
-            {error && (
-                <div className="p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
-                    {error}
-                </div>
-            )}
-
-            {loading ? (
-                <div className="text-sm text-helios-slate animate-pulse">Loading schedules…</div>
-            ) : windows.length > 0 ? (
-                <div className="p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl mb-4">
-                    <p className="text-xs text-yellow-600 dark:text-yellow-400 font-medium flex items-center gap-2">
-                        <Calendar size={14} />
-                        Processing is restricted to the windows below. Outside these times, the engine will pause automatically.
-                    </p>
-                </div>
-            ) : (
-                <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-xl mb-4">
-                    <p className="text-xs text-green-600 dark:text-green-400 font-medium flex items-center gap-2">
-                        <Clock size={14} />
-                        No schedules active. Processing is allowed 24/7.
-                    </p>
-                </div>
-            )}
-
-            {showForm && (
-                <form onSubmit={handleAdd} className="bg-helios-surface-soft p-4 rounded-xl space-y-4 border border-helios-line/20 mb-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">Start Time</label>
-                            <input
-                                type="time"
-                                value={newStart}
-                                onChange={e => setNewStart(e.target.value)}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink font-mono"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">End Time</label>
-                            <input
-                                type="time"
-                                value={newEnd}
-                                onChange={e => setNewEnd(e.target.value)}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink font-mono"
-                                required
-                            />
-                        </div>
+        <div className="space-y-8" aria-live="polite">
+            <section className="space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                        <h3 className="text-sm font-semibold text-helios-ink">Processing windows</h3>
+                        {!loading && (
+                            <p className="text-[13px] text-helios-slate">
+                                {windows.length > 0
+                                    ? "Jobs only run inside these windows. The engine pauses outside them."
+                                    : "No schedules active. Processing is allowed 24/7."}
+                            </p>
+                        )}
                     </div>
-
-                    <div>
-                        <label className="block text-xs font-medium text-helios-slate mb-2">Days</label>
-                        <div className="flex gap-2 flex-wrap">
-                            {DAYS.map((day, idx) => (
-                                <button
-                                    key={day}
-                                    type="button"
-                                    onClick={() => toggleDay(idx)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                                        selectedDays.includes(idx)
-                                            ? "bg-helios-solar text-helios-main"
-                                            : "bg-helios-surface border border-helios-line/30 text-helios-slate hover:bg-helios-surface-soft"
-                                    }`}
-                                >
-                                    {day}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <button type="submit" className="w-full bg-helios-solar text-helios-main font-bold py-2 rounded-lg hover:opacity-90 transition-opacity">
-                        Save Schedule
+                    <button
+                        type="button"
+                        onClick={() => setShowForm(!showForm)}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-helios-line/30 px-3 py-1.5 text-sm text-helios-ink hover:bg-helios-surface-soft"
+                    >
+                        {showForm ? <X size={14} /> : <Plus size={14} />}
+                        {showForm ? "Cancel" : "Add schedule"}
                     </button>
-                </form>
-            )}
+                </div>
 
-            <div className="space-y-3">
-                {windows.map(win => (
-                    <div key={win.id} className="flex items-center justify-between p-4 bg-helios-surface border border-helios-line/10 rounded-xl">
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <span className="text-xl font-mono font-bold text-helios-ink">
-                                    {win.start_time} - {win.end_time}
-                                </span>
-                                {win.enabled ? (
-                                    <span className="text-xs font-medium text-status-success bg-status-success/10 px-2 py-0.5 rounded-full">Active</span>
-                                ) : (
-                                    <span className="text-xs font-medium text-status-error bg-status-error/10 px-2 py-0.5 rounded-full">Disabled</span>
-                                )}
+                {error && (
+                    <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
+                        {error}
+                    </div>
+                )}
+
+                {loading && <div className="text-sm text-helios-slate">Loading schedules…</div>}
+
+                {showForm && (
+                    <form onSubmit={handleAdd} className="space-y-4 border-y border-helios-line/20 py-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="schedule-start" className="block text-sm text-helios-slate">Start time</label>
+                                <input
+                                    id="schedule-start"
+                                    type="time"
+                                    value={newStart}
+                                    onChange={e => setNewStart(e.target.value)}
+                                    className={fieldClass}
+                                    required
+                                />
                             </div>
-                            <div className="flex gap-1 mt-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="schedule-end" className="block text-sm text-helios-slate">End time</label>
+                                <input
+                                    id="schedule-end"
+                                    type="time"
+                                    value={newEnd}
+                                    onChange={e => setNewEnd(e.target.value)}
+                                    className={fieldClass}
+                                    required
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <p id="schedule-days-label" className="text-sm text-helios-slate">Days</p>
+                            <div role="group" aria-labelledby="schedule-days-label" className="inline-flex flex-wrap rounded-md border border-helios-line/30 p-0.5">
                                 {DAYS.map((day, idx) => {
-                                    const active = parseDays(win.days_of_week).includes(idx);
+                                    const selected = selectedDays.includes(idx);
                                     return (
-                                        <span key={day} className={`text-xs font-bold px-1.5 rounded ${active ? "text-helios-solar bg-helios-solar/10" : "text-helios-slate/30"}`}>
+                                        <button
+                                            key={day}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() => toggleDay(idx)}
+                                            className={`rounded px-3 py-1.5 text-sm transition-colors ${
+                                                selected
+                                                    ? "bg-helios-surface-soft font-medium text-helios-ink"
+                                                    : "text-helios-slate hover:text-helios-ink"
+                                            }`}
+                                        >
                                             {day}
-                                        </span>
+                                        </button>
                                     );
                                 })}
                             </div>
                         </div>
-                        <button
-                            onClick={() => setPendingDeleteId(win.id)}
-                            className="p-2 text-helios-slate hover:text-status-error hover:bg-status-error/10 rounded-lg transition-colors"
-                            aria-label={`Delete schedule ${win.start_time}-${win.end_time}`}
-                        >
-                            <Trash2 size={16} />
-                        </button>
-                    </div>
-                ))}
-            </div>
+
+                        <div className="flex justify-end">
+                            <button type="submit" className="rounded-md bg-helios-solar px-4 py-2 text-sm font-medium text-helios-main hover:brightness-110">
+                                Save schedule
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {windows.length > 0 && (
+                    <ul className="divide-y divide-helios-line/20 border-y border-helios-line/20">
+                        {windows.map(win => {
+                            const days = parseDays(win.days_of_week);
+                            return (
+                                <li key={win.id} className="flex items-center justify-between gap-4 py-3">
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex items-center gap-3">
+                                            <span className="font-mono text-sm font-medium text-helios-ink">
+                                                {win.start_time} - {win.end_time}
+                                            </span>
+                                            <span className={`text-[13px] ${win.enabled ? "text-status-success" : "text-helios-slate"}`}>
+                                                {win.enabled ? "Active" : "Disabled"}
+                                            </span>
+                                        </div>
+                                        <p className="text-[13px] text-helios-slate">
+                                            {days.length === 7 ? "Every day" : DAYS.filter((_, idx) => days.includes(idx)).join(", ") || "No days"}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPendingDeleteId(win.id)}
+                                        className="rounded-md p-2 text-helios-slate transition-colors hover:bg-status-error/10 hover:text-status-error"
+                                        aria-label={`Delete schedule ${win.start_time}-${win.end_time}`}
+                                    >
+                                        <Trash2 size={16} />
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </section>
 
             <ConfirmDialog
                 open={pendingDeleteId !== null}

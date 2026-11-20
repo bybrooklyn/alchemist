@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { AlertTriangle, Save } from "lucide-react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
 import { showToast } from "../lib/toast";
 import Button from "./ui/Button";
@@ -64,125 +63,120 @@ export default function FileSettings() {
     };
 
     const impactRows = buildImpactRows(savedSettings, settings);
+    const fieldClass = "w-full rounded-md border border-helios-line/30 bg-helios-main px-3 py-2 text-sm text-helios-ink outline-none focus:border-helios-solar";
 
     return (
-        <div className="space-y-6" aria-live="polite">
+        <div className="space-y-8" aria-live="polite">
             {error && (
-                <div className="p-3 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-sm">
+                <div className="rounded-md border border-status-error/30 bg-status-error/10 px-4 py-3 text-sm text-status-error">
                     {error}
                 </div>
             )}
 
             {loading ? (
-                <div className="text-sm text-helios-slate animate-pulse">Loading settings…</div>
+                <div className="text-sm text-helios-slate">Loading settings…</div>
             ) : (
-                <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">Output Suffix</label>
-                            <input
-                                aria-label="Output Suffix"
-                                type="text"
-                                value={settings.output_suffix}
-                                onChange={e => setSettings({ ...settings, output_suffix: e.target.value })}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink font-mono"
-                                placeholder="-alchemist"
-                            />
-                            <p className="text-xs text-helios-slate mt-1">
-                                Appended to filename (e.g. video
-                                <span className="text-helios-solar">{settings.output_suffix}</span>.{settings.output_extension})
-                            </p>
-                        </div>
-                        <div>
-                            <label className="block text-xs font-medium text-helios-slate mb-1">Extension</label>
-                            <select
-                                aria-label="Extension"
-                                value={settings.output_extension}
-                                onChange={e => setSettings({ ...settings, output_extension: e.target.value })}
-                                className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink font-mono"
-                            >
-                                <option value="mkv">mkv</option>
-                                <option value="mp4">mp4</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-medium text-helios-slate mb-1">Output Root</label>
-                        <input
-                            aria-label="Output Root"
-                            type="text"
-                            value={settings.output_root ?? ""}
-                            onChange={e => setSettings({ ...settings, output_root: e.target.value || null })}
-                            className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink font-mono"
-                            placeholder="Optional mirrored output directory"
-                        />
-                        <p className="text-xs text-helios-slate mt-1">
-                            Leave blank to write alongside the source file. When set, Alchemist mirrors the source folder structure under this directory.
-                        </p>
-                    </div>
-
-                    <div>
-                        <label className="block text-xs font-medium text-helios-slate mb-1">Existing Output Policy</label>
-                        <select
-                            aria-label="Existing Output Policy"
-                            value={settings.replace_strategy}
-                            onChange={e => setSettings({ ...settings, replace_strategy: e.target.value })}
-                            className="w-full bg-helios-surface border border-helios-line/20 rounded p-2 text-sm text-helios-ink"
-                        >
-                            <option value="keep">Keep existing output</option>
-                            <option value="replace">Replace after verified success</option>
-                        </select>
-                        <p className="text-xs text-helios-slate mt-1">
-                            Replace mode now encodes to a temp file first and only promotes it after all verification gates pass.
-                        </p>
-                    </div>
-
-                    <div className="p-4 bg-status-error/5 border border-status-error/20 rounded-lg space-y-3">
-                        <div className="flex items-start gap-3">
-                            <AlertTriangle className="text-status-error shrink-0 mt-0.5" size={16} />
-                            <div className="flex-1">
-                                <h3 className="text-sm font-bold text-status-error">Destructive Policy</h3>
-                                <p className="text-xs text-helios-slate mt-1 mb-3">
-                                    Enabling "Delete Source" will permanently remove the original file after a successful transcode. This action cannot be undone.
+                <>
+                    <section className="space-y-4">
+                        <h3 className="text-sm font-semibold text-helios-ink">Output names</h3>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="files-output-suffix" className="block text-sm text-helios-slate">Output suffix</label>
+                                <input
+                                    id="files-output-suffix"
+                                    type="text"
+                                    value={settings.output_suffix}
+                                    onChange={e => setSettings({ ...settings, output_suffix: e.target.value })}
+                                    className={`${fieldClass} font-mono`}
+                                    placeholder="-alchemist"
+                                />
+                                <p className="text-[13px] text-helios-slate">
+                                    e.g. video<span className="text-helios-ink">{settings.output_suffix}</span>.{settings.output_extension}
                                 </p>
-                                <label className="flex items-center gap-2 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={settings.delete_source}
-                                        onChange={e => setSettings({ ...settings, delete_source: e.target.checked })}
-                                        className="rounded border-status-error/30 text-status-error focus:ring-status-error bg-status-error/10"
-                                    />
-                                    <span className="text-sm font-medium text-helios-ink">Delete source file after success</span>
-                                </label>
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="files-output-extension" className="block text-sm text-helios-slate">Extension</label>
+                                <select
+                                    id="files-output-extension"
+                                    value={settings.output_extension}
+                                    onChange={e => setSettings({ ...settings, output_extension: e.target.value })}
+                                    className={`${fieldClass} font-mono`}
+                                >
+                                    <option value="mkv">mkv</option>
+                                    <option value="mp4">mp4</option>
+                                </select>
                             </div>
                         </div>
-                    </div>
+                    </section>
 
-                    <section
-                        aria-labelledby="file-settings-impact-title"
-                        className="rounded-lg border border-helios-line/20 bg-helios-surface/70 p-4"
-                    >
-                        <h3 id="file-settings-impact-title" className="text-sm font-bold text-helios-ink">
+                    <section className="space-y-4">
+                        <h3 className="text-sm font-semibold text-helios-ink">Where outputs go</h3>
+                        <div className="space-y-1.5">
+                            <label htmlFor="files-output-root" className="block text-sm text-helios-slate">Output root</label>
+                            <input
+                                id="files-output-root"
+                                type="text"
+                                value={settings.output_root ?? ""}
+                                onChange={e => setSettings({ ...settings, output_root: e.target.value || null })}
+                                className={`${fieldClass} font-mono`}
+                                placeholder="Optional mirrored output directory"
+                            />
+                            <p className="text-[13px] text-helios-slate">
+                                Leave blank to write next to the source. When set, the source folder layout is mirrored here.
+                            </p>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="files-replace-strategy" className="block text-sm text-helios-slate">Existing output policy</label>
+                            <select
+                                id="files-replace-strategy"
+                                value={settings.replace_strategy}
+                                onChange={e => setSettings({ ...settings, replace_strategy: e.target.value })}
+                                className={fieldClass}
+                            >
+                                <option value="keep">Keep existing output</option>
+                                <option value="replace">Replace after verified success</option>
+                            </select>
+                            <p className="text-[13px] text-helios-slate">
+                                Replace writes to a temporary file and swaps it in only after every check passes.
+                            </p>
+                        </div>
+                    </section>
+
+                    <section className="space-y-3">
+                        <h3 className="text-sm font-semibold text-helios-ink">Source files</h3>
+                        <label className="flex cursor-pointer items-start gap-3">
+                            <input
+                                type="checkbox"
+                                checked={settings.delete_source}
+                                onChange={e => setSettings({ ...settings, delete_source: e.target.checked })}
+                                className="mt-0.5 rounded border-helios-line/30 accent-helios-solar"
+                            />
+                            <span>
+                                <span className="block text-sm font-medium text-helios-ink">Delete source file after success</span>
+                                <span className="mt-0.5 block text-[13px] text-status-error">
+                                    The original is removed for good once the output passes its checks. This cannot be undone.
+                                </span>
+                            </span>
+                        </label>
+                    </section>
+
+                    <section aria-labelledby="file-settings-impact-title" className="space-y-2">
+                        <h3 id="file-settings-impact-title" className="text-sm font-semibold text-helios-ink">
                             Impact
                         </h3>
-                        <ul className="mt-3 space-y-2">
+                        <ul className="list-disc space-y-1 pl-5 text-[13px] leading-5 text-helios-slate marker:text-helios-slate">
                             {impactRows.map((row) => (
-                                <li key={row} className="flex gap-2 text-xs leading-5 text-helios-slate">
-                                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-helios-solar" />
-                                    <span>{row}</span>
-                                </li>
+                                <li key={row}>{row}</li>
                             ))}
                         </ul>
                     </section>
 
-                    <div className="flex justify-end pt-2">
+                    <div className="flex justify-end border-t border-helios-line/20 pt-4">
                         <Button onClick={handleSave} disabled={saving}>
-                            <Save size={16} />
-                            {saving ? "Saving..." : "Save Settings"}
+                            {saving ? "Saving..." : "Save settings"}
                         </Button>
                     </div>
-                </div>
+                </>
             )}
         </div>
     );
@@ -221,7 +215,7 @@ function buildImpactRows(saved: FileSettings | null, current: FileSettings): str
     if (saved.delete_source !== current.delete_source) {
         rows.push(
             current.delete_source
-                ? "Delete Source affects future successful transcodes and permanently removes originals."
+                ? "Delete source affects future successful transcodes and permanently removes originals."
                 : "Source files will be preserved after future transcodes."
         );
     }
