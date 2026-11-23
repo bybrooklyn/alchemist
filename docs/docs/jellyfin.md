@@ -39,32 +39,32 @@ reason.
 - Points at the same directories Jellyfin scans.
 - Uses your GPU (NVENC, Intel Quick Sync, VAAPI, AMD AMF, or
   Apple VideoToolbox) when one is available — CPU fallback
-  otherwise. See [Hardware Acceleration](/hardware).
+  otherwise. See [Hardware Acceleration](/docs/hardware).
 - Writes output alongside the source by default (with a
   configurable suffix), or mirrors into a separate output
   root. Originals are **never** overwritten unless you
   explicitly enable `delete_source`. See
-  [Configuration Reference](/configuration-reference).
+  [Configuration Reference](/docs/configuration-reference).
 - Optionally scores output with VMAF and reverts the encode
   if quality falls below your threshold. See
-  [Quality settings](/configuration-reference#quality).
+  [Quality settings](/docs/configuration-reference#quality).
 - Runs inside your off-peak schedule windows if you configure
-  them. See [Scheduling](/scheduling).
+  them. See [Scheduling](/docs/scheduling).
 
 ## Setting it up with Jellyfin
 
-1. Install Alchemist — [Docker](/docker) is the usual path
+1. Install Alchemist — [Docker](/docs/docker) is the usual path
    for a Jellyfin-style homelab.
 2. In the setup wizard, add the same library roots you've
    given Jellyfin. Use the container-side paths when running
-   in Docker. See [First Run](/first-run).
+   in Docker. See [First Run](/docs/first-run).
 3. Pick a target codec. AV1 gives the biggest savings on
    modern clients but requires AV1 decode support on the
    device; HEVC is the safer default if you have older
-   clients in the mix. See [Codecs](/codecs).
+   clients in the mix. See [Codecs](/docs/codecs).
 4. Choose a hardware vendor if you want to pin one, or leave
    on auto-detect. See
-   [Hardware Acceleration](/hardware).
+   [Hardware Acceleration](/docs/hardware).
 5. Start the engine and watch the queue.
 
 Jellyfin picks up the new files automatically on its next
@@ -134,39 +134,39 @@ Not by default. Originals are kept until you explicitly
 enable `delete_source`. If you enable VMAF gating, encodes
 below your quality threshold are rolled back instead of
 promoted. See
-[Configuration Reference](/configuration-reference).
+[Configuration Reference](/docs/configuration-reference).
 
 **What happens to metadata, subtitles, and chapter markers
 during transcoding?**
 They are preserved on the transcoded output by default.
 Alchemist re-encodes the video stream and passes other
-streams through unless your [stream rules](/stream-rules)
+streams through unless your [stream rules](/docs/stream-rules)
 say otherwise.
 
 **Is there a way to try it without touching my library?**
 Yes. Run `alchemist plan /path/to/library` — it scans and
 analyses every file and reports the per-file decision
-without enqueueing jobs. See [Installation](/installation).
+without enqueueing jobs. See [Installation](/docs/installation).
 
 **Should I target AV1 for Jellyfin?**
 Only if your clients direct-play AV1. Otherwise Jellyfin
 live-transcodes AV1 back to a compatible codec on the
 server, which defeats the point of pre-transcoding. See
-[AV1](/av1) and [Codecs](/codecs).
+[AV1](/docs/av1) and [Codecs](/docs/codecs).
 
 ## See also
 
-- [Hardware Acceleration](/hardware) — set up NVENC, Quick
+- [Hardware Acceleration](/docs/hardware) — set up NVENC, Quick
   Sync, VAAPI, AMF, or VideoToolbox.
-- [Codecs](/codecs) — target codec tradeoffs.
-- [AV1](/av1) — deeper dive into AV1 hardware / software
+- [Codecs](/docs/codecs) — target codec tradeoffs.
+- [AV1](/docs/av1) — deeper dive into AV1 hardware / software
   paths and when AV1 is the right target.
-- [Profiles](/profiles) — different settings per library
+- [Profiles](/docs/profiles) — different settings per library
   (e.g. Movies vs TV).
-- [Skip Decisions](/skip-decisions) — why Alchemist skips
+- [Skip Decisions](/docs/skip-decisions) — why Alchemist skips
   files that are already efficient.
-- [Jellyfin direct-play failing](/troubleshooting/jellyfin-direct-play-failing) —
+- [Jellyfin direct-play failing](/docs/troubleshooting/jellyfin-direct-play-failing) —
   why Jellyfin still transcodes after Alchemist processed
   the file.
-- [Alchemist vs Tdarr](/alternatives/tdarr) · [Alchemist vs
-  FileFlows](/alternatives/fileflows).
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr) · [Alchemist vs
+  FileFlows](/docs/alternatives/fileflows).

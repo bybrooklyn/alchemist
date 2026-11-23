@@ -63,7 +63,7 @@ Alchemist preserves that supplemental group when it switches to
 `PUID`/`PGID`, so the encoder probes can still open the render
 node.
 
-See [GPU Passthrough](/gpu-passthrough#device-permissions-devdri)
+See [GPU Passthrough](/docs/gpu-passthrough#device-permissions-devdri)
 for full examples.
 
 ## 2. Does `vainfo` report profiles?
@@ -126,11 +126,11 @@ patterns:
 - **`av1_vaapi` fails but `hevc_vaapi` works** — the driver
   or FFmpeg version lacks AV1 VAAPI encode. This is driver
   and FFmpeg-stack sensitive. Either update the stack or
-  target HEVC. See [AV1](/av1).
+  target HEVC. See [AV1](/docs/av1).
 - **"Probe succeeded" but Alchemist still uses CPU** — a
   different vendor scored higher, or **Preferred Vendor**
   is pinned elsewhere. See
-  [Hardware Acceleration](/hardware).
+  [Hardware Acceleration](/docs/hardware).
 
 ## 5. Multi-GPU Linux hosts
 
@@ -145,21 +145,21 @@ VAAPI auto-selection may pick the wrong one. Override:
 ## Vendor-specific notes
 
 - **Intel Arc** — uses VAAPI, not QSV. See the
-  [Intel hardware guide](/hardware/intel). Forcing QSV on
+  [Intel hardware guide](/docs/hardware/intel). Forcing QSV on
   Arc is almost always wrong.
 - **AMD on Linux** — uses `radeonsi` via VAAPI.
   `hevc_vaapi` and `h264_vaapi` are the validated paths;
   `av1_vaapi` support depends on GPU generation and
   driver/FFmpeg version. See the
-  [AMD hardware guide](/hardware/amd).
+  [AMD hardware guide](/docs/hardware/amd).
 - **AMD on Windows** — uses AMF, not VAAPI. This page does
   not apply; see the AMD guide for the AMF path.
 
 ## Related
 
-- [Intel hardware guide](/hardware/intel)
-- [AMD hardware guide](/hardware/amd)
-- [GPU Passthrough](/gpu-passthrough)
-- [Troubleshooting overview](/troubleshooting)
-- [AV1 transcoding](/av1) — if the failing probe is
+- [Intel hardware guide](/docs/hardware/intel)
+- [AMD hardware guide](/docs/hardware/amd)
+- [GPU Passthrough](/docs/gpu-passthrough)
+- [Troubleshooting overview](/docs/troubleshooting)
+- [AV1 transcoding](/docs/av1) — if the failing probe is
   specifically `av1_vaapi`.

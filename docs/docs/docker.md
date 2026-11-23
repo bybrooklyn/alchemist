@@ -107,10 +107,10 @@ restart a wedged container automatically.
 
 ## Hardware acceleration
 
-See [GPU Passthrough](/gpu-passthrough) for vendor-specific
+See [GPU Passthrough](/docs/gpu-passthrough) for vendor-specific
 Docker configuration. If a GPU is present but Alchemist falls
 back to CPU, the
-[Troubleshooting](/troubleshooting#cpu-fallback-despite-gpu)
+[Troubleshooting](/docs/troubleshooting#cpu-fallback-despite-gpu)
 page walks through the common causes.
 
 ## Updating
@@ -136,11 +136,11 @@ Published on every push to `master` that passes Rust checks.
 
 ## See also
 
-- [GPU Passthrough](/gpu-passthrough) — NVIDIA, Intel, AMD
+- [GPU Passthrough](/docs/gpu-passthrough) — NVIDIA, Intel, AMD
   device setup in Docker.
-- [First Run](/first-run) — setup wizard after the container
+- [First Run](/docs/first-run) — setup wizard after the container
   is up.
-- [Alchemist for Jellyfin](/jellyfin) — pointing Alchemist
+- [Alchemist for Jellyfin](/docs/jellyfin) — pointing Alchemist
   at a Jellyfin library.
-- [Troubleshooting](/troubleshooting) — CPU fallback,
+- [Troubleshooting](/docs/troubleshooting) — CPU fallback,
   permissions, missing encoders.

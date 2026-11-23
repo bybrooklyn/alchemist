@@ -55,13 +55,13 @@ and [worker types](https://docs.tdarr.io/docs/nodes/workers/).
 - **You prefer declarative config over flow editors.** The
   planner decides per file whether to skip, remux, or
   transcode, using thresholds you set in a TOML file or the
-  UI. See [Planner](/planner) and
-  [Skip Decisions](/skip-decisions).
+  UI. See [Planner](/docs/planner) and
+  [Skip Decisions](/docs/skip-decisions).
 - **You care about reversibility.** Originals are not
   deleted unless you turn that on explicitly. VMAF can
   optionally gate the promote step.
 - **You're transcoding primarily for Jellyfin or Plex.** See
-  [Alchemist for Jellyfin](/jellyfin).
+  [Alchemist for Jellyfin](/docs/jellyfin).
 
 ## Practical differences
 
@@ -87,7 +87,7 @@ or predicted savings below the configured threshold. This is
 the single most common source of confusion when moving from
 a flow-based tool; most "why didn't this transcode?"
 questions resolve against
-[Skip Decisions](/skip-decisions).
+[Skip Decisions](/docs/skip-decisions).
 
 ### Hardware selection
 
@@ -114,13 +114,13 @@ There isn't a one-click import — the two tools have
 different abstractions. The practical path:
 
 1. Install Alchemist alongside Tdarr
-   ([Docker](/docker) works well).
+   ([Docker](/docs/docker) works well).
 2. Point Alchemist at the same library roots.
 3. Run it in dry mode (`alchemist plan /path`) to see the
    skip/remux/transcode decision for every file without
-   enqueueing anything. See [Installation](/installation).
-4. Tune [Profiles](/profiles) and
-   [Stream Rules](/stream-rules) until the decisions match
+   enqueueing anything. See [Installation](/docs/installation).
+4. Tune [Profiles](/docs/profiles) and
+   [Stream Rules](/docs/stream-rules) until the decisions match
    what you want.
 5. Disable Tdarr on the same library once you're satisfied.
 
@@ -131,7 +131,7 @@ No. Tdarr's flow/plugin model doesn't have a one-to-one
 equivalent in Alchemist. Most real-world Tdarr setups are
 expressible as Alchemist profiles + stream rules + a target
 codec, but migration is a config exercise, not an import.
-See [Migrating from Tdarr](/migrate-from-tdarr).
+See [Migrating from Tdarr](/docs/migrate-from-tdarr).
 
 **Does Alchemist support distributed nodes?**
 Not today. Alchemist runs as a single process that scales
@@ -141,37 +141,37 @@ multiple physical machines, that remains a Tdarr strength.
 **Is Alchemist free?**
 Yes. AGPLv3, no paid tier, no license key, no phone-home
 check. The binary you install is built from the same code in
-the repository. See [Open Source](/open-source).
+the repository. See [Open Source](/docs/open-source).
 
 **Can I run both at the same time during migration?**
 Yes. Running Alchemist in dry-run mode
 (`alchemist plan /path`) against the same library roots
 doesn't touch files — it reports the decision per file. Once
 satisfied, point Alchemist at the library and disable Tdarr
-on the same scope. See [Installation](/installation) for the
+on the same scope. See [Installation](/docs/installation) for the
 `plan` subcommand.
 
 **Which tool handles AV1 better?**
 Both can target AV1. Alchemist treats AV1 as a first-class
-output codec in its [planner](/planner) and will pick an
+output codec in its [planner](/docs/planner) and will pick an
 AV1-capable hardware encoder when one is present — av1_nvenc
 (RTX 40 / Ada), av1_qsv (Intel Arc / Meteor Lake+), or
 av1_vaapi / av1_amf (AMD RDNA 3+). macOS has no AV1 hardware
 encoder, so AV1 on a Mac uses the CPU (libsvtav1). See
-[AV1](/av1).
+[AV1](/docs/av1).
 
 **Does Alchemist have a flow editor?**
 No. Configuration is declarative — a TOML file plus
-per-library [profiles](/profiles) and
-[stream rules](/stream-rules). That's the intentional
+per-library [profiles](/docs/profiles) and
+[stream rules](/docs/stream-rules). That's the intentional
 difference; if you specifically want a flow editor, Tdarr
 or FileFlows are a better fit.
 
 ## See also
 
-- [Migrating from Tdarr](/migrate-from-tdarr) — step-by-step
+- [Migrating from Tdarr](/docs/migrate-from-tdarr) — step-by-step
   guide for moving a library across.
-- [Alchemist vs FileFlows](/alternatives/fileflows)
-- [Open Source](/open-source)
-- [Installation](/installation)
-- [Alchemist for Jellyfin](/jellyfin)
+- [Alchemist vs FileFlows](/docs/alternatives/fileflows)
+- [Open Source](/docs/open-source)
+- [Installation](/docs/installation)
+- [Alchemist for Jellyfin](/docs/jellyfin)

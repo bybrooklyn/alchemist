@@ -48,7 +48,7 @@ same config on the host at `./config/config.toml`. If you prefer
 the host.
 
 For GPU passthrough (NVIDIA, Intel, AMD) see
-[GPU Passthrough](/gpu-passthrough).
+[GPU Passthrough](/docs/gpu-passthrough).
 
 **docker run:**
 
@@ -168,9 +168,9 @@ checks pass. Use `:latest` for stable releases.
 
 ## See also
 
-- [First Run](/first-run) — setup wizard.
-- [Hardware Acceleration](/hardware) — NVENC, Quick Sync,
+- [First Run](/docs/first-run) — setup wizard.
+- [Hardware Acceleration](/docs/hardware) — NVENC, Quick Sync,
   VAAPI, AMF, VideoToolbox.
-- [Alchemist for Jellyfin](/jellyfin).
-- [Alchemist vs Tdarr](/alternatives/tdarr) ·
-  [Alchemist vs FileFlows](/alternatives/fileflows).
+- [Alchemist for Jellyfin](/docs/jellyfin).
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr) ·
+  [Alchemist vs FileFlows](/docs/alternatives/fileflows).

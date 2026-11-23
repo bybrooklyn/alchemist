@@ -1,17 +1,11 @@
 # Stage 1: Build Frontend with Bun
 FROM oven/bun:1 AS frontend-builder
-WORKDIR /app
+WORKDIR /app/web
 COPY web/package.json web/bun.lock* ./
 RUN bun install --frozen-lockfile
 COPY web/ .
-RUN bun run build
-
-# Stage 1b: Build documentation site (embedded into the binary, served at /docs)
-FROM oven/bun:1 AS docs-builder
-WORKDIR /app
-COPY docs/package.json docs/bun.lock* ./
-RUN bun install --frozen-lockfile
-COPY docs/ .
+# The in-app documentation (/docs) is rendered from the repository's markdown.
+COPY docs/ /app/docs/
 RUN bun run build
 
 # Stage 2: Rust Chef Planner
@@ -32,8 +26,7 @@ RUN cargo chef cook --release --recipe-path recipe.json
 # Build application
 COPY . .
 # Copy built frontend assets so rust-embed can find them
-COPY --from=frontend-builder /app/dist ./web/dist
-COPY --from=docs-builder /app/build ./docs/build
+COPY --from=frontend-builder /app/web/dist ./web/dist
 RUN cargo build --release
 
 # Stage 4: Runtime

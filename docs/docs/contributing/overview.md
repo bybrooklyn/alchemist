@@ -7,7 +7,7 @@ Alchemist is AGPLv3 open source. Contributions are welcome.
 
 ## Start here
 
-- [Development Setup](/contributing/development) for local bootstrap and common tasks
+- [Development Setup](/docs/contributing/development) for local bootstrap and common tasks
 - [`CONTRIBUTING.md`](https://github.com/bybrooklyn/alchemist/blob/master/CONTRIBUTING.md) for licensing and contribution terms
 - [`RELEASING.md`](https://github.com/bybrooklyn/alchemist/blob/master/RELEASING.md) for release and RC checklists
 

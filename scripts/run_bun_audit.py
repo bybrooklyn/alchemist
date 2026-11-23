@@ -6,34 +6,6 @@ import sys
 
 
 AUDIT_IGNORES = {
-    "docs": [
-        # docs/ builds static output, but Docusaurus pulls webpack-dev-server -> sockjs -> uuid.
-        # The GHSA is specific to uuid v3/v5/v6 buffer handling; installed sockjs only calls uuid.v4().
-        "GHSA-w5hq-g745-h8pq",
-        # fast-uri (<=3.1.1) is pulled in only by Docusaurus' webpack/schema-utils chain.
-        # That chain runs at static-site build time on inputs we author. No patched fast-uri
-        # is published yet (advisory covers all versions <=3.1.1).
-        "GHSA-v39h-62p7-jpjc",
-        "GHSA-q3j6-qgpj-74h6",
-        # @babel/plugin-transform-modules-systemjs (<=7.29.3) only runs at build time on our own
-        # docs source. We do not compile untrusted input. Docusaurus 3.10.1 pins the affected version
-        # transitively through @babel/preset-env; no patched release is reachable via bun update.
-        "GHSA-fv7c-fp4j-7gwp",
-        # @babel/core sourceMappingURL advisory — low severity, build-time transform only.
-        "GHSA-4x5r-pxfx-6jf8",
-        # launch-editor NTLMv2 hash disclosure — moderate, webpack-dev-server only (Windows).
-        "GHSA-v6wh-96g9-6wx3",
-        # ws memory exhaustion DoS — high, but only affects webpack-dev-server; docs use static build.
-        "GHSA-96hv-2xvq-fx4p",
-        # js-yaml quadratic DoS in merge key handling — moderate, build-time only.
-        "GHSA-h67p-54hq-rp68",
-        # http-proxy-middleware router host+path bypass — moderate, webpack-dev-server only.
-        # Reachable solely through the Docusaurus dev server's proxy, and only with a `router`
-        # host+path config we don't use; the static `bun run build` output is unaffected.
-        # webpack-dev-server 5.x still pins http-proxy-middleware 2.x, so no patched version is
-        # reachable via bun update without a breaking major bump.
-        "GHSA-64mm-vxmg-q3vj",
-    ],
     "web": [
         # Astro 5 is flagged for define:vars script sanitization, but this web app does not use define:vars.
         "GHSA-j687-52p2-xcff",

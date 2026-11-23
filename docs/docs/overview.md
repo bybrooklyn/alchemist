@@ -51,22 +51,22 @@ safely, and explain every decision.
 
 Alchemist detects and selects the best available hardware encoder automatically (NVIDIA NVENC, Intel QSV, AMD VAAPI/AMF, Apple VideoToolbox, or CPU fallback). Repeat boots reuse a valid cached detection result when the OS, architecture, FFmpeg/FFprobe versions, and hardware settings have not changed.
 
-For detailed codec support matrices (AV1, HEVC, H.264) and vendor-specific setup guides, see the [Hardware Acceleration](/hardware) documentation.
+For detailed codec support matrices (AV1, HEVC, H.264) and vendor-specific setup guides, see the [Hardware Acceleration](/docs/hardware) documentation.
 
 ## Where to start
 
 | Goal | Start here |
 |------|-----------|
-| Get it running | [Installation](/installation) |
-| Docker setup | [Docker](/docker) |
-| Get your GPU working | [Hardware](/hardware) |
-| Using Jellyfin | [Alchemist for Jellyfin](/jellyfin) |
-| Comparing to Tdarr or FileFlows | [Alchemist vs Tdarr](/alternatives/tdarr) · [Alchemist vs FileFlows](/alternatives/fileflows) |
-| Why it's AGPLv3 | [Open Source](/open-source) |
-| Automate with tokens | [API](/api) |
-| Connect local assistants | [MCP Server](/mcp) |
-| Understand skip decisions | [Skip Decisions](/skip-decisions) |
-| Tune per-library behavior | [Profiles](/profiles) |
+| Get it running | [Installation](/docs/installation) |
+| Docker setup | [Docker](/docs/docker) |
+| Get your GPU working | [Hardware](/docs/hardware) |
+| Using Jellyfin | [Alchemist for Jellyfin](/docs/jellyfin) |
+| Comparing to Tdarr or FileFlows | [Alchemist vs Tdarr](/docs/alternatives/tdarr) · [Alchemist vs FileFlows](/docs/alternatives/fileflows) |
+| Why it's AGPLv3 | [Open Source](/docs/open-source) |
+| Automate with tokens | [API](/docs/api) |
+| Connect local assistants | [MCP Server](/docs/mcp) |
+| Understand skip decisions | [Skip Decisions](/docs/skip-decisions) |
+| Tune per-library behavior | [Profiles](/docs/profiles) |
 
 ## Nightly builds
 

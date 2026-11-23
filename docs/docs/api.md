@@ -12,13 +12,13 @@ external clients should use `/api/v1`.
 All protected API routes require the `alchemist_session` auth cookie established
 via `POST /api/v1/auth/login`, or an `Authorization: Bearer <token>` header.
 
-Machine-readable contract: [OpenAPI spec](/openapi.yaml)
+Machine-readable contract: [OpenAPI spec](/docs/openapi.yaml)
 
 Maintainers should run `just api-contract` after changing API routes. The
 release checklist runs the same contract check.
 
 The stdio Model Context Protocol server is documented separately in
-[MCP Server](/mcp). It is read-only and does not expose HTTP mutation routes.
+[MCP Server](/docs/mcp). It is read-only and does not expose HTTP mutation routes.
 
 API errors use `application/problem+json`, include an `X-Request-Id` response
 header, and retain the legacy `error.code` / `error.message` object for older

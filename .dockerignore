@@ -5,9 +5,9 @@ alchemist.db
 *.log
 *.md
 config.toml
-docs/node_modules
-docs/build
-docs/.docusaurus
+docs/*
+!docs/docs
+!docs/static
 redoc
 # tests/ is excluded except fixtures: src/system/selftest.rs embeds
 # tests/fixtures/test_h264_with_audio.mp4 via include_bytes! at compile time.
@@ -16,7 +16,6 @@ tests
 web-e2e
 static
 src/css
-docusaurus.config.ts
 sidebars.ts
 package.json
 package-lock.json

@@ -1,0 +1,111 @@
+---
+import "../styles/global.css";
+import { DOCS_NAV, docsHref } from "../lib/docsNav";
+
+interface Heading {
+    depth: number;
+    slug: string;
+    text: string;
+}
+
+interface Props {
+    title: string;
+    description?: string;
+    slug: string;
+    titles: Record<string, string>;
+    headings: Heading[];
+}
+
+const { title, description, slug, titles, headings } = Astro.props;
+const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="description" content={description ?? "Alchemist documentation"} />
+        <meta name="generator" content={Astro.generator} />
+        <title>{title} | Alchemist docs</title>
+        <script is:inline src="/theme-init.js"></script>
+    </head>
+    <body class="bg-helios-main text-helios-ink">
+        <header class="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-helios-line/80 bg-helios-surface px-4 py-3 lg:px-6">
+            <a href="/docs/" class="font-heading text-lg font-semibold text-helios-ink">Alchemist <span class="text-helios-slate">docs</span></a>
+            <nav class="flex items-center gap-4 text-sm text-helios-slate">
+                <a class="hover:text-helios-ink" href="/">Open Alchemist</a>
+                <a class="hover:text-helios-ink" href="https://github.com/bybrooklyn/alchemist">GitHub</a>
+            </nav>
+        </header>
+        <div class="mx-auto flex w-full max-w-[90rem] flex-col gap-6 px-4 py-6 lg:flex-row lg:px-6">
+            <aside class="lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:w-64 lg:shrink-0 lg:overflow-y-auto">
+                <nav aria-label="Documentation" class="space-y-5 text-sm">
+                    {DOCS_NAV.map((group) => (
+                        <div>
+                            {group.label && (
+                                <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-helios-slate">{group.label}</p>
+                            )}
+                            <ul class="space-y-0.5">
+                                {group.items.map((item) => (
+                                    <li>
+                                        <a
+                                            href={docsHref(item)}
+                                            aria-current={item === slug ? "page" : undefined}
+                                            class:list={[
+                                                "block rounded-md px-2 py-1 hover:bg-helios-surface-soft hover:text-helios-ink",
+                                                item === slug ? "bg-helios-surface-soft font-medium text-helios-solar" : "text-helios-slate",
+                                            ]}
+                                        >
+                                            {titles[item] ?? item}
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </nav>
+            </aside>
+            <main class="min-w-0 flex-1">
+                <article class="docs-prose max-w-3xl">
+                    <h1>{title}</h1>
+                    <slot />
+                </article>
+            </main>
+            {toc.length > 0 && (
+                <aside class="hidden xl:block xl:w-56 xl:shrink-0">
+                    <nav aria-label="On this page" class="sticky top-20 text-sm">
+                        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-helios-slate">On this page</p>
+                        <ul class="space-y-1">
+                            {toc.map((heading) => (
+                                <li class={heading.depth === 3 ? "pl-3" : ""}>
+                                    <a class="text-helios-slate hover:text-helios-ink" href={`#${heading.slug}`}>{heading.text}</a>
+                                </li>
+                            ))}
+                        </ul>
+                    </nav>
+                </aside>
+            )}
+        </div>
+    </body>
+</html>
+
+<style is:global>
+    .docs-prose { color: rgb(var(--text-muted)); line-height: 1.7; }
+    .docs-prose h1 { font-family: "Torrens Serif", serif; font-size: 2rem; font-weight: 600; margin: 0 0 1rem; }
+    .docs-prose h2 { font-family: "Torrens Serif", serif; font-size: 1.4rem; font-weight: 600; margin: 2.2rem 0 0.7rem; padding-top: 0.4rem; }
+    .docs-prose h3 { font-size: 1.1rem; font-weight: 600; margin: 1.6rem 0 0.5rem; }
+    .docs-prose h1, .docs-prose h2, .docs-prose h3, .docs-prose h4, .docs-prose strong { color: rgb(var(--text-primary)); }
+    .docs-prose p, .docs-prose ul, .docs-prose ol, .docs-prose pre, .docs-prose table, .docs-prose blockquote { margin: 0 0 1rem; }
+    .docs-prose ul { list-style: disc; padding-left: 1.4rem; }
+    .docs-prose ol { list-style: decimal; padding-left: 1.4rem; }
+    .docs-prose li { margin: 0.2rem 0; }
+    .docs-prose a { color: rgb(var(--accent-primary)); text-decoration: underline; text-underline-offset: 2px; }
+    .docs-prose code { font-family: "IBM Plex Mono", monospace; font-size: 0.875em; padding: 0.1em 0.35em; border-radius: 0.3rem; background: color-mix(in srgb, currentColor 10%, transparent); }
+    .docs-prose pre { overflow-x: auto; padding: 0.9rem 1rem; border-radius: 0.6rem; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: color-mix(in srgb, currentColor 6%, transparent); }
+    .docs-prose pre code { padding: 0; background: none; }
+    .docs-prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.9rem; }
+    .docs-prose th, .docs-prose td { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding: 0.4rem 0.7rem; text-align: left; vertical-align: top; }
+    .docs-prose blockquote { border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent); padding: 0.1rem 1rem; }
+    .docs-prose hr { border: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); margin: 2rem 0; }
+</style>

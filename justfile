@@ -48,8 +48,6 @@ install-u:
     cargo fetch --locked
     @echo "── Web dependencies ──"
     cd web && bun install --frozen-lockfile
-    @echo "── Docs dependencies ──"
-    cd docs && bun install --frozen-lockfile
     @echo "── E2E dependencies ──"
     cd web-e2e && bun install --frozen-lockfile && bunx playwright install chromium
     @if ! command -v ffmpeg >/dev/null; then \
@@ -85,9 +83,9 @@ perform:
 web:
     cd web && bun install --frozen-lockfile && bun run dev
 
-# Start documentation dev server only
+# Start the frontend dev server (documentation is served at /docs)
 docs:
-    cd docs && bun install --frozen-lockfile && bun run start
+    cd web && bun install --frozen-lockfile && bun run dev
 
 # ─────────────────────────────────────────
 # BUILD
@@ -97,8 +95,6 @@ docs:
 build:
     @echo "Building frontend..."
     cd web && bun install --frozen-lockfile && bun run build
-    @echo "Building embedded documentation..."
-    cd docs && bun install --frozen-lockfile && bun run build
     @echo "Building Rust binary..."
     cargo build --release
     @echo "Building native macOS client when available..."
@@ -113,11 +109,7 @@ build:
 web-build:
     cd web && bun install --frozen-lockfile && bun run build
 
-# Build documentation site into docs/build (embedded in the binary, served at /docs)
-docs-build:
-    cd docs && bun install --frozen-lockfile && bun run build
-
-# Build Rust only (assumes web/dist and docs/build already exist)
+# Build Rust only (assumes web/dist already exists)
 rust-build:
     cargo build --release
 
@@ -381,8 +373,6 @@ release-verify:
     python3 scripts/check_docker_runtime_contract.py
     @echo "── Web verify ──"
     cd web && bun install --frozen-lockfile && bun run verify && python3 ../scripts/run_bun_audit.py .
-    @echo "── Docs verify ──"
-    cd docs && bun install --frozen-lockfile && bun run build && python3 ../scripts/run_bun_audit.py .
     @echo "── E2E backend build ──"
     rm -rf target/debug/incremental
     CARGO_INCREMENTAL=0 cargo build --locked --no-default-features
@@ -552,9 +542,6 @@ clean:
     fi
     rm -rf \
         dist \
-        docs/.docusaurus \
-        docs/build \
-        docs/node_modules \
         native/mac/.artifacts \
         native/mac/.build \
         web/.astro \

@@ -58,9 +58,9 @@ just db-reset-all
 
 ## Next
 
-- [Quick Start](/quick-start) — start the engine and watch
+- [Quick Start](/docs/quick-start) — start the engine and watch
   the first jobs run.
-- [Alchemist for Jellyfin](/jellyfin) — if this library
+- [Alchemist for Jellyfin](/docs/jellyfin) — if this library
   feeds a Jellyfin server.
-- [Hardware Acceleration](/hardware) — confirm your GPU is
+- [Hardware Acceleration](/docs/hardware) — confirm your GPU is
   the active backend.

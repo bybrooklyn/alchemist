@@ -12,4 +12,19 @@ const help = defineCollection({
     }),
 });
 
-export const collections = { help };
+// Documentation site rendered at /docs. The markdown lives in the repository's
+// top-level docs/docs directory; the id is the path without extension, with a
+// trailing "/index" collapsed (alternatives/index -> alternatives).
+const docs = defineCollection({
+    loader: glob({
+        pattern: "**/*.md",
+        base: "../docs/docs",
+        generateId: ({ entry }) => entry.replace(/\.md$/, "").replace(/\/index$/, ""),
+    }),
+    schema: z.object({
+        title: z.string().optional(),
+        description: z.string().optional(),
+    }),
+});
+
+export const collections = { help, docs };

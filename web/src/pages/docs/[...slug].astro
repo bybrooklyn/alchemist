@@ -1,0 +1,27 @@
+---
+import { getCollection, render } from "astro:content";
+import DocsLayout from "../../layouts/DocsLayout.astro";
+import { DOCS_HOME } from "../../lib/docsNav";
+
+export async function getStaticPaths() {
+    const entries = await getCollection("docs");
+    const titles = Object.fromEntries(entries.map((e) => [e.id, e.data.title ?? e.id]));
+    return entries.map((entry) => ({
+        params: { slug: entry.id === DOCS_HOME ? undefined : entry.id },
+        props: { entry, titles },
+    }));
+}
+
+const { entry, titles } = Astro.props;
+const { Content, headings } = await render(entry);
+---
+
+<DocsLayout
+    title={entry.data.title ?? entry.id}
+    description={entry.data.description}
+    slug={entry.id}
+    titles={titles}
+    headings={headings}
+>
+    <Content />
+</DocsLayout>

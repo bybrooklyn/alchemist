@@ -20,7 +20,7 @@ pub const DOCS_BASE_URL: &str = "/docs";
 /// error reference page (`{DOCS_BASE_URL}/errors#<code>`) so operators always
 /// have one place to read the cause and the fix. The docs site serves content
 /// at the root of its `baseUrl` (`routeBasePath: '/'`), which is `/docs/`. Anchors
-/// are lowercased to match Docusaurus heading-id generation. Keep in sync with
+/// are lowercased to match the docs heading ids (GitHub-style slugs). Keep in sync with
 /// `docs/docs/errors.md`.
 pub fn docs_url_for_code(code: &str) -> String {
     format!(

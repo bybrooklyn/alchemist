@@ -48,12 +48,12 @@ publicly.
 
 - **Licensing matters to you.** Alchemist is AGPLv3 source,
   binary, and distribution. No paid tier, no license key,
-  no commercial-use gate. See [Open Source](/open-source).
+  no commercial-use gate. See [Open Source](/docs/open-source).
 - **You prefer declarative config over a flow editor.** The
   planner decides per file whether to skip, remux, or
   transcode based on thresholds and rules you set. See
-  [Planner](/planner) and
-  [Skip Decisions](/skip-decisions).
+  [Planner](/docs/planner) and
+  [Skip Decisions](/docs/skip-decisions).
 - **You want the deployment to be one service.** Alchemist
   is a single binary that embeds its own web UI; no separate
   frontend to run.
@@ -61,7 +61,7 @@ publicly.
   skipped file records the exact reason in plain English
   (BPP, size, codec match, predicted savings).
 - **You're transcoding primarily for Jellyfin or Plex.** See
-  [Alchemist for Jellyfin](/jellyfin).
+  [Alchemist for Jellyfin](/docs/jellyfin).
 
 ## Practical differences
 
@@ -94,7 +94,7 @@ Alchemist does not have that layer. It is AGPLv3 with no paid
 tier, no license key, no private unlock, and no separate
 commercial feature set. Everything in Alchemist is in the
 public source tree and stays that way. See
-[Open Source](/open-source) for the specifics.
+[Open Source](/docs/open-source) for the specifics.
 
 ### Hardware selection
 
@@ -103,21 +103,21 @@ selects one active device using a deterministic scoring
 policy. A valid detection result is cached across repeat
 boots, and the probe log shows exactly why every probed
 backend succeeded or failed. See
-[Hardware Acceleration](/hardware).
+[Hardware Acceleration](/docs/hardware).
 
 ## Moving off FileFlows
 
 There's no direct import — the abstractions differ. Typical
 migration:
 
-1. Install Alchemist next to FileFlows. [Docker](/docker)
+1. Install Alchemist next to FileFlows. [Docker](/docs/docker)
    is straightforward.
 2. Point it at the same library roots.
 3. Run `alchemist plan /path` to see decisions without
-   enqueueing. See [Installation](/installation).
+   enqueueing. See [Installation](/docs/installation).
 4. Re-express conditional flows as
-   [Profiles](/profiles) +
-   [Stream Rules](/stream-rules) + target codec.
+   [Profiles](/docs/profiles) +
+   [Stream Rules](/docs/stream-rules) + target codec.
 5. Disable FileFlows on the same library once behavior
    matches what you want.
 
@@ -126,11 +126,11 @@ migration:
 **Is Alchemist free?**
 Yes. AGPLv3, no paid tier, no license key. Every feature
 lives in the public source tree. See
-[Open Source](/open-source).
+[Open Source](/docs/open-source).
 
 **Does Alchemist have a flow editor?**
 No. Configuration is a TOML file plus per-library
-[profiles](/profiles) and [stream rules](/stream-rules).
+[profiles](/docs/profiles) and [stream rules](/docs/stream-rules).
 This is intentional — if you specifically need a visual
 flow graph, FileFlows remains the better fit.
 
@@ -144,20 +144,20 @@ with the host it's on. FileFlows' optional processing nodes
 are something Alchemist does not currently try to match.
 
 **How does Alchemist decide what to transcode?**
-The [planner](/planner) evaluates each file against
+The [planner](/docs/planner) evaluates each file against
 thresholds — bits-per-pixel, minimum file size, target codec
 match, predicted savings — and records a plain-English reason
-for every skip. See [Skip Decisions](/skip-decisions). This
+for every skip. See [Skip Decisions](/docs/skip-decisions). This
 is the single biggest shift from a flow-based tool.
 
 **Can I try it without touching my library?**
 Yes. `alchemist plan /path` runs the full analysis and
 reports the per-file decision as text (or `--json`) without
-enqueueing any work. See [Installation](/installation).
+enqueueing any work. See [Installation](/docs/installation).
 
 ## See also
 
-- [Alchemist vs Tdarr](/alternatives/tdarr)
-- [Open Source](/open-source)
-- [Installation](/installation)
-- [Alchemist for Jellyfin](/jellyfin)
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr)
+- [Open Source](/docs/open-source)
+- [Installation](/docs/installation)
+- [Alchemist for Jellyfin](/docs/jellyfin)

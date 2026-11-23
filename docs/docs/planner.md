@@ -8,7 +8,7 @@ keywords:
   - remux vs transcode
 ---
 
-The planner runs once per job after the [Media Analyzer](/analyzer) has normalized the FFprobe result. It produces one of three decisions:
+The planner runs once per job after the [Media Analyzer](/docs/analyzer) has normalized the FFprobe result. It produces one of three decisions:
 
 - **Transcode** — re-encode the video stream.
 - **Remux** — copy streams into a different container (lossless, fast).

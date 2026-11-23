@@ -53,7 +53,7 @@ Bug reports and pull requests are welcome on GitHub:
 - [Releases](https://github.com/bybrooklyn/alchemist/releases)
 - [Source](https://github.com/bybrooklyn/alchemist)
 
-See [Contributing](/contributing/overview) for development
+See [Contributing](/docs/contributing/overview) for development
 setup.
 
 ## FAQ
@@ -86,6 +86,6 @@ triaged first.
 If you're evaluating Alchemist against another tool and
 licensing matters to you:
 
-- [Alternatives overview](/alternatives/)
-- [Alchemist vs Tdarr](/alternatives/tdarr)
-- [Alchemist vs FileFlows](/alternatives/fileflows)
+- [Alternatives overview](/docs/alternatives/)
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr)
+- [Alchemist vs FileFlows](/docs/alternatives/fileflows)

@@ -17,10 +17,10 @@ Then verify the platform path:
 
 - NVIDIA: confirm `nvidia-container-toolkit` and `nvidia-smi`
   — full walkthrough in
-  [NVENC not detected](/troubleshooting/nvenc-not-detected)
+  [NVENC not detected](/docs/troubleshooting/nvenc-not-detected)
 - Intel/AMD on Linux: confirm `/dev/dri` passthrough and
   container group access — full walkthrough in
-  [VAAPI not detected](/troubleshooting/vaapi-not-detected)
+  [VAAPI not detected](/docs/troubleshooting/vaapi-not-detected)
 - Apple: confirm `ffmpeg -encoders | grep videotoolbox`
 
 ## Jobs stuck in Queued
@@ -47,7 +47,7 @@ thresholds.
 
 ## Files skipped unexpectedly
 
-See [Skip Decisions](/skip-decisions). The common causes are:
+See [Skip Decisions](/docs/skip-decisions). The common causes are:
 
 - `min_bpp_threshold` is too high
 - `size_reduction_threshold` is too high
@@ -79,21 +79,21 @@ GitHub Issues:
 
 ## Detailed troubleshooting pages
 
-- [NVENC not detected](/troubleshooting/nvenc-not-detected) —
+- [NVENC not detected](/docs/troubleshooting/nvenc-not-detected) —
   NVIDIA driver, container toolkit, FFmpeg NVENC, probe log.
-- [VAAPI not detected](/troubleshooting/vaapi-not-detected) —
+- [VAAPI not detected](/docs/troubleshooting/vaapi-not-detected) —
   Intel / AMD on Linux — `/dev/dri`, `vainfo`, render group,
   `LIBVA_DRIVER_NAME`.
-- [Jellyfin direct-play failing](/troubleshooting/jellyfin-direct-play-failing) —
+- [Jellyfin direct-play failing](/docs/troubleshooting/jellyfin-direct-play-failing) —
   why Jellyfin still transcodes after Alchemist processed
   the file.
 
 ## Related pages
 
-- [Hardware Acceleration](/hardware) — vendor-specific setup.
-- [GPU Passthrough](/gpu-passthrough) — Docker device and
+- [Hardware Acceleration](/docs/hardware) — vendor-specific setup.
+- [GPU Passthrough](/docs/gpu-passthrough) — Docker device and
   group configuration.
-- [Skip Decisions](/skip-decisions) — why a file wasn't
+- [Skip Decisions](/docs/skip-decisions) — why a file wasn't
   transcoded.
-- [Engine Modes](/engine-modes) — concurrency limits and
+- [Engine Modes](/docs/engine-modes) — concurrency limits and
   draining behavior.

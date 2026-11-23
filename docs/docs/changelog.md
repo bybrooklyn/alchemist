@@ -35,11 +35,10 @@ description: Release history for Alchemist.
 
 ### Changed (docs)
 
-- The documentation now ships inside Alchemist and is served by the app itself
-  at `/docs/` (the external docs site is gone). Error-code links in the UI and
-  API (`docs_url`) are relative `/docs/errors#<code>` paths. Build it with
-  `just docs-build` (or `just build`); the Docker image and release workflows
-  build it automatically.
+- The documentation is now rendered by Alchemist itself at `/docs/`, from the
+  markdown in `docs/docs`, using the same frontend build (Docusaurus and the
+  external docs site are gone). Error-code links in the UI and API (`docs_url`)
+  are relative `/docs/errors#<code>` paths.
 
 ### Added
 
@@ -553,7 +552,7 @@ description: Release history for Alchemist.
   the typed `AlchemistError` family resolve to a documented code, surfaced in API
   `application/problem+json` responses (`code` + `docs_url`), in the job-detail failure
   panel as a "Learn more" link, and in the logs. A new
-  [Error reference](https://alchemist-project.org/errors) documents the cause and fix for
+  [Error reference](/docs/errors) documents the cause and fix for
   every code.
 - Bounded automatic retry with capped backoff for genuinely transient failures (transient
   IO, a full disk that may clear); deterministic failures (corrupt media, encoder-open,

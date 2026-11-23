@@ -40,4 +40,4 @@ files without waiting for the file watcher.
 
 Run a health scan from **Settings → Runtime → Library Doctor**
 to find corrupt or unreadable files before they fail as
-encode jobs. See [Library Doctor](/library-doctor).
+encode jobs. See [Library Doctor](/docs/library-doctor).

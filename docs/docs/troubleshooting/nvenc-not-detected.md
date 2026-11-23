@@ -45,7 +45,7 @@ docker run --rm --gpus all nvidia/cuda:12.0.0-base-ubuntu22.04 nvidia-smi
 If this fails, the container can't see the GPU. That's
 almost always a missing or misconfigured
 `nvidia-container-toolkit`. Reinstall it per the
-[NVIDIA hardware guide](/hardware/nvidia) and restart
+[NVIDIA hardware guide](/docs/hardware/nvidia) and restart
 Docker.
 
 ## 2. Does FFmpeg expose NVENC?
@@ -89,7 +89,7 @@ Common probe-level failures:
   succeed** — your card is pre-Ada. AV1 NVENC requires an
   RTX 40 (Ada) card; RTX 30 (Ampere) and older decode AV1
   but cannot encode it. Target HEVC or H.264 instead, or
-  see [Codecs](/codecs).
+  see [Codecs](/docs/codecs).
 
 ## 4. Is the right vendor selected?
 
@@ -109,7 +109,7 @@ GPU as a candidate. That usually means:
 - The NVIDIA driver is not loaded (step 1).
 - Docker's `--gpus all` flag (or Compose `deploy.resources`
   block) isn't set. See
-  [GPU Passthrough](/gpu-passthrough#nvidia).
+  [GPU Passthrough](/docs/gpu-passthrough#nvidia).
 - You're running on a host that truly has no NVIDIA GPU —
   confirm with `lspci | grep -i nvidia`.
 
@@ -118,13 +118,13 @@ GPU as a candidate. That usually means:
 Check the related pages for the platform-specific paths, and
 the broader troubleshooting overview:
 
-- [NVIDIA hardware guide](/hardware/nvidia) — driver,
+- [NVIDIA hardware guide](/docs/hardware/nvidia) — driver,
   generation support, Docker Compose.
-- [GPU Passthrough](/gpu-passthrough#nvidia) —
+- [GPU Passthrough](/docs/gpu-passthrough#nvidia) —
   `nvidia-container-toolkit` install.
-- [Troubleshooting overview](/troubleshooting) —
+- [Troubleshooting overview](/docs/troubleshooting) —
   CPU-fallback-despite-GPU and related issues.
-- [AV1 transcoding](/av1) — if the problem is specifically
+- [AV1 transcoding](/docs/av1) — if the problem is specifically
   `av1_nvenc` failing.
 
 If the probe log points at a specific FFmpeg error that

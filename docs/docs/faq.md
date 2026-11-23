@@ -87,4 +87,4 @@ Yes. Subtitle mode supports copy, burn, extract, and drop.
 ## 15. Why did it skip my file?
 
 Open the skipped job and read the reason, or start with
-[Skip Decisions](/skip-decisions).
+[Skip Decisions](/docs/skip-decisions).

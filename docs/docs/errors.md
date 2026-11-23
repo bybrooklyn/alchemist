@@ -10,7 +10,6 @@ keywords:
   - hardware backend failure
 ---
 
-# Error reference
 
 Every error Alchemist can report carries a stable **code**. The same code appears in:
 
@@ -39,7 +38,7 @@ There are three families:
 **How to fix:**
 - Enable **CPU fallback** in *Settings → Hardware* (lets the one-time fallback recover the job).
 - For VideoToolbox specifically: run Alchemist inside a normal logged-in macOS session (a LaunchAgent, not a LaunchDaemon), or switch the encoder rate control to **bitrate** mode.
-- If you intended hardware encoding, confirm the GPU is actually usable from the daemon's context (see [Hardware](/hardware)).
+- If you intended hardware encoding, confirm the GPU is actually usable from the daemon's context (see [Hardware](/docs/hardware)).
 
 ### encoder_crashed
 
@@ -107,7 +106,7 @@ There are three families:
 
 **What it means:** FFmpeg hit a decode/read error (`Invalid data found`, `moov atom not found`). The source is likely corrupt or incomplete.
 
-**How to fix:** Play the file manually or run [Library Doctor](/library-doctor) to confirm whether it is intact.
+**How to fix:** Play the file manually or run [Library Doctor](/docs/library-doctor) to confirm whether it is intact.
 
 ### empty_output
 
@@ -189,7 +188,7 @@ These are the typed engine/API errors. They appear in API responses and logs.
 | --- | --- | --- |
 | `ERR_DATABASE` | SQLite query/connection error | Check disk space and DB path permissions; see logs |
 | `ERR_CONFIG` | Invalid configuration | Fix the offending setting in *Settings* or `config.toml` |
-| `ERR_HARDWARE` | Hardware detection failed | See [Hardware](/hardware) and the probe log |
+| `ERR_HARDWARE` | Hardware detection failed | See [Hardware](/docs/hardware) and the probe log |
 | `ERR_FFMPEG` | FFmpeg execution failed | See the job's failure code above and FFmpeg logs |
 | `ERR_FFMPEG_NOT_FOUND` | FFmpeg/FFprobe not found | Install FFmpeg or set the binary path |
 | `ERR_ENCODER_UNAVAILABLE` | Encoder unavailable | Enable CPU fallback / verify GPU encoder |

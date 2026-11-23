@@ -23,10 +23,10 @@ pedaling paid tiers or architectural overhead.
 
 ## Comparisons
 
-- [Alchemist vs Tdarr](/alternatives/tdarr) — node-based vs
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr) — node-based vs
   single-binary, flows vs declarative config, when each is
   the better pick.
-- [Alchemist vs FileFlows](/alternatives/fileflows) — flow
+- [Alchemist vs FileFlows](/docs/alternatives/fileflows) — flow
   editor vs TOML + profiles, licensing differences,
   migration notes.
 
@@ -37,19 +37,19 @@ repeat it:
 
 - **AGPLv3, no paid tier.** Every feature lives in the public
   source tree. No license key, no private feature unlock. See
-  [Open Source](/open-source).
+  [Open Source](/docs/open-source).
 - **One process.** A single binary with the web UI embedded —
   no separate server and node processes, no license server.
-  See [Installation](/installation).
+  See [Installation](/docs/installation).
 - **Declarative.** A TOML file plus per-library
-  [profiles](/profiles) and
-  [stream rules](/stream-rules) — no visual flow editor.
+  [profiles](/docs/profiles) and
+  [stream rules](/docs/stream-rules) — no visual flow editor.
 - **Non-destructive by default.** Originals are not deleted
   unless you explicitly opt in. See
-  [Configuration Reference](/configuration-reference).
+  [Configuration Reference](/docs/configuration-reference).
 - **Transparent skip logic.** Every skipped file records the
   exact reason — BPP, codec match, size threshold, predicted
-  savings. See [Skip Decisions](/skip-decisions).
+  savings. See [Skip Decisions](/docs/skip-decisions).
 
 ## Where the comparisons stop
 
@@ -64,9 +64,9 @@ call that out directly.
 
 ## Related
 
-- [Migrating from Tdarr](/migrate-from-tdarr) — practical
+- [Migrating from Tdarr](/docs/migrate-from-tdarr) — practical
   steps for moving a working Tdarr setup to Alchemist.
-- [Alchemist for Jellyfin](/jellyfin) — if your library
+- [Alchemist for Jellyfin](/docs/jellyfin) — if your library
   mostly serves Jellyfin.
-- [Hardware Acceleration](/hardware) — which GPU paths
+- [Hardware Acceleration](/docs/hardware) — which GPU paths
   Alchemist supports.

@@ -7,7 +7,7 @@ keywords:
 ---
 
 Assumes you've completed the setup wizard. If not, see
-[First Run](/first-run).
+[First Run](/docs/first-run).
 
 ## Start the engine
 
@@ -24,14 +24,14 @@ Go to **Jobs**. Files move through:
 Skipped files appear in the **Skipped** tab with a
 plain-English reason. A high skip rate is normal — it means
 files are already efficiently compressed. See
-[Skip Decisions](/skip-decisions).
+[Skip Decisions](/docs/skip-decisions).
 
 ## Check hardware detection
 
 Go to **Settings → Hardware**. Confirm your GPU is the
 active backend. If you see `CPU (Software)` with a supported
 GPU, open the probe log first, then see
-[GPU Passthrough](/gpu-passthrough).
+[GPU Passthrough](/docs/gpu-passthrough).
 
 On repeat boots, a valid cached hardware result may appear
 immediately while the full probe refreshes in the background.
@@ -54,10 +54,10 @@ recovered, compression ratios, and a savings chart.
 
 ## See also
 
-- [Alchemist for Jellyfin](/jellyfin) — pre-transcoding a
+- [Alchemist for Jellyfin](/docs/jellyfin) — pre-transcoding a
   Jellyfin library.
-- [Profiles](/profiles) — per-library targets.
-- [Scheduling](/scheduling) — restrict encoding to off-peak
+- [Profiles](/docs/profiles) — per-library targets.
+- [Scheduling](/docs/scheduling) — restrict encoding to off-peak
   windows.
-- [Troubleshooting](/troubleshooting) — queue stuck, GPU
+- [Troubleshooting](/docs/troubleshooting) — queue stuck, GPU
   not detected, unexpected skips.

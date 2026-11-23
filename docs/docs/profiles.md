@@ -38,4 +38,4 @@ already queued use the profile they were planned with.
 
 Files already meeting the profile's targets are skipped
 automatically. Every skip is recorded with a reason. See
-[Skip Decisions](/skip-decisions).
+[Skip Decisions](/docs/skip-decisions).

@@ -64,25 +64,6 @@ tokio::task_local! {
 #[folder = "web/dist/"]
 struct Assets;
 
-#[cfg(feature = "embed-web")]
-#[derive(RustEmbed)]
-#[folder = "docs/build/"]
-struct DocsAssets;
-
-/// Load a file of the built documentation site (`docs/build`). The embedded
-/// copy wins; the on-disk directory is the fallback for `--no-default-features`
-/// builds and local docs rebuilds.
-fn load_docs_asset(path: &str) -> Option<Vec<u8>> {
-    sanitize_asset_path(path)?;
-
-    #[cfg(feature = "embed-web")]
-    if let Some(content) = DocsAssets::get(path) {
-        return Some(content.data.into_owned());
-    }
-
-    fs::read(PathBuf::from("docs/build").join(path)).ok()
-}
-
 fn load_static_asset(path: &str) -> Option<Vec<u8>> {
     sanitize_asset_path(path)?;
 
@@ -1330,7 +1311,6 @@ fn inject_csp_nonce(html: &[u8]) -> Option<(Vec<u8>, String)> {
     let nonce: String = Uuid::new_v4().simple().to_string();
     let mut out = String::with_capacity(text.len() + 256);
     let mut rest = text;
-    let mut injected = 0u32;
     while let Some(start) = find_script_tag_open(rest) {
         let tag_end = rest[start..].find('>')?;
         let tag = &rest[start..start + tag_end];
@@ -1343,13 +1323,11 @@ fn inject_csp_nonce(html: &[u8]) -> Option<(Vec<u8>, String)> {
             out.push_str(&format!(r#" nonce="{nonce}""#));
             out.push_str(&tag["<script".len()..]);
             out.push('>');
-            injected += 1;
         }
         rest = &rest[start + tag_end + 1..];
     }
     out.push_str(rest);
     let script_src = format!("'self' 'nonce-{nonce}'");
-    debug_assert!(injected > 0, "HTML page served without any inline script");
     Some((out.into_bytes(), script_src))
 }
 
@@ -1404,42 +1382,6 @@ fn html_response_with_nonce(content: Vec<u8>) -> Response {
     }
 }
 
-/// Serve the documentation site mounted at `/docs/`. `rest` is the request
-/// path below the mount point; directory paths resolve to their `index.html`
-/// (Docusaurus emits `errors/index.html`).
-fn docs_handler(rest: &str) -> Response {
-    let Some(path) = sanitize_asset_path(rest) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-
-    let serve = |asset_path: &str, content: Vec<u8>, status: StatusCode| -> Response {
-        let mime = mime_guess::from_path(asset_path).first_or_octet_stream();
-        if mime.essence_str() == "text/html" {
-            return (status, html_response_with_nonce(content)).into_response();
-        }
-        (
-            status,
-            [(header::CONTENT_TYPE, mime.as_ref().to_string())],
-            content,
-        )
-            .into_response()
-    };
-
-    if let Some(content) = load_docs_asset(&path) {
-        return serve(&path, content, StatusCode::OK);
-    }
-    if !path.contains('.') {
-        let index_path = format!("{path}/index.html");
-        if let Some(content) = load_docs_asset(&index_path) {
-            return serve(&index_path, content, StatusCode::OK);
-        }
-        if let Some(content) = load_docs_asset("404.html") {
-            return serve("404.html", content, StatusCode::NOT_FOUND);
-        }
-    }
-    StatusCode::NOT_FOUND.into_response()
-}
-
 async fn index_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     static_handler(State(state), Uri::from_static("/index.html")).await
 }
@@ -1451,13 +1393,6 @@ async fn static_handler(State(_state): State<Arc<AppState>>, uri: Uri) -> impl I
             "API_ROUTE_NOT_FOUND",
             "API route not found",
         );
-    }
-
-    if uri.path() == "/docs" {
-        return axum::response::Redirect::permanent("/docs/").into_response();
-    }
-    if let Some(rest) = uri.path().strip_prefix("/docs/") {
-        return docs_handler(rest);
     }
 
     let raw_path = uri.path().trim_start_matches('/');

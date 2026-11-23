@@ -54,8 +54,8 @@ Common patterns:
 - **Targeted AV1, client can't decode AV1.** Older TVs,
   Rokus, many set-top boxes, and some browsers on older OS
   versions. Retarget that library to HEVC and let Alchemist
-  transcode again. See [AV1 transcoding](/av1) and
-  [Codecs](/codecs).
+  transcode again. See [AV1 transcoding](/docs/av1) and
+  [Codecs](/docs/codecs).
 - **Targeted HEVC, client is stuck on H.264.** Older
   browsers or very old devices. Retarget to H.264 for that
   library.
@@ -66,7 +66,7 @@ Common patterns:
 
 ## 3. Audio codec mismatch
 
-Alchemist's [stream rules](/stream-rules) decide what
+Alchemist's [stream rules](/docs/stream-rules) decide what
 happens to audio during transcoding. By default audio is
 passed through, which means if the source had a TrueHD
 Atmos track and the client doesn't decode TrueHD, Jellyfin
@@ -77,7 +77,7 @@ If Playback Info says `AudioCodecNotSupported`:
 - Add a stream rule that re-encodes incompatible audio to
   AAC or EAC3, or transcodes high-bitrate audio down to a
   client-friendly format. See
-  [Stream Rules](/stream-rules).
+  [Stream Rules](/docs/stream-rules).
 - Consider adding a compatibility audio track instead of
   replacing — Alchemist can output the original plus a
   client-safe track.
@@ -91,7 +91,7 @@ If `ContainerNotSupported` is the reason:
   HEVC in `.mp4` where the client wants `.mkv`), Alchemist
   will _remux_ rather than re-encode on the next pass —
   lossless and fast. See
-  [Planner → Remux path](/planner#remux-path).
+  [Planner → Remux path](/docs/planner#remux-path).
 
 ## 5. Subtitle format
 
@@ -120,21 +120,21 @@ profile.
 ## 7. Verify Alchemist actually touched the file
 
 A common false diagnosis: the file wasn't transcoded at all
-because the [planner](/planner) correctly skipped it. Check
+because the [planner](/docs/planner) correctly skipped it. Check
 the **Skipped** tab in Alchemist. If the file shows up with
 a reason like `already_target_codec` or `bpp_below_threshold`,
 Alchemist decided no re-encode was worthwhile — the original
 is what Jellyfin is playing. See
-[Skip Decisions](/skip-decisions).
+[Skip Decisions](/docs/skip-decisions).
 
 ## Related
 
-- [Alchemist for Jellyfin](/jellyfin) — overall
+- [Alchemist for Jellyfin](/docs/jellyfin) — overall
   pre-transcoding approach.
-- [Codecs](/codecs) — AV1 / HEVC / H.264 client
+- [Codecs](/docs/codecs) — AV1 / HEVC / H.264 client
   compatibility notes.
-- [Stream Rules](/stream-rules) — per-stream audio and
+- [Stream Rules](/docs/stream-rules) — per-stream audio and
   subtitle handling.
-- [Planner](/planner) — the skip / remux / transcode
+- [Planner](/docs/planner) — the skip / remux / transcode
   decision.
-- [Troubleshooting overview](/troubleshooting).
+- [Troubleshooting overview](/docs/troubleshooting).

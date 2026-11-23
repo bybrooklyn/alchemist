@@ -45,7 +45,7 @@ Pass `/dev/dri` into the container. The default (root) container
 needs no `group_add`. Auto-detection usually selects `radeonsi`;
 set `LIBVA_DRIVER_NAME=radeonsi` only if it doesn't. Running with
 `PUID`/`PGID`? Also add the host's numeric render GID — see
-[Device permissions](/gpu-passthrough#device-permissions-devdri).
+[Device permissions](/docs/gpu-passthrough#device-permissions-devdri).
 
 ```yaml
 services:

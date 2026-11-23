@@ -16,7 +16,7 @@ cost of slower encoding and narrower client compatibility
 than HEVC or H.264.
 
 Alchemist treats AV1 as a first-class output: the
-[planner](/planner) knows AV1 has a better compression
+[planner](/docs/planner) knows AV1 has a better compression
 ceiling than HEVC (applies a 0.70× target multiplier when
 deciding whether a file is "already efficient enough"), and
 the encoder selection path prefers hardware AV1 when it's
@@ -46,7 +46,7 @@ FFmpeg probe. If you want to see what Alchemist found on
 your host, open **Settings → Hardware → Probe Log** — it
 records exactly which encoders passed and which failed, with
 the FFmpeg stderr captured for failures. See
-[Hardware Acceleration](/hardware) for the selection policy.
+[Hardware Acceleration](/docs/hardware) for the selection policy.
 
 ## Choosing AV1 as a target
 
@@ -69,7 +69,7 @@ A short decision prompt:
   transcoding overnight in an off-peak window; less fine if
   you want results in hours.
 
-For more on codec tradeoffs see [Codecs](/codecs).
+For more on codec tradeoffs see [Codecs](/docs/codecs).
 
 ## When AV1 is not the right target
 
@@ -82,14 +82,14 @@ when:
   competitive, but HEVC on x265 is still noticeably faster.
 - Your library is already mostly HEVC 10-bit — Alchemist
   will skip those files by default
-  (see [already_target_codec](/skip-decisions#already_target_codec)).
+  (see [already_target_codec](/docs/skip-decisions#already_target_codec)).
   Re-targeting to AV1 and running again is possible, but
   you're trading real CPU/GPU time for marginal savings;
   watch the planner output before committing.
 
 ## AV1 on Jellyfin
 
-See [Alchemist for Jellyfin](/jellyfin) for the full
+See [Alchemist for Jellyfin](/docs/jellyfin) for the full
 context. The short version: AV1 gives the biggest
 space savings for libraries served to Jellyfin, but only if
 your clients direct-play it. When a client can't decode AV1,
@@ -107,14 +107,14 @@ needs an RTX 40 (Ada) card; RTX 30 and older have NVENC but
 decode AV1 only. For Intel, AV1 encode needs Arc or a Meteor
 Lake / Core Ultra (or newer) iGPU. On macOS, AV1 always
 encodes on the CPU — there is no Mac AV1 hardware encoder.
-See [CPU fallback despite GPU](/troubleshooting#cpu-fallback-despite-gpu).
+See [CPU fallback despite GPU](/docs/troubleshooting#cpu-fallback-despite-gpu).
 
 **VAAPI AV1 errors on Linux.**
 `av1_vaapi` is sensitive to driver and FFmpeg versions. If
 HEVC / H.264 VAAPI work but AV1 fails in the probe log, the
 driver stack is the usual cause. See the
-[AMD hardware guide](/hardware/amd) and
-[Intel hardware guide](/hardware/intel).
+[AMD hardware guide](/docs/hardware/amd) and
+[Intel hardware guide](/docs/hardware/intel).
 
 **AV1 file plays, but the UI shows a live transcode on the
 server.** The client can't direct-play the resulting AV1
@@ -123,10 +123,10 @@ consider targeting HEVC for that library instead.
 
 ## See also
 
-- [Hardware Acceleration](/hardware) — probe and selection
+- [Hardware Acceleration](/docs/hardware) — probe and selection
   policy.
-- [Codecs](/codecs) — AV1 vs HEVC vs H.264 tradeoffs.
-- [Planner](/planner) — how AV1's target multiplier affects
+- [Codecs](/docs/codecs) — AV1 vs HEVC vs H.264 tradeoffs.
+- [Planner](/docs/planner) — how AV1's target multiplier affects
   skip decisions.
-- [Alchemist for Jellyfin](/jellyfin) — client-compatibility
+- [Alchemist for Jellyfin](/docs/jellyfin) — client-compatibility
   context for picking a target codec.

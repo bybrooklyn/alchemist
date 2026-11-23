@@ -21,7 +21,7 @@ abstractions — Tdarr has a flow/plugin model, Alchemist uses
 declarative profiles and stream rules. Migration is a
 re-configuration exercise, not a file conversion. For
 per-feature comparison see
-[Alchemist vs Tdarr](/alternatives/tdarr).
+[Alchemist vs Tdarr](/docs/alternatives/tdarr).
 
 ## Before you start
 
@@ -30,7 +30,7 @@ A short checklist keeps the cutover boring:
 - A recent backup, or a clear understanding of which files
   Tdarr might have modified.
 - Know your target codec (AV1 / HEVC / H.264). See
-  [Codecs](/codecs) if you haven't decided.
+  [Codecs](/docs/codecs) if you haven't decided.
 - Know which hardware encoder Tdarr currently uses (NVENC,
   Quick Sync, VAAPI, AMF, VideoToolbox) — Alchemist will
   auto-detect, but it's useful to know what's expected.
@@ -42,7 +42,7 @@ A short checklist keeps the cutover boring:
 
 Alchemist does not require Tdarr to stop. Install it in
 parallel on the same host (or a separate one) and give it the
-same library roots. [Docker](/docker) is the common path:
+same library roots. [Docker](/docs/docker) is the common path:
 
 ```yaml
 services:
@@ -59,8 +59,8 @@ services:
 ```
 
 For GPU passthrough see
-[GPU Passthrough](/gpu-passthrough). Complete the
-[First Run](/first-run) wizard to create the first account
+[GPU Passthrough](/docs/gpu-passthrough). Complete the
+[First Run](/docs/first-run) wizard to create the first account
 and point it at your library directories.
 
 ## Step 2 — Dry-run against the same library
@@ -83,10 +83,10 @@ any changes. Skim the output for surprises:
 - Files you wanted skipped that are being queued.
 - Codec / container combinations that end up remuxed rather
   than re-encoded (see
-  [already_target_codec_wrong_container](/planner#already_target_codec_wrong_container)).
+  [already_target_codec_wrong_container](/docs/planner#already_target_codec_wrong_container)).
 
 Unexpected skips are almost always one of the reasons in
-[Skip Decisions](/skip-decisions) — BPP below threshold,
+[Skip Decisions](/docs/skip-decisions) — BPP below threshold,
 codec already matches, or the file is below the minimum file
 size.
 
@@ -97,9 +97,9 @@ three concepts in Alchemist:
 
 | Tdarr concept | Alchemist equivalent |
 |---|---|
-| "Target codec" plugin / flow step | Target codec in [Profile](/profiles) |
-| Per-stream language / title logic | [Stream rules](/stream-rules) |
-| Size, bitrate, or BPP thresholds | Planner thresholds — [Planner](/planner) |
+| "Target codec" plugin / flow step | Target codec in [Profile](/docs/profiles) |
+| Per-stream language / title logic | [Stream rules](/docs/stream-rules) |
+| Size, bitrate, or BPP thresholds | Planner thresholds — [Planner](/docs/planner) |
 | "Skip if already HEVC/AV1" | Built-in — the planner skips files already in the target codec |
 | Container remux | Handled automatically when codec matches but container does not |
 
@@ -109,9 +109,9 @@ Most migrations come down to:
    TV, or a single shared profile).
 2. Express any per-library size / bitrate / BPP cutoffs as
    planner thresholds in
-   [Configuration Reference](/configuration-reference).
+   [Configuration Reference](/docs/configuration-reference).
 3. Re-create language, title, or audio-handling rules as
-   [stream rules](/stream-rules).
+   [stream rules](/docs/stream-rules).
 4. Decide whether to keep originals (default) or enable
    `delete_source`.
 
@@ -129,7 +129,7 @@ with a small target:
 
 VMAF scoring (if configured) can gate promotion of the
 encoded output automatically — see
-[quality settings](/configuration-reference#quality).
+[quality settings](/docs/configuration-reference#quality).
 
 ## Step 5 — Disable Tdarr on the same scope
 
@@ -158,31 +158,31 @@ Only after a reasonable observation period:
 **"My whole library gets skipped."**
 Usually means the library is already in the target codec, or
 `min_bpp_threshold` is too aggressive. See
-[Skip Decisions](/skip-decisions) — every skip has an
+[Skip Decisions](/docs/skip-decisions) — every skip has an
 explanation attached.
 
 **"The wrong GPU is being used."**
 Alchemist auto-selects. Override in
 **Settings → Hardware**. See
-[Hardware Acceleration](/hardware).
+[Hardware Acceleration](/docs/hardware).
 
 **"Jobs are stuck in Queued."**
 Most often the engine is paused or the schedule window is
 closed. See
-[Troubleshooting — Jobs stuck in Queued](/troubleshooting#jobs-stuck-in-queued).
+[Troubleshooting — Jobs stuck in Queued](/docs/troubleshooting#jobs-stuck-in-queued).
 
 **"CPU fallback instead of my GPU."**
 See
-[CPU fallback despite GPU](/troubleshooting#cpu-fallback-despite-gpu)
+[CPU fallback despite GPU](/docs/troubleshooting#cpu-fallback-despite-gpu)
 and the vendor-specific guide under
-[Hardware](/hardware).
+[Hardware](/docs/hardware).
 
 ## See also
 
-- [Alchemist vs Tdarr](/alternatives/tdarr) — feature-by-feature comparison.
-- [Installation](/installation) — binary / Docker / source.
-- [First Run](/first-run) — the setup wizard.
-- [Profiles](/profiles) and [Stream Rules](/stream-rules) —
+- [Alchemist vs Tdarr](/docs/alternatives/tdarr) — feature-by-feature comparison.
+- [Installation](/docs/installation) — binary / Docker / source.
+- [First Run](/docs/first-run) — the setup wizard.
+- [Profiles](/docs/profiles) and [Stream Rules](/docs/stream-rules) —
   where Tdarr flows get re-expressed.
-- [Planner](/planner) — the decision logic.
-- [Open Source](/open-source) — licensing.
+- [Planner](/docs/planner) — the decision logic.
+- [Open Source](/docs/open-source) — licensing.

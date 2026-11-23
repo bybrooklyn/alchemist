@@ -79,13 +79,13 @@ hardware state and writes a new cache entry.
 
 ## Vendor-specific guides
 
-- [NVIDIA (NVENC)](/hardware/nvidia)
-- [Intel (QSV / VAAPI)](/hardware/intel)
-- [AMD (VAAPI / AMF)](/hardware/amd)
-- [Apple (VideoToolbox)](/hardware/apple)
-- [CPU Encoding](/hardware/cpu)
+- [NVIDIA (NVENC)](/docs/hardware/nvidia)
+- [Intel (QSV / VAAPI)](/docs/hardware/intel)
+- [AMD (VAAPI / AMF)](/docs/hardware/amd)
+- [Apple (VideoToolbox)](/docs/hardware/apple)
+- [CPU Encoding](/docs/hardware/cpu)
 
 For Docker GPU passthrough (driver toolkit, `/dev/dri`, group
-permissions), see [GPU Passthrough](/gpu-passthrough). If your
+permissions), see [GPU Passthrough](/docs/gpu-passthrough). If your
 GPU isn't detected after setup, start with
-[Troubleshooting](/troubleshooting).
+[Troubleshooting](/docs/troubleshooting).

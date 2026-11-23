@@ -52,7 +52,7 @@ default (root) container can open the render nodes without any
 Driver auto-detection handles modern Intel iGPUs; only set
 `LIBVA_DRIVER_NAME=iHD` if it picks the wrong driver. Running
 with `PUID`/`PGID`? Also add the host's numeric render GID — see
-[Device permissions](/gpu-passthrough#device-permissions-devdri).
+[Device permissions](/docs/gpu-passthrough#device-permissions-devdri).
 
 ### Docker Compose
 

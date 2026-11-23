@@ -104,5 +104,5 @@ Library Intelligence and explanation work, but this pass does not change job
 queueing, skip/remux/transcode decisions, output promotion, or replacement
 policy.
 
-See [Planner](/planner) and [Skip Decisions](/skip-decisions) for the current
+See [Planner](/docs/planner) and [Skip Decisions](/docs/skip-decisions) for the current
 policy layer.
