@@ -23,7 +23,7 @@ publicly.
 
 ## At a glance
 
-| Dimension | Alchemist | FileFlows |
+| | Alchemist | FileFlows |
 |---|---|---|
 | License | AGPLv3, no paid tier, no license key | Free / Personal / Commercial license tiers |
 | Config model | Declarative — TOML file and UI settings | Flow editor (node-based) |

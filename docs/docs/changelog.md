@@ -5,6 +5,124 @@ description: Release history for Alchemist.
 
 ## [Unreleased]
 
+### Fixed (analysis)
+
+- Files whose video stream ends well before the container (truncated video,
+  audio carrying on) are now skipped with `video_ends_early`. Resume segments
+  planned from the container duration ended up with no video, and
+  jellyfin-ffmpeg segfaulted flushing a VAAPI encoder with zero frames, so the
+  job failed after every retry. A cheap tail-only ffprobe (last 2 minutes,
+  widening to 10 and 30) measures the gap; gaps over 2 s skip, and a failed
+  probe never skips. The probe cache schema is bumped to v3.
+
+### Fixed
+
+- The `logs` table no longer fills with raw ffmpeg stderr. Banner and metadata
+  lines (stream listings, `Metadata:`, `Chapters:`, `_STATISTICS_*`, svt info,
+  `analyzeduration` hints) were stored one row per line for every resume
+  segment, reaching millions of rows and causing slow queries and
+  `database is locked` errors. Only warnings and errors are persisted now; live
+  log streaming and the "Last output" shown on failures are unchanged.
+- Log pruning deletes in small batches, and logs are also capped at 200,000
+  rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
+  rows are removed in the background (safe to repeat; no schema change).
+
+### Added
+
+- `files.scratch_dir`: resume segments are written there (e.g. a local SSD)
+  instead of beside the output, so a busy library hard drive only sees the
+  source read and the final write.
+
+- CPU lane: `hardware.cpu_lane_jobs` runs that many extra jobs in software
+  (SVT-AV1 at `cpu_lane_preset`, default 8, and `cpu_lane_crf`, default from
+  the quality profile) alongside the GPU's jobs, so an idle CPU adds
+  throughput. Off by default.
+- Hardware AV1/HEVC on VAAPI decodes on the GPU and keeps 10-bit sources
+  10-bit; SVT-AV1 now encodes 10-bit. Resume segments are 10 minutes.
+
+- Per-track audio for MKV output: lossless tracks (TrueHD, DTS-HD MA/HRA,
+  FLAC, ALAC, PCM) are re-encoded to Opus at the same channel count (384 kbit/s
+  for 5.1, 512 for 7.1); every other track is copied. Before, one decision
+  based on the first track applied to all of them. `transcode.lossless_audio`
+  ("opus" or "copy") controls it.
+- Language rules: `stream_rules.keep_original_language` keeps the title's
+  original language next to `keep_audio_languages`, using Radarr/Sonarr's
+  original language. When it is unknown, every audio language is kept.
+  `keep_subtitle_languages` / `keep_forced_subtitles` filter subtitles the same
+  way. Untagged tracks are always kept and audio is never dropped to zero.
+- `[integrations.radarr]` / `[integrations.sonarr]` (url, api_key, optional
+  remote_root/local_root): original-language lookups, and a rescan request to
+  the owning Radarr/Sonarr title after each finished job.
+- `transcode.max_source_height`: skip sources taller than this (e.g. 1200 to
+  leave 4K alone), with its own skip explanation.
+
+### Fixed (encoding)
+
+- An FFmpeg crash (SIGSEGV, SIGBUS, SIGILL, SIGABRT) is no longer retried on
+  the same encoder. Before, a deterministic hardware-encoder segfault was
+  rerun for the segment and then for each of three job attempts (six crashes
+  per job). Now a hardware job gets one CPU fallback attempt where fallback is
+  allowed; otherwise, or if that crashes too, the job fails at once with the
+  new `encoder_crashed` explanation. Ordinary failures still retry as before.
+
+- MP4 sources with `mov_text` subtitles failed every encode into MKV: the
+  muxer rejects that codec ("Subtitle codec 94213 is not supported", exit 218),
+  and with `av1_vaapi` FFmpeg then segfaulted while tearing down. These tracks
+  are now converted to SRT; other subtitle codecs are still copied.
+- DTS-HD MA was never recognised as lossless: the list had "dts-hd", but
+  ffprobe reports codec `dts` with the "DTS-HD MA" profile, which was not
+  probed. The profile is now probed (probe cache schema bumped to v2).
+- An audio encoder failing to open no longer counts as the video encoder
+  failing, so it no longer triggers the CPU video fallback.
+- The CPU fallback plan kept the GPU upload filters and backend, so it could
+  never run. It now drops them.
+- Resumable encodes no longer pause at segment joins. A subtitle cue near a
+  cut ran past the end of its segment, the segment then reported a longer
+  duration, and the concat step left a 0.3-3.5 s gap (frozen video, silent
+  audio) at those joins. The concat manifest now gives each segment its
+  planned duration, and chapters come from a header-only probe of the source.
+- `-global_quality` is applied to the video encoder only (VAAPI/QSV). Unqualified,
+  it reached libopus, which rejects it, so every job converting lossless audio
+  to Opus failed on its first segment.
+- Probe commands drain their output while running. Reading it only after exit
+  deadlocked once Linux shrank the pipe under load, so the startup encoder scan
+  hung and Alchemist believed libopus was missing.
+- A failed encoder scan is no longer cached for the life of the process.
+- A failed resume segment is retried once before the job fails (seen under
+  heavy GPU load).
+
+### Fixed
+
+- "Delete source after success" now checks the finished file before removing
+  the original. The output must have a video stream, every audio track the
+  plan kept, every subtitle track (for MKV output), and the source's length
+  within 1 s + 0.1%. Otherwise the original is kept and the job log says why.
+  Before, the only check was that the output was not empty.
+- Resumable encodes no longer lose audio tracks, subtitle tracks and
+  chapters. Joining the resume segments ran `ffmpeg -f concat ... -c copy`
+  without `-map 0`, so FFmpeg's default stream selection kept one video, one
+  audio and one subtitle stream and dropped the rest: a remux with a
+  commentary track or a second language came out with only the first one.
+  The concat demuxer also drops chapters, so they are now copied from the
+  source file. (Attachments such as embedded fonts are still not carried.)
+- Resume segments no longer decode the whole film up to their start point.
+  Each segment seeked with an output-side `-ss`, which decodes and discards
+  everything before it, so the total decode work grew with the square of the
+  film's length. Segments now seek on the input to 10 seconds before the
+  start and trim the rest on the output, which keeps the exact same frames and
+  audio packets. A 5.5-minute, three-segment remux excerpt went from 45 s to
+  30 s; the saving grows with length.
+- VAAPI encodes (Intel Arc and other Intel GPUs, AMD on Linux) no longer come
+  out at the driver's worst quality. The quality value was inverted
+  (`100 - 26 = 74`) before going to `-global_quality`, but iHD's ICQ mode and
+  Mesa's CQP mode both read it as lower-is-better on a 1-51 scale, so HEVC
+  encodes were clamped to 51: a 1080p remux came out near 0.2 Mbit/s. The
+  value now passes through unchanged, clamped to 1-51, and follows the
+  quality profile (Quality 22, Balanced 26, Speed 30). Measured on an Arc
+  A380 for both `hevc_vaapi` and `av1_vaapi`: quality is monotonic across
+  1-51; AV1 values above 51 wrap around unpredictably.
+- Clippy `needless_bool` on the default-audio stream rule (Rust 1.100).
+
 ## [0.3.5] - 2026-09-27
 
 ### Security hardening
@@ -47,7 +165,6 @@ description: Release history for Alchemist.
   `update_job_status` refuses to move an archived row into an active state
   — so a stale archived active row can no longer block its whole device
   (#12).
-
 
 ### Queue and engine correctness
 
@@ -422,7 +539,7 @@ description: Release history for Alchemist.
   the typed `AlchemistError` family resolve to a documented code, surfaced in API
   `application/problem+json` responses (`code` + `docs_url`), in the job-detail failure
   panel as a "Learn more" link, and in the logs. A new
-  [Error reference](https://deadsignal.works/alchemist/docs/errors/) documents the cause and fix for
+  [Error reference](https://alchemist-project.org/errors) documents the cause and fix for
   every code.
 - Bounded automatic retry with capped backoff for genuinely transient failures (transient
   IO, a full disk that may clear); deterministic failures (corrupt media, encoder-open,
@@ -581,12 +698,12 @@ seven-day RC soak without a new P1/P2 issue.
 - The plugin now targets Jellyfin `10.11.10` and is versioned `0.3.4.0`.
 - The canonical package and Jellyfin plugin identifier is
   `dev.bybrooklyn.alchemist`.
-- RC and stable releases attach `dev.bybrooklyn.alchemist_0.3.4.0.zip`, MD5,
-  and SHA-256 assets. Stable releases additionally update the dedicated
-  Jellyfin repository feed; RC releases leave the stable feed unchanged.
-- Plugin tests cover scoped connection checks, dry-run enqueue behavior, real
-  enqueue requests, event-stream access, path translation, completion event
-  parsing, and containing-directory selection.
+- RC and stable releases attach `dev.bybrooklyn.alchemist_0.3.4.0.zip`, MD5, and
+  SHA-256 assets. Stable releases additionally update the dedicated Jellyfin
+  repository feed; RC releases leave the stable feed unchanged.
+- Plugin tests now cover scoped connection checks, dry-run enqueue behavior,
+  real enqueue requests, event-stream access, path translation, completion
+  event parsing, and containing-directory selection.
 
 ### Docs
 
@@ -614,8 +731,8 @@ Promotes 0.3.3-rc.4 to stable.
 
 ### Known Issues
 
-- Login rate limiting keys on the direct socket peer IP. Behind a TLS-terminating reverse proxy this can rate-limit all clients together; configure `trusted_proxies` accordingly. Tracked as P2-33; fix planned for the next release.
-- IPv4-mapped IPv6 peers (`::ffff:a.b.c.d`) are not normalized in LAN / trusted-proxy classification, which can affect dual-stack hosts. Tracked as RG-10.
+- Login rate limiting keys on the direct socket peer IP. Behind a TLS-terminating reverse proxy this can rate-limit all clients together; configure `trusted_proxies` accordingly. Tracked as P2-33 in `audit.md`; fix planned for the next release.
+- IPv4-mapped IPv6 peers (`::ffff:a.b.c.d`) are not normalized in LAN / trusted-proxy classification, which can affect dual-stack hosts. Tracked as RG-10 in `audit.md`.
 
 ## [0.3.3-rc.4] - 2026-05-19
 
@@ -623,18 +740,18 @@ Promotes 0.3.3-rc.4 to stable.
 
 - Stats top-reason trends now use dedicated indexes on `decisions(created_at, action)` and `job_failure_explanations(updated_at)` (schema 16), preventing full table scans on the Statistics page that could leave it loading indefinitely on large libraries.
 - The Statistics page now uses `Promise.allSettled` so a slow or failed endpoint never freezes the whole view; partial results render alongside a visible error state.
-- The media analyzer now emits a typed factual report with deterministic labels and optional metrics for BPP density, remux-like density, heavy/lossless audio, image/styled subtitles, HDR/color metadata, Dolby Vision side data, interlacing, VFR hints, and missing metadata warnings. This is analyzer-only evidence for future explanations and Library Intelligence; planner decisions are unchanged.
+- The media analyzer now emits a typed factual report with deterministic labels and optional metrics for BPP density, remux-like density, heavy/lossless audio, image/styled subtitles, HDR/color metadata, Dolby Vision side data, interlacing, VFR hints, and missing metadata warnings. This analyzer-only evidence is cached with a new probe-cache schema marker and does not change planner decisions.
 - Analyzer metadata now records source chapter counts, and finalization logs a non-fatal job warning if the promoted output has fewer chapters than the source.
 
 ### Frontend Platform
 
-- Frontend dependencies were refreshed for the Astro 6 / React 19 / Tailwind 4 generation. Tailwind now uses the official Vite plugin, Vite is allowed to resolve to Astro 6's required major version, and Recharts tooltip typings were updated for Recharts 3.
+- Frontend dependencies were refreshed for Astro 6, React 19, Tailwind CSS 4, TypeScript 6, Framer Motion 12, Lucide React 1, Recharts 3, and Tailwind Merge 3. Tailwind now uses the official Vite plugin, Vite is no longer pinned below Astro 6's required major version, and chart tooltip typings were updated for Recharts 3.
 - Docs dependencies now force the patched `ws` 8.20.1 transitive resolution used by Docusaurus' webpack tooling, keeping the release audit clean.
 
 ### UX & UI
 
 - Selected color profile persists across all pages and survives navigation. A first-paint script reads a localStorage cache, and a global `ThemeBootstrap` island syncs the server preference and writes it back to the cache.
-- About dialog motion now matches the System modal and animates out of the About button position when triggered from the header.
+- About dialog motion now matches the System modal (duration 0.18, easing `[0.22, 1, 0.36, 1]`, smaller travel) and animates out of the About button position when triggered from the header.
 - `AboutDialog` `titleCase` now tolerates missing channel/install-type/verification fields instead of crashing on undefined.
 - Jobs now support first-pass keyboard shortcuts: `/` focuses job search, `?` opens the shortcut reference, and `Esc` closes it without intercepting text-entry fields.
 - Jobs search now matches decision and failure explanation text in addition to file paths, making skip/failure reasons discoverable from the table search box.
@@ -648,8 +765,8 @@ Promotes 0.3.3-rc.4 to stable.
 
 ### Operations
 
-- Schema migration coverage now asserts schema 16 and verifies the trend indexes against the v0.2.5 upgrade fixture.
-- Dashboard e2e coverage was refreshed for the About dialog payload shape and hardened version selectors.
+- Schema migration coverage now asserts schema 16 and verifies the new trend indexes against the v0.2.5 upgrade fixture.
+- Dashboard e2e brought back into sync with the refreshed About dialog (full update payload shape, hardened version selectors).
 - Database backup restore planning now has a dry-run validation endpoint that inspects uploaded `.db.gz` snapshots without mutating the live database.
 - Direct binary users can run `--install` or `--install-directory <PATH>` to copy the current executable into a target install directory.
 - The raw config editor now has a no-persistence validation endpoint and UI preview with redacted summary counts and high-risk warnings.
@@ -665,12 +782,13 @@ Promotes 0.3.3-rc.4 to stable.
 
 ### Data Safety
 
-- `POST /api/jobs/clear-history?status=…` now rejects or refuses to delete when the filter parses to no recognized values; previously a mistyped query parameter could wipe the entire jobs table.
+- `POST /api/jobs/clear-history?status=…` now rejects (or refuses to delete) when the filter parses to no recognised values; previously a single mistyped query parameter could wipe the entire jobs table.
 
 ## [0.3.2-rc.2] - 2026-04-29
 
 ### Integrations & Automation
 
+- Jellyfin plugin support now has a dedicated `jellyfin` token scope, event-stream access, completed-job detail lookup, reverse path translation, and containing-directory refresh requests.
 - Native update checks now support stable, RC, and nightly channels with signed release manifests, direct-binary install eligibility, drain-before-install behavior, and package-manager guidance for Docker/Homebrew/AUR/Windows/source installs.
 
 ### Performance & Startup
@@ -727,7 +845,6 @@ post-rc.5 audit remediation work.
 - Notification target reads/writes preserve the additive migration path, tolerate legacy shapes, and avoid duplicate-delete projection bugs.
 - Daily summary delivery retries safely after transient failures and avoids duplicate sends across restart by persisting the last successful day.
 - Completed-job detail fails closed on database errors instead of returning partial `200 OK`; encode stat duration fallback uses encoded output, not source.
-- One-click SQLite backup: runtime settings can now download a consistent gzip-compressed database snapshot via SQLite's online backup path.
 - Login now returns server errors for real database failures; duplicate notification/schedule rows no longer disappear together from a single delete.
 
 ### Jobs & UX
@@ -735,14 +852,8 @@ post-rc.5 audit remediation work.
 - Manual enqueue: the jobs UI supports enqueueing a single absolute file path through the same backend dedupe and output rules as library scans.
 - Queued-job visibility: job detail exposes queue position and processor blocked reasons.
 - Attempt-history surfacing: job detail shows encode attempt history with outcome, timing, and captured failure summary.
-- File-history grouping: attempt history is now grouped into distinct runs so retries, reruns, and requeues remain legible in the detail modal.
 - `JobManager` refactor ships with dedicated controller/dialog helpers and tighter SSE reconciliation so filtered tables and open modals stay aligned with backend truth.
 - Intelligence actions: remux recommendations and duplicate candidates are actionable directly from the Intelligence page.
-- Shift-range selection: holding `Shift` while clicking job checkboxes selects the full range between the anchor row and the clicked row.
-
-### Notifications
-
-- Native `ntfy` target support: configure server URL, topic, and optional access token directly from notification settings instead of routing through a generic webhook.
 
 ### Conversion Workflow
 
@@ -752,7 +863,7 @@ post-rc.5 audit remediation work.
 ### Security & Audit Remediation
 
 - Backend database layer split from a single `db.rs` into the `src/db/` submodule (config, conversion, events, jobs, mod, stats, system, types) to reduce the blast radius of schema or query changes.
-- Additional audit findings addressed across `src/server/` handlers.
+- Additional audit findings addressed across `src/server/` handlers — see `audit.md` for item-by-item remediation notes.
 - Satisfy newer GitHub clippy lints and CI clippy strictness (`-D clippy::unwrap_used`, `-D clippy::expect_used`).
 
 ### Documentation
@@ -761,6 +872,10 @@ post-rc.5 audit remediation work.
 - New pages: Alchemist for Jellyfin, Open Source, AV1 transcoding, Migrating from Tdarr, and alternatives hub with Alchemist vs Tdarr / Alchemist vs FileFlows comparisons.
 - New troubleshooting subpages: NVENC not detected, VAAPI not detected, Jellyfin direct-play failing.
 - Updated configuration-reference, database-schema, architecture, and web-interface docs to match the current codebase.
+
+### Internal
+
+- `CLAUDE.md` updated for the `db/` module split.
 
 ## [0.3.1-rc.5] - 2026-04-16
 
