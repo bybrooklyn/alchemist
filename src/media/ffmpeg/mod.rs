@@ -447,7 +447,12 @@ impl<'a> FFmpegCommandBuilder<'a> {
         }
 
         apply_audio_plan(&mut args, &self.plan.audio);
-        apply_subtitle_plan(&mut args, &self.plan.subtitles);
+        apply_subtitle_plan(
+            &mut args,
+            &self.plan.subtitles,
+            &self.metadata.subtitle_streams,
+            uses_quicktime_container(&self.plan.container),
+        );
         apply_color_metadata(&mut args, self.metadata, &self.plan.filters);
 
         if uses_quicktime_container(&self.plan.container) {
@@ -595,16 +600,45 @@ fn apply_audio_plan(args: &mut Vec<String>, plan: &AudioStreamPlan) {
     }
 }
 
-fn apply_subtitle_plan(args: &mut Vec<String>, plan: &SubtitleStreamPlan) {
+fn apply_subtitle_plan(
+    args: &mut Vec<String>,
+    plan: &SubtitleStreamPlan,
+    streams: &[crate::media::pipeline::SubtitleStreamMetadata],
+    quicktime_output: bool,
+) {
+    // Matroska cannot hold mov_text/tx3g: the muxer refuses the header and
+    // FFmpeg dies (and, with av1_vaapi, crashes while tearing down). Those
+    // tracks are converted to SRT; every other codec is copied.
+    let convert = |args: &mut Vec<String>, mapped: &mut dyn Iterator<Item = usize>| {
+        if quicktime_output {
+            return;
+        }
+        for (output_index, source_index) in mapped.enumerate() {
+            let is_mov_text = streams
+                .iter()
+                .find(|stream| stream.stream_index == source_index)
+                .is_some_and(|stream| {
+                    matches!(
+                        stream.codec_name.to_ascii_lowercase().as_str(),
+                        "mov_text" | "tx3g"
+                    )
+                });
+            if is_mov_text {
+                args.extend([format!("-c:s:{output_index}"), "srt".to_string()]);
+            }
+        }
+    };
     match plan {
         SubtitleStreamPlan::CopyAllCompatible => {
             args.extend(["-c:s".to_string(), "copy".to_string()]);
+            convert(args, &mut streams.iter().map(|stream| stream.stream_index));
         }
         SubtitleStreamPlan::CopySelected { indices } => {
             if indices.is_empty() {
                 args.push("-sn".to_string());
             } else {
                 args.extend(["-c:s".to_string(), "copy".to_string()]);
+                convert(args, &mut indices.iter().copied());
             }
         }
         SubtitleStreamPlan::Drop
@@ -1706,6 +1740,44 @@ mod tests {
         assert!(args.contains(&"aac".to_string()));
         assert!(args.contains(&"aac_low".to_string()));
         assert!(args.contains(&"+faststart".to_string()));
+    }
+
+    #[test]
+    fn mov_text_subtitles_become_srt_in_matroska() {
+        let mut metadata = metadata();
+        metadata.subtitle_streams = vec![
+            crate::media::pipeline::SubtitleStreamMetadata {
+                stream_index: 0,
+                codec_name: "subrip".to_string(),
+                language: None,
+                title: None,
+                default: false,
+                forced: false,
+                burnable: true,
+            },
+            crate::media::pipeline::SubtitleStreamMetadata {
+                stream_index: 1,
+                codec_name: "mov_text".to_string(),
+                language: None,
+                title: None,
+                default: false,
+                forced: false,
+                burnable: true,
+            },
+        ];
+        let plan = plan_for(Encoder::Av1Svt);
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mp4"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        let has = |pair: [&str; 2]| args.windows(2).any(|window| window == pair);
+        assert!(has(["-c:s", "copy"]), "{args:?}");
+        assert!(has(["-c:s:1", "srt"]), "{args:?}");
+        assert!(!args.iter().any(|arg| arg == "-c:s:0"), "{args:?}");
     }
 
     #[test]

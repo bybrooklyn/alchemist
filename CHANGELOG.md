@@ -35,6 +35,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed (encoding)
 
+- MP4 sources with `mov_text` subtitles failed every encode into MKV: the
+  muxer rejects that codec ("Subtitle codec 94213 is not supported", exit 218),
+  and with `av1_vaapi` FFmpeg then segfaulted while tearing down. These tracks
+  are now converted to SRT; other subtitle codecs are still copied.
 - DTS-HD MA was never recognised as lossless: the list had "dts-hd", but
   ffprobe reports codec `dts` with the "DTS-HD MA" profile, which was not
   probed. The profile is now probed (probe cache schema bumped to v2).
