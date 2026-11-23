@@ -689,7 +689,10 @@ impl AsyncExecutionObserver for ResumeSegmentObserver {
             job_id: Some(self.job_id),
             message: message.clone(),
         });
-        if let Err(err) = self.db.add_log("info", Some(self.job_id), &message).await {
+        let Some(level) = crate::media::log_filter::persist_level(&message) else {
+            return;
+        };
+        if let Err(err) = self.db.add_log(level, Some(self.job_id), &message).await {
             tracing::warn!(
                 job_id = self.job_id,
                 "Failed to persist resume-segment log: {err}"

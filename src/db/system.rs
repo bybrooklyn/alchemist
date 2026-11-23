@@ -6,6 +6,12 @@ use super::timed_query;
 use super::types::*;
 use super::{Db, hash_api_token, hash_session_token};
 
+/// Rows deleted per statement when pruning logs.
+const LOG_PRUNE_BATCH: i64 = 5000;
+const LOG_PRUNE_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+/// Hard cap on retained log rows, applied in addition to age retention.
+pub const LOG_MAX_ROWS: i64 = 200_000;
+
 impl Db {
     pub async fn clear_completed_jobs(&self) -> Result<u64> {
         let result = sqlx::query(
@@ -76,15 +82,96 @@ impl Db {
         Ok(())
     }
 
+    /// Delete logs older than `max_age_days`, in batches so the write lock is
+    /// only held briefly.
     pub async fn prune_old_logs(&self, max_age_days: u32) -> Result<u64> {
-        let result = sqlx::query(
-            "DELETE FROM logs
-             WHERE created_at < datetime('now', '-' || ? || ' days')",
-        )
-        .bind(max_age_days as i64)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected())
+        let mut total = 0u64;
+        loop {
+            let result = sqlx::query(
+                "DELETE FROM logs WHERE id IN (
+                     SELECT id FROM logs
+                     WHERE created_at < datetime('now', '-' || ? || ' days')
+                     LIMIT ?)",
+            )
+            .bind(max_age_days as i64)
+            .bind(LOG_PRUNE_BATCH)
+            .execute(&self.pool)
+            .await?;
+            total += result.rows_affected();
+            if (result.rows_affected() as i64) < LOG_PRUNE_BATCH {
+                return Ok(total);
+            }
+            tokio::time::sleep(LOG_PRUNE_PAUSE).await;
+        }
+    }
+
+    /// Keep at most `max_rows` of the newest log rows, deleting older ones in
+    /// batches.
+    pub async fn prune_logs_to_row_cap(&self, max_rows: i64) -> Result<u64> {
+        let threshold: Option<(i64,)> =
+            sqlx::query_as("SELECT id FROM logs ORDER BY id DESC LIMIT 1 OFFSET ?")
+                .bind(max_rows.max(0))
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some((threshold,)) = threshold else {
+            return Ok(0);
+        };
+        let mut total = 0u64;
+        loop {
+            let result = sqlx::query(
+                "DELETE FROM logs WHERE id IN (
+                     SELECT id FROM logs WHERE id <= ? LIMIT ?)",
+            )
+            .bind(threshold)
+            .bind(LOG_PRUNE_BATCH)
+            .execute(&self.pool)
+            .await?;
+            total += result.rows_affected();
+            if (result.rows_affected() as i64) < LOG_PRUNE_BATCH {
+                return Ok(total);
+            }
+            tokio::time::sleep(LOG_PRUNE_PAUSE).await;
+        }
+    }
+
+    /// Delete previously persisted ffmpeg banner noise (level `info` rows that
+    /// `is_banner_noise` matches). Idempotent; scans by id in batches.
+    pub async fn cleanup_noise_logs(&self) -> Result<u64> {
+        let mut cursor = 0i64;
+        let mut total = 0u64;
+        loop {
+            let rows: Vec<(i64, String)> = sqlx::query_as(
+                "SELECT id, message FROM logs
+                 WHERE id > ? AND level = 'info' ORDER BY id LIMIT ?",
+            )
+            .bind(cursor)
+            .bind(LOG_PRUNE_BATCH)
+            .fetch_all(&self.pool)
+            .await?;
+            let Some(last) = rows.last() else {
+                return Ok(total);
+            };
+            cursor = last.0;
+            let full = rows.len() as i64 == LOG_PRUNE_BATCH;
+            let ids: Vec<i64> = rows
+                .iter()
+                .filter(|(_, m)| crate::media::log_filter::is_banner_noise(m))
+                .map(|(id, _)| *id)
+                .collect();
+            if !ids.is_empty() {
+                let json = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_string());
+                let result =
+                    sqlx::query("DELETE FROM logs WHERE id IN (SELECT value FROM json_each(?))")
+                        .bind(json)
+                        .execute(&self.pool)
+                        .await?;
+                total += result.rows_affected();
+            }
+            if !full {
+                return Ok(total);
+            }
+            tokio::time::sleep(LOG_PRUNE_PAUSE).await;
+        }
     }
 
     pub async fn create_user(&self, username: &str, password_hash: &str) -> Result<i64> {
@@ -371,6 +458,24 @@ mod tests {
     use super::*;
     use std::path::Path;
     use std::time::SystemTime;
+
+    #[tokio::test]
+    async fn noise_cleanup_and_row_cap() -> Result<()> {
+        let db = Db::new(":memory:").await?;
+        for m in ["      Metadata:", "  Chapters:", "Stream mapping:"] {
+            db.add_log("info", Some(1), m).await?;
+        }
+        db.add_log("error", Some(1), "Conversion failed!").await?;
+        db.add_log("info", None, "Scan complete").await?;
+
+        assert_eq!(db.cleanup_noise_logs().await?, 3);
+        assert_eq!(db.cleanup_noise_logs().await?, 0);
+        assert_eq!(db.get_logs(100, 0).await?.len(), 2);
+
+        assert_eq!(db.prune_logs_to_row_cap(1).await?, 1);
+        assert_eq!(db.get_logs(100, 0).await?.len(), 1);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn clear_completed_archives_jobs_but_preserves_encode_stats()
