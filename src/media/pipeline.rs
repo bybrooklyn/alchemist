@@ -45,6 +45,11 @@ pub struct MediaMetadata {
     /// when configured. Filled in by the pipeline, not by ffprobe.
     #[serde(default)]
     pub original_language: Option<String>,
+    /// Seconds by which the last video packet ends before the container
+    /// duration (None = not measured or the probe failed). A large value
+    /// means the video was truncated while audio carries on.
+    #[serde(default)]
+    pub video_end_gap_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3380,6 +3385,7 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 2,
             original_language: None,
+            video_end_gap_secs: None,
         };
         (plan, metadata)
     }
@@ -3860,6 +3866,7 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4365,6 +4372,7 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4513,6 +4521,7 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4694,6 +4703,7 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,

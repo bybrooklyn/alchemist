@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (analysis)
+
+- Files whose video stream ends well before the container (truncated video,
+  audio carrying on) are now skipped with `video_ends_early`. Resume segments
+  planned from the container duration ended up with no video, and
+  jellyfin-ffmpeg segfaulted flushing a VAAPI encoder with zero frames, so the
+  job failed after every retry. A cheap tail-only ffprobe (last 2 minutes,
+  widening to 10 and 30) measures the gap; gaps over 2 s skip, and a failed
+  probe never skips. The probe cache schema is bumped to v3.
+
 ### Added
 
 - `files.scratch_dir`: resume segments are written there (e.g. a local SSD)

@@ -341,6 +341,20 @@ pub fn decision_from_legacy(action: &str, legacy_reason: &str) -> Explanation {
             Some("Raise or clear the maximum source height in Settings -> Transcoding to include it.".to_string()),
             legacy_reason,
         ),
+        "video_ends_early" => {
+            let gap = measured_f64(&measured, "gap_secs").unwrap_or_default();
+            Explanation::new(
+                ExplanationCategory::Decision,
+                "video_ends_early",
+                "Video ends before the audio",
+                format!(
+                    "The video stream ends {gap:.0} s before the audio, so the file looks truncated or damaged; skipped to keep the original safe."
+                ),
+                Some("Replace the file with a complete copy, or repair it, then rescan.".to_string()),
+                legacy_reason,
+            )
+            .with_measured("gap_secs", json!(gap))
+        }
         "bpp_below_threshold" => Explanation::new(
             ExplanationCategory::Decision,
             "bpp_below_threshold",

@@ -243,6 +243,11 @@ impl Planner for BasicPlanner {
     }
 }
 
+/// A video stream ending more than this long before the container is treated
+/// as truncated/damaged. Resume segments past the last frame make hardware
+/// encoders crash on flush, so such files are skipped.
+pub const MAX_VIDEO_END_GAP_SECS: f64 = 2.0;
+
 fn skip_plan(
     reason: String,
     container: String,
@@ -297,6 +302,14 @@ fn should_transcode(
     let metadata = &analysis.metadata;
     let target_codec_str = target_codec.as_str();
     let input_container = primary_container(&metadata.container);
+
+    if let Some(gap) = metadata.video_end_gap_secs
+        && gap > MAX_VIDEO_END_GAP_SECS
+    {
+        return TranscodeDecision::Skip {
+            reason: format!("video_ends_early|gap_secs={gap:.1}"),
+        };
+    }
 
     let max_height = config.transcode.max_source_height;
     if max_height > 0 && metadata.height > max_height {
@@ -1658,6 +1671,7 @@ mod tests {
                 dynamic_range: DynamicRange::Sdr,
                 chapter_count: 0,
                 original_language: None,
+                video_end_gap_secs: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,
@@ -1882,6 +1896,30 @@ mod tests {
         source.metadata.container = "mp4".to_string();
         let decision = should_transcode(&source, &config(), OutputCodec::Hevc, "mkv");
         assert!(matches!(decision, TranscodeDecision::Remux { .. }));
+    }
+
+    #[test]
+    fn video_ending_early_is_skipped() {
+        let mut source = analysis();
+        source.metadata.video_end_gap_secs = Some(138.0);
+        let decision = should_transcode(&source, &config(), OutputCodec::Av1, "mkv");
+        let TranscodeDecision::Skip { reason } = decision else {
+            panic!("expected skip decision");
+        };
+        let explanation = crate::explanations::decision_from_legacy("skip", &reason);
+        assert_eq!(explanation.code, "video_ends_early");
+    }
+
+    #[test]
+    fn small_or_unknown_video_end_gap_is_not_skipped() {
+        for gap in [None, Some(0.0), Some(MAX_VIDEO_END_GAP_SECS)] {
+            let mut source = analysis();
+            source.metadata.video_end_gap_secs = gap;
+            let decision = should_transcode(&source, &config(), OutputCodec::Av1, "mkv");
+            if let TranscodeDecision::Skip { reason } = decision {
+                assert!(!reason.starts_with("video_ends_early"), "gap {gap:?}");
+            }
+        }
     }
 
     #[test]

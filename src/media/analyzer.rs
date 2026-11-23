@@ -24,7 +24,8 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
     "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,profile,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,disposition,color_primaries,color_transfer,color_space,color_range,field_order:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
 ];
 // v2: streams carry `profile` (needed to tell DTS-HD MA from DTS core).
-const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v2";
+// v3: metadata carries `video_end_gap_secs` (tail probe).
+const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v3";
 static FFPROBE_VERSION_MARKER: OnceCell<String> = OnceCell::const_new();
 
 async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output> {
@@ -58,6 +59,134 @@ async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output>
             path.display()
         ))),
     }
+}
+
+/// Tail windows (seconds before the container end) tried in order. Healthy
+/// files answer on the first one; only damaged files pay for the wider reads.
+const TAIL_PROBE_WINDOWS_SECS: &[f64] = &[120.0, 600.0, 1800.0];
+
+#[derive(Debug, Clone, PartialEq)]
+enum TailProbe {
+    /// End of the last video packet (seconds, container timeline) and the
+    /// container start_time.
+    Found { last_end: f64, start_time: f64 },
+    /// The window held no video packets.
+    Empty,
+}
+
+/// Parse `ffprobe -show_entries packet=pts_time,dts_time,duration_time:format=start_time`
+/// JSON. Returns `None` when the output is unusable.
+fn parse_tail_probe(json: &[u8]) -> Option<TailProbe> {
+    #[derive(Deserialize)]
+    struct Probe {
+        #[serde(default)]
+        packets: Vec<Packet>,
+        #[serde(default)]
+        format: Option<Format>,
+    }
+    #[derive(Deserialize)]
+    struct Packet {
+        pts_time: Option<String>,
+        dts_time: Option<String>,
+        duration_time: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Format {
+        start_time: Option<String>,
+    }
+    let probe: Probe = serde_json::from_slice(json).ok()?;
+    let start_time = probe
+        .format
+        .and_then(|format| format.start_time)
+        .and_then(|value| parse_f64(&value))
+        .unwrap_or(0.0);
+    let last_end = probe
+        .packets
+        .iter()
+        .filter_map(|packet| {
+            let ts = packet
+                .pts_time
+                .as_deref()
+                .and_then(parse_f64)
+                .or_else(|| packet.dts_time.as_deref().and_then(parse_f64))?;
+            let duration = packet
+                .duration_time
+                .as_deref()
+                .and_then(parse_f64)
+                .filter(|value| *value > 0.0)
+                .unwrap_or(0.0);
+            Some(ts + duration)
+        })
+        .fold(None, |acc: Option<f64>, end| {
+            Some(acc.map_or(end, |current| current.max(end)))
+        });
+    Some(match last_end {
+        Some(last_end) => TailProbe::Found {
+            last_end,
+            start_time,
+        },
+        None => TailProbe::Empty,
+    })
+}
+
+/// Gap between the container duration and the end of the last video packet.
+fn video_end_gap(container_duration: f64, last_end: f64, start_time: f64) -> f64 {
+    (container_duration - (last_end - start_time)).max(0.0)
+}
+
+async fn tail_probe_window(path: &Path, from_secs: f64) -> Result<Option<TailProbe>> {
+    let interval = format!("{from_secs:.3}%");
+    let output = run_ffprobe(
+        &[
+            "-v",
+            "error",
+            "-select_streams",
+            "v",
+            "-read_intervals",
+            &interval,
+            "-print_format",
+            "json",
+            "-show_entries",
+            "packet=pts_time,dts_time,duration_time:format=start_time",
+        ],
+        path,
+    )
+    .await?;
+    Ok(parse_tail_probe(&output.stdout))
+}
+
+/// Measure how far the video stream ends before the container. Reads only
+/// the tail of the file. Any failure yields `None` (unknown, never a skip).
+async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64> {
+    for &window in TAIL_PROBE_WINDOWS_SECS {
+        let from = (container_duration - window).max(0.0);
+        match tail_probe_window(path, from).await {
+            Ok(Some(TailProbe::Found {
+                last_end,
+                start_time,
+            })) => return Some(video_end_gap(container_duration, last_end, start_time)),
+            Ok(Some(TailProbe::Empty)) => {
+                if from <= 0.0 {
+                    // Whole file scanned: the video stream has no packets.
+                    return Some(container_duration);
+                }
+            }
+            Ok(None) | Err(_) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    "Tail probe failed; video end gap unknown"
+                );
+                return None;
+            }
+        }
+    }
+    // No video within the widest window: cannot tell a damaged file from a
+    // seek that landed nowhere, so treat as unknown.
+    tracing::warn!(
+        path = %path.display(),
+        "No video packets in the widest tail window; video end gap unknown"
+    );
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -242,6 +371,16 @@ impl AnalyzerTrait for FfmpegAnalyzer {
 
         let output = run_ffprobe(FFPROBE_ANALYZE_ARGS, &path).await?;
 
+        // Truncated-video detection needs the container duration, which the
+        // main probe already holds.
+        let video_end_gap_secs = match serde_json::from_slice::<FfprobeMetadata>(&output.stdout)
+            .ok()
+            .and_then(|probe| parse_f64(&probe.format.duration))
+        {
+            Some(duration) if duration > 0.0 => probe_video_end_gap(&path, duration).await,
+            _ => None,
+        };
+
         // Filesystem size as a fallback for the probe's `size` field, which
         // ffprobe reports as "N/A" for inputs it cannot size (P2-55). The
         // probe value stays authoritative when parseable.
@@ -401,6 +540,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 audio_streams,
                 chapter_count: u32::try_from(metadata.chapters.len()).unwrap_or(u32::MAX),
                 original_language: None,
+                video_end_gap_secs,
             };
 
             let analysis_report = build_analyzer_report(
@@ -1280,7 +1420,70 @@ mod tests {
             dynamic_range: DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         }
+    }
+
+    #[test]
+    fn tail_probe_parses_last_video_packet_end() {
+        let json = br#"{"packets":[
+            {"pts_time":"1670.0","dts_time":"1669.9","duration_time":"0.041"},
+            {"pts_time":"1672.700","dts_time":"1672.6","duration_time":"0.041"},
+            {"pts_time":"1672.6","dts_time":"1672.5","duration_time":"0.041"}],
+            "format":{"start_time":"0.000000"}}"#;
+        let parsed = parse_tail_probe(json);
+        let Some(TailProbe::Found {
+            last_end,
+            start_time,
+        }) = parsed
+        else {
+            panic!("expected Found, got {parsed:?}");
+        };
+        assert!((last_end - 1672.741).abs() < 1e-9);
+        assert_eq!(start_time, 0.0);
+        let gap = video_end_gap(1810.8, last_end, start_time);
+        assert!((gap - 138.059).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tail_probe_empty_window_is_empty() {
+        let json = br#"{"packets":[],"format":{"start_time":"0.0"}}"#;
+        assert_eq!(parse_tail_probe(json), Some(TailProbe::Empty));
+        assert_eq!(parse_tail_probe(b"{}"), Some(TailProbe::Empty));
+    }
+
+    #[test]
+    fn tail_probe_garbage_is_unknown() {
+        assert_eq!(parse_tail_probe(b"not json"), None);
+    }
+
+    #[test]
+    fn tail_probe_handles_missing_fields_and_start_offset() {
+        let json = br#"{"packets":[{"dts_time":"101.5"},{"pts_time":"N/A","dts_time":"N/A"}],
+            "format":{"start_time":"1.4"}}"#;
+        let Some(TailProbe::Found {
+            last_end,
+            start_time,
+        }) = parse_tail_probe(json)
+        else {
+            panic!("expected Found");
+        };
+        assert_eq!(last_end, 101.5);
+        // Healthy ts file: container 100.1 s, video ends at 101.5 - 1.4.
+        assert!(video_end_gap(100.1, last_end, start_time).abs() < 1e-9);
+        // Never negative.
+        assert_eq!(video_end_gap(50.0, 101.5, 0.0), 0.0);
+    }
+
+    #[test]
+    fn legacy_metadata_without_gap_deserializes() -> serde_json::Result<()> {
+        let mut value = serde_json::to_value(metadata())?;
+        if let Some(object) = value.as_object_mut() {
+            object.remove("video_end_gap_secs");
+        }
+        let parsed: MediaMetadata = serde_json::from_value(value)?;
+        assert_eq!(parsed.video_end_gap_secs, None);
+        Ok(())
     }
 
     #[test]
