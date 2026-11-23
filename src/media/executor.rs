@@ -61,7 +61,10 @@ impl AsyncExecutionObserver for JobExecutionObserver {
             job_id: Some(self.job_id),
             message: message.clone(),
         });
-        if let Err(err) = self.db.add_log("info", Some(self.job_id), &message).await {
+        let Some(level) = crate::media::log_filter::persist_level(&message) else {
+            return;
+        };
+        if let Err(err) = self.db.add_log(level, Some(self.job_id), &message).await {
             tracing::warn!(
                 "Failed to persist transcode log for job {}: {}",
                 self.job_id,
@@ -388,7 +391,9 @@ mod tests {
         });
         let observer = JobExecutionObserver::new(job.id, db.clone(), event_channels);
 
-        LocalExecutionObserver::on_log(&observer, "ffmpeg line".to_string()).await;
+        LocalExecutionObserver::on_log(&observer, "ffmpeg warning: line".to_string()).await;
+        // Banner noise streams live but is not persisted.
+        LocalExecutionObserver::on_log(&observer, "      Metadata:".to_string()).await;
         LocalExecutionObserver::on_progress(
             &observer,
             crate::media::ffmpeg::FFmpegProgress {
@@ -401,7 +406,8 @@ mod tests {
         .await;
 
         let logs = db.get_logs(10, 0).await?;
-        assert_eq!(logs[0].message, "ffmpeg line");
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].message, "ffmpeg warning: line");
 
         let Some(updated) = db.get_job_by_id(job.id).await? else {
             panic!("expected updated job");
@@ -411,7 +417,9 @@ mod tests {
         let first = jobs_rx.recv().await?;
         assert!(matches!(first, JobEvent::Log { .. }));
         let second = jobs_rx.recv().await?;
-        assert!(matches!(second, JobEvent::Progress { .. }));
+        assert!(matches!(second, JobEvent::Log { .. }));
+        let third = jobs_rx.recv().await?;
+        assert!(matches!(third, JobEvent::Progress { .. }));
 
         drop(db);
         let _ = std::fs::remove_file(db_path);
