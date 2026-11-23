@@ -41,6 +41,14 @@ There are three families:
 - For VideoToolbox specifically: run Alchemist inside a normal logged-in macOS session (a LaunchAgent, not a LaunchDaemon), or switch the encoder rate control to **bitrate** mode.
 - If you intended hardware encoding, confirm the GPU is actually usable from the daemon's context (see [Hardware](/hardware)).
 
+### encoder_crashed
+
+**What it means:** FFmpeg was killed by a fatal signal (SIGSEGV/signal 11, SIGBUS, SIGILL or SIGABRT). This is almost always an encoder or driver bug triggered by that particular input, so the same command crashes the same way every time.
+
+**How Alchemist responds:** It does not retry the crashed command. If the job used a hardware encoder and CPU fallback is allowed, it makes **one** attempt on the CPU; otherwise, or if that also crashes, the job fails immediately without further attempts.
+
+**How to fix:** Update FFmpeg and the GPU driver, enable **CPU fallback** in *Settings -> Hardware*, or switch the library to a different encoder.
+
 ### videotoolbox_session_failure
 
 **What it means:** A macOS VideoToolbox session failed or was lost mid-encode (GPU under load, or another process holds the encoder).

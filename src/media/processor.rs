@@ -906,6 +906,7 @@ fn job_failure_code(failure: &crate::media::pipeline::JobFailure) -> &'static st
         JobFailure::Transient => "transient",
         JobFailure::MediaCorrupt => "corrupt_or_unreadable_media",
         JobFailure::EncoderUnavailable => "encoder_unavailable",
+        JobFailure::EncoderCrashed => "encoder_crashed",
         JobFailure::PlannerBug => "planning_failed",
     }
 }

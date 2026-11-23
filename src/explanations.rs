@@ -633,6 +633,21 @@ pub fn classify_ffmpeg_stderr(stderr: &str) -> Option<KnownFailure> {
         FailureSignature {
             all: &[],
             any: &[
+                "ffmpeg failed (signal: 4 ",
+                "ffmpeg failed (signal: 6 ",
+                "ffmpeg failed (signal: 7 ",
+                "ffmpeg failed (signal: 11 ",
+            ],
+            failure: KnownFailure {
+                code: "encoder_crashed",
+                title: "FFmpeg crashed",
+                detail: "FFmpeg was killed by a fatal signal (for example signal 11, SIGSEGV). This is almost always an encoder or driver bug triggered by this particular input, so repeating the same command crashes the same way.",
+                operator_guidance: "Alchemist does not retry a crash on the same encoder. With CPU fallback enabled it makes one attempt in software; otherwise update FFmpeg and the GPU driver, or switch this library to another encoder.",
+            },
+        },
+        FailureSignature {
+            all: &[],
+            any: &[
                 "no space left on device",
                 "disk quota exceeded",
                 "cannot write output file",
@@ -747,6 +762,27 @@ pub fn is_encoder_open_failure(stderr: &str) -> bool {
             .iter()
             .all(|line| line.contains("aost#") || line.contains("sost#"));
     !all_non_video
+}
+
+/// Fatal signals that mean FFmpeg itself crashed: SIGILL, SIGABRT, SIGBUS and
+/// SIGSEGV. SIGKILL/SIGTERM are deliberately excluded (OOM killer, shutdown).
+const CRASH_SIGNALS: [i32; 4] = [4, 6, 7, 11];
+
+/// Returns the fatal signal number when `detail` is an FFmpeg failure whose
+/// process status was a death by crash signal, e.g.
+/// `FFmpeg failed (signal: 11 (SIGSEGV) (core dumped)). Last output: ...`.
+/// Only the status prefix is inspected, never the captured stderr.
+pub fn ffmpeg_crash_signal(detail: &str) -> Option<i32> {
+    let rest = detail.split_once("FFmpeg failed (signal: ")?.1;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let signal: i32 = digits.parse().ok()?;
+    CRASH_SIGNALS.contains(&signal).then_some(signal)
+}
+
+/// True for a deterministic encoder/driver crash: never retried on the same
+/// command or encoder.
+pub fn is_encoder_crash(detail: &str) -> bool {
+    ffmpeg_crash_signal(detail).is_some()
 }
 
 pub fn failure_from_summary(summary: &str) -> Explanation {
@@ -1069,5 +1105,51 @@ mod encoder_open_attribution_tests {
         assert!(is_encoder_open_failure(video));
         let untagged = "Error while opening encoder for output stream #0:0";
         assert!(is_encoder_open_failure(untagged));
+    }
+}
+
+#[cfg(test)]
+mod encoder_crash_tests {
+    use super::*;
+
+    #[test]
+    fn detects_crash_signals_from_status_text() {
+        let segv = "FFmpeg failed (signal: 11 (SIGSEGV) (core dumped)). Last output:\nfoo";
+        assert_eq!(ffmpeg_crash_signal(segv), Some(11));
+        assert!(is_encoder_crash(segv));
+        assert_eq!(
+            ffmpeg_crash_signal("FFmpeg failed (signal: 6 (SIGABRT))"),
+            Some(6)
+        );
+        assert_eq!(
+            ffmpeg_crash_signal("FFmpeg failed (signal: 7 (SIGBUS))"),
+            Some(7)
+        );
+        assert_eq!(
+            ffmpeg_crash_signal("FFmpeg failed (signal: 4 (SIGILL))"),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn ordinary_failures_are_not_crashes() {
+        assert!(!is_encoder_crash(
+            "FFmpeg failed (exit status: 1). Last output:\nx"
+        ));
+        assert!(!is_encoder_crash("FFmpeg failed (signal: 9 (SIGKILL))"));
+        assert!(!is_encoder_crash("FFmpeg failed (signal: 15 (SIGTERM))"));
+        assert!(!is_encoder_crash("FFmpeg failed (signal: 110 (X))"));
+        assert!(!is_encoder_crash("database is locked"));
+        assert!(!is_encoder_crash(
+            "FFmpeg produced no output for 120s and was killed as stalled."
+        ));
+    }
+
+    #[test]
+    fn crash_gets_its_own_explanation() {
+        let explanation = failure_from_summary(
+            "Transcode failed: FFmpeg failed (signal: 11 (SIGSEGV) (core dumped)). Last output:\n[vost#0:0/av1_vaapi] Could not open encoder",
+        );
+        assert_eq!(explanation.code, "encoder_crashed");
     }
 }

@@ -45,6 +45,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed (encoding)
 
+- An FFmpeg crash (SIGSEGV, SIGBUS, SIGILL, SIGABRT) is no longer retried on
+  the same encoder. Before, a deterministic hardware-encoder segfault was
+  rerun for the segment and then for each of three job attempts (six crashes
+  per job). Now a hardware job gets one CPU fallback attempt where fallback is
+  allowed; otherwise, or if that crashes too, the job fails at once with the
+  new `encoder_crashed` explanation. Ordinary failures still retry as before.
+
 - MP4 sources with `mov_text` subtitles failed every encode into MKV: the
   muxer rejects that codec ("Subtitle codec 94213 is not supported", exit 218),
   and with `av1_vaapi` FFmpeg then segfaulted while tearing down. These tracks
