@@ -915,6 +915,7 @@ mod tests {
                 dynamic_range: DynamicRange::Sdr,
                 chapter_count: 0,
                 original_language: None,
+                video_end_gap_secs: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,

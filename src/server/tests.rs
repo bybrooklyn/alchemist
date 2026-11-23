@@ -385,6 +385,7 @@ fn sample_media_analysis(path: &Path) -> crate::media::pipeline::MediaAnalysis {
             dynamic_range: crate::media::pipeline::DynamicRange::Sdr,
             chapter_count: 0,
             original_language: None,
+            video_end_gap_secs: None,
         },
         warnings: Vec::new(),
         confidence: crate::media::pipeline::AnalysisConfidence::High,

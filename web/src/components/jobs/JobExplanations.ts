@@ -75,6 +75,13 @@ export function humanizeSkipReason(reason: string): ExplanationView {
                 `The video is already in the right codec but wrapped in a ${measured.container ?? "MP4"} container. Alchemist will remux it to ${measured.target_extension ?? "MKV"} - fast and lossless, no quality loss.`,
                 null,
             );
+        case "video_ends_early":
+            return makeDecision(
+                "video_ends_early",
+                "Video ends before the audio",
+                `The video stream ends ${measured.gap_secs ?? "?"} s before the audio, so the file looks truncated or damaged; skipped to keep the original safe.`,
+                "Replace the file with a complete copy, or repair it, then rescan.",
+            );
         case "bpp_below_threshold":
             return makeDecision(
                 "bpp_below_threshold",
