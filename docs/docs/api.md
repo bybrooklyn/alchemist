@@ -105,7 +105,7 @@ settings.
 ### `GET|POST /api/v1/settings/system`
 Read or update runtime-facing system settings:
 conversion upload limit, converted-download retention,
-telemetry switch, engine mode, metrics switch, update
+engine mode, metrics switch, update
 channel/check settings, and ARR path translations.
 
 ### `GET|POST /api/v1/settings/hardware`
@@ -345,7 +345,7 @@ cache before a background refresh updates runtime state.
 Full logs from the startup hardware probe.
 
 ### `GET /api/v1/system/resources`
-Live telemetry: CPU, Memory, GPU utilization, and uptime.
+Live resource usage: CPU, Memory, GPU utilization, and uptime.
 
 ### `GET /api/v1/system/update`
 Return update metadata for the configured channel (`stable`,

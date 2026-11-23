@@ -1,10 +1,5 @@
 import { useState, useEffect } from "react";
 import { apiAction, apiJson, isApiError } from "../lib/api";
-import {
-    TELEMETRY_TEMPORARILY_DISABLED,
-    TELEMETRY_TEMPORARILY_DISABLED_MESSAGE,
-    TELEMETRY_USAGE_COPY,
-} from "../lib/telemetryAvailability";
 import { showToast } from "../lib/toast";
 import LibraryDoctor from "./LibraryDoctor";
 import { ToggleSwitch } from "./ui/FormControls";
@@ -14,7 +9,6 @@ interface SystemSettingsPayload {
     monitoring_poll_interval: number;
     conversion_upload_limit_gb: number;
     conversion_download_retention_hours: number;
-    enable_telemetry: boolean;
     watch_enabled: boolean;
     update_channel: "stable" | "rc" | "nightly";
     update_auto_check: boolean;
@@ -78,7 +72,7 @@ export default function SystemSettings() {
     const fetchSettings = async () => {
         try {
             const data = await apiJson<SystemSettingsPayload>("/api/settings/system");
-            setSettings({ ...data, enable_telemetry: false });
+            setSettings(data);
             setError("");
         } catch (err) {
             setError(isApiError(err) ? err.message : "Unable to load system settings.");
@@ -95,7 +89,7 @@ export default function SystemSettings() {
         try {
             await apiAction("/api/settings/system", {
                 method: "POST",
-                body: JSON.stringify({ ...settings, enable_telemetry: false }),
+                body: JSON.stringify(settings),
             });
             showToast({ kind: "success", title: "System", message: "System settings saved." });
         } catch (err) {
@@ -376,19 +370,6 @@ export default function SystemSettings() {
                             checked={settings.watch_enabled}
                             onChange={(checked) => updateSettings("watch_enabled", checked)}
                             label="Watch library folders"
-                        />
-                    </div>
-                    <div className="flex items-start justify-between gap-4 py-3">
-                        <div>
-                            <p className="text-sm font-medium text-helios-ink">Anonymous telemetry</p>
-                            <p className="mt-0.5 text-[13px] text-helios-slate">{TELEMETRY_TEMPORARILY_DISABLED_MESSAGE}</p>
-                            <p className="mt-0.5 text-[13px] text-helios-slate">{TELEMETRY_USAGE_COPY}</p>
-                        </div>
-                        <ToggleSwitch
-                            checked={false}
-                            disabled={TELEMETRY_TEMPORARILY_DISABLED}
-                            onChange={(checked) => updateSettings("enable_telemetry", checked)}
-                            label="Anonymous telemetry"
                         />
                     </div>
                 </div>

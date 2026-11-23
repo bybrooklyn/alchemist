@@ -14,8 +14,7 @@ reachable only from the local network.
 
 ## Wizard steps
 
-**1. Admin account** — Set a username and password. Telemetry
-is opt-in and off by default.
+**1. Admin account** — Set a username and password.
 
 **2. Library selection** — Add the server folders Alchemist
 should scan. In Docker these are the container-side paths

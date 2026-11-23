@@ -8,7 +8,6 @@ interface SystemInfo {
     ffmpeg_version: string;
     is_docker: boolean;
     os_version: string;
-    telemetry_enabled: boolean;
     version: string;
     cpu_count: number;
     total_memory_gb: number;
@@ -139,7 +138,6 @@ export default function AboutDialog({ isOpen, onClose, originRect = null }: Abou
                         <InfoRow label="System" value={info.os_version} />
                         <InfoRow label="Hardware" value={`${info.cpu_count} cores, ${info.total_memory_gb} GB RAM`} />
                         <InfoRow label="Runs in" value={info.is_docker ? "Docker" : "Native host"} />
-                        <InfoRow label="Telemetry" value={info.telemetry_enabled ? "On" : "Off"} />
                     </dl>
                 ) : (
                     <p className="text-sm text-helios-slate" aria-live="polite">Loading...</p>

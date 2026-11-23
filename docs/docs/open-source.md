@@ -1,6 +1,6 @@
 ---
 title: Open Source
-description: Alchemist is licensed under AGPLv3. There is no commercial tier, no paywalled features, and no telemetry on by default. Source, issues, and releases are on GitHub.
+description: Alchemist is licensed under AGPLv3. There is no commercial tier and no paywalled features. Source, issues, and releases are on GitHub.
 keywords:
   - open source transcoding
   - agpl transcoder
@@ -45,13 +45,6 @@ That is the line Alchemist draws: no "community edition"
 that exists to upsell the real one, and no operational
 feature held behind a subscription.
 
-## Telemetry
-
-Opt-in, off by default. The config field is
-`system.enable_telemetry` and the setup wizard asks
-explicitly. See
-[Configuration Reference](/configuration-reference#system).
-
 ## Contributing
 
 Bug reports and pull requests are welcome on GitHub:
@@ -82,11 +75,6 @@ modified source. Genuinely private, single-operator use with
 no other network users does not require publication.
 See the [AGPLv3 text](https://www.gnu.org/licenses/agpl-3.0.html)
 for the specifics.
-
-**Does Alchemist phone home?**
-No. Telemetry is opt-in and off by default. The config key
-is `system.enable_telemetry`. The setup wizard asks
-explicitly.
 
 **Where do I report bugs or request features?**
 [GitHub Issues](https://github.com/bybrooklyn/alchemist/issues).

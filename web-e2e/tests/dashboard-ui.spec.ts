@@ -117,7 +117,6 @@ test("About modal opens and does not contain Al badge", async ({ page }) => {
       version: "0.3.0",
       os_version: "macos aarch64",
       is_docker: false,
-      telemetry_enabled: false,
       ffmpeg_version: "N-12345",
       cpu_count: 8,
       total_memory_gb: 16,

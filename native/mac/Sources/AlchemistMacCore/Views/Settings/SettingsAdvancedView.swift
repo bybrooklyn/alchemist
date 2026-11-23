@@ -8,9 +8,6 @@ struct SettingsAdvancedView: View {
     var body: some View {
         Form {
             Section("System") {
-                LabeledContent("Telemetry") {
-                    Text(model.dashboard.settingsBundle?.settings.system.enableTelemetry == true ? "Enabled" : "Disabled")
-                }
                 LabeledContent("Monitoring Poll Interval") {
                     Text("\(Int(model.dashboard.settingsBundle?.settings.system.monitoringPollInterval ?? 2))s")
                         .monospaced()

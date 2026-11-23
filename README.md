@@ -199,7 +199,7 @@ alchemist plan /path/to/media --json
 
 Alchemist is AGPLv3. The public repository is the product:
 there is no commercial unlock, no separate enterprise build,
-no license-key gate, and telemetry is opt-in/off by default.
+no license-key gate.
 See [Open Source](docs/docs/open-source.md) for the details.
 
 ## Backups

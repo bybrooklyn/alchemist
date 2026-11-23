@@ -60,7 +60,6 @@ export interface SetupSettings {
         windows: ScheduleWindowConfig[];
     };
     system: {
-        enable_telemetry: boolean;
         monitoring_poll_interval: number;
         conversion_upload_limit_gb: number;
         conversion_download_retention_hours: number;
@@ -73,7 +72,6 @@ export interface SettingsBundleResponse {
 
 export interface SetupStatusResponse {
     setup_required: boolean;
-    enable_telemetry?: boolean;
     config_mutable?: boolean;
 }
 

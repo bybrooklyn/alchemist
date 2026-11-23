@@ -102,7 +102,6 @@ where
         event_channels,
         setup_required: Arc::new(AtomicBool::new(setup_required)),
         start_time: Instant::now(),
-        telemetry_runtime_id: "test-runtime".to_string(),
         notification_manager: Arc::new(crate::notifications::NotificationManager::new(
             db.as_ref().clone(),
             config.clone(),
@@ -1460,7 +1459,6 @@ async fn setup_complete_updates_runtime_hardware_without_mirroring_watch_dirs()
                         "concurrent_jobs": 1,
                         "directories": [watch_dir.to_string_lossy().to_string()],
                         "allow_cpu_encoding": true,
-                        "enable_telemetry": false,
                         "output_codec": "av1",
                         "quality_profile": "balanced"
                     })
@@ -2092,7 +2090,6 @@ async fn system_settings_round_trip_watch_enabled()
                 "monitoring_poll_interval": 2.0,
                 "conversion_upload_limit_gb": 12,
                 "conversion_download_retention_hours": 6,
-                "enable_telemetry": false,
                 "watch_enabled": false,
                 "update_channel": "rc",
                 "update_auto_check": true,

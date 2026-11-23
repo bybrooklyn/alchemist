@@ -5,7 +5,6 @@ test("setup sidebar shows the full disabled app navigation", async ({ page }) =>
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -53,7 +52,7 @@ test("setup sidebar shows the full disabled app navigation", async ({ page }) =>
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });
@@ -71,11 +70,10 @@ test("setup sidebar shows the full disabled app navigation", async ({ page }) =>
   await expect(page.locator("aside nav")).toHaveClass(/opacity-40/);
 });
 
-test("setup shows a persistent inline alert and no telemetry control", async ({ page }) => {
+test("setup shows a persistent inline alert", async ({ page }) => {
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -123,7 +121,7 @@ test("setup shows a persistent inline alert and no telemetry control", async ({ 
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });
@@ -135,7 +133,6 @@ test("setup shows a persistent inline alert and no telemetry control", async ({ 
   await page.goto("/setup");
   await page.getByRole("button", { name: "Get Started" }).click();
 
-  await expect(page.getByLabel("Anonymous Usage Telemetry")).toHaveCount(0);
   await expect(page.getByText(/Alembic/)).toHaveCount(0);
 
   await page.getByPlaceholder("admin").fill("playwright");
@@ -156,7 +153,6 @@ test("setup polls hardware until the review step can complete", async ({ page })
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -211,7 +207,7 @@ test("setup polls hardware until the review step can complete", async ({ page })
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });
@@ -274,7 +270,6 @@ test("setup surfaces preview failures inline and blocks leaving the library step
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -322,7 +317,7 @@ test("setup surfaces preview failures inline and blocks leaving the library step
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });
@@ -370,7 +365,6 @@ test("setup completes directly without an intermediate scan step", async ({ page
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -418,7 +412,7 @@ test("setup completes directly without an intermediate scan step", async ({ page
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });
@@ -515,7 +509,6 @@ test("setup submits h264 as a valid output codec", async ({ page }) => {
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 
@@ -563,7 +556,7 @@ test("setup submits h264 as a valid output codec", async ({ page }) => {
         },
         notifications: { enabled: false, targets: [] },
         schedule: { windows: [] },
-        system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+        system: { monitoring_poll_interval: 2 },
       },
     });
   });

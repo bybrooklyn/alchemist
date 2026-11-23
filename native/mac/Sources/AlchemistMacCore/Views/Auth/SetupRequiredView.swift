@@ -305,7 +305,6 @@ struct SetupRequiredView: View {
                         }
                     }
 
-                    Toggle("Enable telemetry", isOn: systemEnableTelemetryBinding)
                     Toggle("Allow CPU encoding", isOn: hardwareAllowCPUEncodingBinding)
                     Toggle("Allow CPU fallback", isOn: hardwareAllowCPUFallbackBinding)
 
@@ -415,7 +414,6 @@ struct SetupRequiredView: View {
                 summaryRow("Quality", settings.transcode.qualityProfile.capitalized)
                 summaryRow("Concurrent jobs", "\(settings.transcode.concurrentJobs)")
                 summaryRow("Theme", settings.appearance.activeThemeID ?? "system")
-                summaryRow("Telemetry", settings.system.enableTelemetry ? "Enabled" : "Disabled")
                 summaryRow("Notification targets", "\(settings.notifications.targets.count)")
                 summaryRow("Schedule windows", "\(settings.schedule.windows.count)")
                 if let preview = model.setup.preview {
@@ -759,13 +757,6 @@ struct SetupRequiredView: View {
         Binding(
             get: { model.setup.settings.quality.revertOnLowQuality },
             set: { model.setup.settings.quality.revertOnLowQuality = $0 }
-        )
-    }
-
-    private var systemEnableTelemetryBinding: Binding<Bool> {
-        Binding(
-            get: { model.setup.settings.system.enableTelemetry },
-            set: { model.setup.settings.system.enableTelemetry = $0 }
         )
     }
 

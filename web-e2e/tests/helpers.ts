@@ -53,7 +53,6 @@ export interface QueueEtaResponse {
 
 export interface SystemSettingsResponse {
   monitoring_poll_interval: number;
-  enable_telemetry: boolean;
   watch_enabled?: boolean;
 }
 
@@ -228,7 +227,6 @@ interface SettingsBundle {
       windows: ScheduleWindowFixture[];
     };
     system: {
-      enable_telemetry: boolean;
       monitoring_poll_interval: number;
     };
   };
@@ -324,7 +322,6 @@ export function createSettingsBundle(
         ...(overrides.schedule ?? {}),
       },
       system: {
-        enable_telemetry: false,
         monitoring_poll_interval: 2,
         ...(overrides.system ?? {}),
       },
@@ -363,7 +360,6 @@ export async function mockDashboardData(
   };
   const systemSettings: SystemSettingsResponse = {
     monitoring_poll_interval: 2,
-    enable_telemetry: false,
     watch_enabled: true,
     ...(options.systemSettings ?? {}),
   };
@@ -481,7 +477,6 @@ export async function mockSetupBootstrap(
     await fulfillJson(route, 200, {
       setup_required: options.setupRequired ?? true,
       config_mutable: options.configMutable ?? true,
-      enable_telemetry: false,
     });
   });
   await page.route("**/api/system/hardware", async (route) => {

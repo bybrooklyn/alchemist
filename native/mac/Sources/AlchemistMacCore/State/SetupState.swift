@@ -24,7 +24,7 @@ public enum SetupStep: Int, CaseIterable, Identifiable, Sendable {
         case .account: "Create first admin account"
         case .library: "Choose folders to scan"
         case .processing: "Set default transcode behavior"
-        case .runtime: "Hardware and telemetry"
+        case .runtime: "Hardware"
         case .review: "Confirm and finish setup"
         }
     }
@@ -75,7 +75,7 @@ public final class SetupState {
             let recommendationValue = try await recommendations
 
             self.setupStatus = statusValue
-            self.settings = bundleValue.settings.mergedWithDefaults(enableTelemetryOverride: statusValue.enableTelemetry)
+            self.settings = bundleValue.settings.mergedWithDefaults()
             self.recommendations = recommendationValue.recommendations
             self.lastError = nil
         } catch {
@@ -283,7 +283,7 @@ public final class SetupState {
     }
 
     private func normalizedSettingsForSubmit() -> SetupSettings {
-        var prepared = settings.mergedWithDefaults(enableTelemetryOverride: settings.system.enableTelemetry)
+        var prepared = settings.mergedWithDefaults()
         prepared.notifications.targets = prepared.notifications.targets.map { target in
             var normalized = target
             var configJSON = normalized.configJSON

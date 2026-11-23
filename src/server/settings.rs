@@ -210,7 +210,6 @@ pub(crate) struct SystemSettingsPayload {
     monitoring_poll_interval: f64,
     conversion_upload_limit_gb: u32,
     conversion_download_retention_hours: u32,
-    enable_telemetry: bool,
     #[serde(default)]
     watch_enabled: bool,
     #[serde(default)]
@@ -239,7 +238,6 @@ pub(crate) async fn get_system_settings_handler(
         monitoring_poll_interval: config.system.monitoring_poll_interval,
         conversion_upload_limit_gb: config.system.conversion_upload_limit_gb,
         conversion_download_retention_hours: config.system.conversion_download_retention_hours,
-        enable_telemetry: config.system.enable_telemetry,
         watch_enabled: config.scanner.watch_enabled,
         ui_theme: config.system.ui_theme.clone(),
         update_channel: config.updates.channel,
@@ -287,7 +285,6 @@ pub(crate) async fn update_system_settings_handler(
     next_config.system.conversion_upload_limit_gb = payload.conversion_upload_limit_gb;
     next_config.system.conversion_download_retention_hours =
         payload.conversion_download_retention_hours;
-    next_config.system.enable_telemetry = payload.enable_telemetry;
     next_config.scanner.watch_enabled = payload.watch_enabled;
     next_config.system.ui_theme = payload.ui_theme;
     next_config.updates.channel = payload.update_channel;

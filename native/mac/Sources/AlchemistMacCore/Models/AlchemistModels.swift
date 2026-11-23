@@ -376,14 +376,12 @@ public struct SystemInfo: Decodable, Equatable, Sendable {
     public let version: String
     public let osVersion: String
     public let isDocker: Bool
-    public let telemetryEnabled: Bool
     public let ffmpegVersion: String
 
     enum CodingKeys: String, CodingKey {
         case version
         case osVersion = "os_version"
         case isDocker = "is_docker"
-        case telemetryEnabled = "telemetry_enabled"
         case ffmpegVersion = "ffmpeg_version"
     }
 }
@@ -585,12 +583,10 @@ public struct SettingsBundleResponse: Decodable, Equatable, Sendable {
 
 public struct SetupStatusResponse: Codable, Equatable, Sendable {
     public let setupRequired: Bool
-    public let enableTelemetry: Bool?
     public let configMutable: Bool?
 
     enum CodingKeys: String, CodingKey {
         case setupRequired = "setup_required"
-        case enableTelemetry = "enable_telemetry"
         case configMutable = "config_mutable"
     }
 }
@@ -637,14 +633,13 @@ public struct SetupSettings: Codable, Equatable, Sendable {
         notifications: .init(enabled: false, targets: []),
         schedule: .init(windows: []),
         system: .init(
-            enableTelemetry: false,
             monitoringPollInterval: 2,
             conversionUploadLimitGB: 8,
             conversionDownloadRetentionHours: 1
         )
     )
 
-    public func mergedWithDefaults(enableTelemetryOverride: Bool?) -> SetupSettings {
+    public func mergedWithDefaults() -> SetupSettings {
         var merged = Self.defaultValue
         merged.appearance = appearance
         merged.scanner = scanner
@@ -655,9 +650,6 @@ public struct SetupSettings: Codable, Equatable, Sendable {
         merged.notifications = notifications
         merged.schedule = schedule
         merged.system = system
-        if let enableTelemetryOverride {
-            merged.system.enableTelemetry = enableTelemetryOverride
-        }
         return merged
     }
 }
@@ -902,13 +894,11 @@ public struct SetupScheduleSettings: Codable, Equatable, Sendable {
 }
 
 public struct SetupSystemSettings: Codable, Equatable, Sendable {
-    public var enableTelemetry: Bool
     public var monitoringPollInterval: Double
     public var conversionUploadLimitGB: Int
     public var conversionDownloadRetentionHours: Int
 
     enum CodingKeys: String, CodingKey {
-        case enableTelemetry = "enable_telemetry"
         case monitoringPollInterval = "monitoring_poll_interval"
         case conversionUploadLimitGB = "conversion_upload_limit_gb"
         case conversionDownloadRetentionHours = "conversion_download_retention_hours"

@@ -450,32 +450,11 @@ test("hardware immediate-save changes keep the current device-path draft", async
   });
 });
 
-test("runtime telemetry is shown as off and cannot be enabled", async ({ page }) => {
-  await page.route("**/api/settings/system", async (route) => {
-    if (route.request().method() === "GET") {
-      await fulfillJson(route, 200, {
-        monitoring_poll_interval: 2,
-        enable_telemetry: true,
-        watch_enabled: true,
-      });
-      return;
-    }
-    await fulfillJson(route, 200, "Settings updated");
-  });
-
-  await page.goto("/settings?tab=system");
-
-  await expect(page.getByText("Telemetry is off in this version of Alchemist and cannot be turned on yet.")).toBeVisible();
-  await expect(page.getByLabel("Anonymous Telemetry")).toBeDisabled();
-  await expect(page.getByLabel("Anonymous Telemetry")).not.toBeChecked();
-});
-
 test("system settings save failure is visible", async ({ page }) => {
   await page.route("**/api/settings/system", async (route) => {
     if (route.request().method() === "GET") {
       await fulfillJson(route, 200, {
         monitoring_poll_interval: 2,
-        enable_telemetry: false,
         watch_enabled: true,
       });
       return;

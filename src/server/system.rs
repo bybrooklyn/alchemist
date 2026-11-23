@@ -798,7 +798,6 @@ struct SystemInfo {
     version: String,
     os_version: String,
     is_docker: bool,
-    telemetry_enabled: bool,
     ffmpeg_version: String,
     cpu_count: usize,
     total_memory_gb: u64,
@@ -807,7 +806,6 @@ struct SystemInfo {
 pub(crate) async fn get_system_info_handler(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    let config = state.config.read().await;
     let version = crate::version::current().to_string();
     let os_version = sysinfo::System::long_os_version()
         .or_else(sysinfo::System::name)
@@ -850,7 +848,6 @@ pub(crate) async fn get_system_info_handler(
         version,
         os_version,
         is_docker,
-        telemetry_enabled: config.system.enable_telemetry,
         ffmpeg_version,
         cpu_count,
         total_memory_gb,
@@ -1281,81 +1278,6 @@ pub(crate) async fn fs_preview_handler(
         Ok(response) => axum::Json(response).into_response(),
         Err(err) => config_read_error_response("preview selected server folders", &err),
     }
-}
-
-// Telemetry
-
-#[derive(Serialize)]
-struct TelemetryPayload {
-    runtime_id: String,
-    timestamp: String,
-    version: String,
-    os_version: String,
-    is_docker: bool,
-    uptime_seconds: u64,
-    cpu_count: usize,
-    memory_total_mb: u64,
-    active_jobs: i64,
-    concurrent_limit: usize,
-}
-
-pub(crate) async fn telemetry_payload_handler(State(state): State<Arc<AppState>>) -> Response {
-    let config = state.config.read().await;
-    if !config.system.enable_telemetry {
-        return api_error_response(
-            StatusCode::FORBIDDEN,
-            "TELEMETRY_DISABLED",
-            "Telemetry disabled",
-        );
-    }
-
-    let (cpu_count, memory_total_mb) = {
-        let mut sys = state.sys.lock().await;
-        sys.refresh_memory();
-        (sys.cpus().len(), sys.total_memory() / 1024 / 1024)
-    };
-
-    let version = crate::version::current().to_string();
-    let os_version = sysinfo::System::long_os_version()
-        .or_else(sysinfo::System::name)
-        .map(|name| {
-            if let Some(ver) = sysinfo::System::os_version() {
-                format!("{} {}", name, ver)
-            } else {
-                name
-            }
-        })
-        .unwrap_or_else(|| std::env::consts::OS.to_string());
-    let os_version = format!("{} {}", os_version, std::env::consts::ARCH);
-
-    let is_docker = std::path::Path::new("/.dockerenv").exists()
-        || std::path::Path::new("/.containerenv").exists()
-        || std::fs::read_to_string("/proc/1/cgroup")
-            .map(|cgroup| {
-                cgroup.contains("docker")
-                    || cgroup.contains("containerd")
-                    || cgroup.contains("kubepods")
-            })
-            .unwrap_or(false);
-    let uptime_seconds = state.start_time.elapsed().as_secs();
-    let stats = match state.db.get_job_stats().await {
-        Ok(stats) => stats,
-        Err(err) => return config_read_error_response("load telemetry stats", &err),
-    };
-
-    axum::Json(TelemetryPayload {
-        runtime_id: state.telemetry_runtime_id.clone(),
-        timestamp: chrono::Utc::now().to_rfc3339(),
-        version,
-        os_version,
-        is_docker,
-        uptime_seconds,
-        cpu_count,
-        memory_total_mb,
-        active_jobs: stats.active,
-        concurrent_limit: config.transcode.concurrent_jobs,
-    })
-    .into_response()
 }
 
 pub(crate) async fn system_selftest_handler(State(state): State<Arc<AppState>>) -> Response {

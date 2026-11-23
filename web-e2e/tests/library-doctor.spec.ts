@@ -3,7 +3,6 @@ import { fulfillJson, mockEngineStatus } from "./helpers";
 
 const systemSettings = {
   monitoring_poll_interval: 2,
-  enable_telemetry: false,
   watch_enabled: true,
 };
 

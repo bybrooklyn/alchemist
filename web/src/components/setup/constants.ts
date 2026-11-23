@@ -67,7 +67,6 @@ export const DEFAULT_SETTINGS: SetupSettings = {
         windows: [],
     },
     system: {
-        enable_telemetry: false,
         monitoring_poll_interval: 2,
         conversion_upload_limit_gb: 8,
         conversion_download_retention_hours: 1,
@@ -89,7 +88,6 @@ export function mergeSetupSettings(_status: SetupStatusResponse, bundle: Setting
         system: {
             ...DEFAULT_SETTINGS.system,
             ...bundle.settings.system,
-            enable_telemetry: false,
-        },
+            },
     };
 }

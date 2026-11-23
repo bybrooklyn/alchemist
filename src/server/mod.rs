@@ -182,7 +182,6 @@ pub struct AppState {
     pub event_channels: Arc<EventChannels>,
     pub setup_required: Arc<AtomicBool>,
     pub start_time: Instant,
-    pub telemetry_runtime_id: String,
     pub notification_manager: Arc<crate::notifications::NotificationManager>,
     pub sys: Mutex<sysinfo::System>,
     pub file_watcher: Arc<crate::system::watcher::FileWatcher>,
@@ -403,7 +402,6 @@ pub async fn run_server(args: RunServerArgs) -> Result<()> {
         event_channels,
         setup_required: Arc::new(AtomicBool::new(setup_required)),
         start_time: std::time::Instant::now(),
-        telemetry_runtime_id: Uuid::new_v4().to_string(),
         notification_manager,
         sys: Mutex::new(sys),
         file_watcher,
@@ -735,7 +733,6 @@ fn app_router(state: Arc<AppState>) -> Router {
         .route("/api/fs/browse", get(fs_browse_handler))
         .route("/api/fs/recommendations", get(fs_recommendations_handler))
         .route("/api/fs/preview", post(fs_preview_handler))
-        .route("/api/telemetry/payload", get(telemetry_payload_handler))
         .route("/metrics", get(metrics_handler))
         // Setup Routes
         .route("/api/setup/status", get(setup_status_handler))
@@ -959,7 +956,6 @@ fn v1_api_router() -> Router<Arc<AppState>> {
         .route("/fs/browse", get(fs_browse_handler))
         .route("/fs/recommendations", get(fs_recommendations_handler))
         .route("/fs/preview", post(fs_preview_handler))
-        .route("/telemetry/payload", get(telemetry_payload_handler))
         .route("/setup/status", get(setup_status_handler))
         .route("/setup/complete", post(setup_complete_handler))
         .route("/auth/login", post(login_handler))

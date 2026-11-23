@@ -59,7 +59,6 @@ def complete_setup(port: int, media_dir: Path, timeout: int) -> None:
             "quality_profile": "balanced",
             "directories": [str(media_dir)],
             "allow_cpu_encoding": True,
-            "enable_telemetry": False,
         }
     ).encode("utf-8")
     request = Request(

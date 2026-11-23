@@ -42,7 +42,6 @@ It is meant to keep the system stable, coherent, and forward compatible over tim
 ## 7) Security and Privacy
 - Authentication and authorization are mandatory for protected APIs.
 - Use secure defaults for tokens and cryptography.
-- Telemetry must be opt-in, minimal, and anonymized.
 
 ## 8) Configuration Is a Contract
 - Config changes must be validated and safe to apply live.

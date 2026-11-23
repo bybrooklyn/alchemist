@@ -55,7 +55,6 @@ async function globalSetup(_config: FullConfig): Promise<void> {
       quality_profile: "balanced",
       directories: [MEDIA_DIR],
       allow_cpu_encoding: true,
-      enable_telemetry: false,
     };
 
     const setupResponse = await api.post("/api/setup/complete", { data: setupPayload });

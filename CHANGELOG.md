@@ -26,6 +26,12 @@ All notable changes to this project will be documented in this file.
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
 
+### Removed
+
+- Opt-in anonymous usage reporting is gone: the setting, the setup-wizard
+  option, the preview endpoint, and all reporting code. Existing configs that
+  still contain the old key keep loading; it is ignored.
+
 ### Changed (docs)
 
 - The documentation now ships inside Alchemist and is served by the app itself

@@ -353,7 +353,6 @@ test("watch folders can be added and removed", async ({ page }) => {
 test("system engine mode changes refresh runtime controls", async ({ page }) => {
   const systemSettings = {
     monitoring_poll_interval: 2,
-    enable_telemetry: false,
     watch_enabled: true,
   };
   let mode: EngineModeResponse = {

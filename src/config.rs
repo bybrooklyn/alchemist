@@ -863,8 +863,6 @@ pub struct SystemConfig {
     /// path, the job is allowed to proceed. (AUTO-3)
     #[serde(default = "default_min_free_space_gb")]
     pub min_free_space_gb: u32,
-    #[serde(default = "default_telemetry")]
-    pub enable_telemetry: bool,
     #[serde(default = "default_log_retention_days")]
     pub log_retention_days: Option<u32>,
     #[serde(default)]
@@ -924,10 +922,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_telemetry() -> bool {
-    false
-}
-
 fn default_min_free_space_gb() -> u32 {
     10
 }
@@ -969,7 +963,6 @@ impl Default for SystemConfig {
             conversion_upload_limit_gb: default_conversion_upload_limit_gb(),
             conversion_download_retention_hours: default_conversion_download_retention_hours(),
             min_free_space_gb: default_min_free_space_gb(),
-            enable_telemetry: default_telemetry(),
             log_retention_days: default_log_retention_days(),
             metrics_enabled: false,
             engine_mode: EngineMode::default(),
@@ -1100,7 +1093,6 @@ impl Default for Config {
                 conversion_upload_limit_gb: default_conversion_upload_limit_gb(),
                 conversion_download_retention_hours: default_conversion_download_retention_hours(),
                 min_free_space_gb: default_min_free_space_gb(),
-                enable_telemetry: default_telemetry(),
                 log_retention_days: default_log_retention_days(),
                 metrics_enabled: false,
                 engine_mode: EngineMode::default(),

@@ -37,7 +37,7 @@ function bundleResponse(directories: string[]) {
       },
       notifications: { enabled: false, targets: [] },
       schedule: { windows: [] },
-      system: { enable_telemetry: false, monitoring_poll_interval: 2 },
+      system: { monitoring_poll_interval: 2 },
     },
   };
 }
@@ -67,7 +67,6 @@ async function mockHomePage(
   await page.route("**/api/settings/system", async (route) => {
     await fulfillJson(route, 200, {
       monitoring_poll_interval: 2,
-      enable_telemetry: false,
     });
   });
 
@@ -105,7 +104,6 @@ async function mockHomePage(
   await page.route("**/api/setup/status", async (route) => {
     await fulfillJson(route, 200, {
       setup_required: true,
-      enable_telemetry: false,
     });
   });
 

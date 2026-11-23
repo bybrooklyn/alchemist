@@ -26,10 +26,6 @@ fn default_setup_true() -> bool {
     true
 }
 
-fn default_setup_telemetry() -> bool {
-    false
-}
-
 #[derive(Deserialize)]
 pub(crate) struct SetupConfig {
     username: String,
@@ -48,8 +44,6 @@ pub(crate) struct SetupConfig {
     directories: Vec<String>,
     #[serde(default = "default_setup_true")]
     allow_cpu_encoding: bool,
-    #[serde(default = "default_setup_telemetry")]
-    enable_telemetry: bool,
     #[serde(default)]
     output_codec: crate::config::OutputCodec,
     #[serde(default)]
@@ -79,10 +73,8 @@ pub(crate) fn normalize_setup_directories(
 }
 
 pub(crate) async fn setup_status_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let config = state.config.read().await;
     axum::Json(serde_json::json!({
         "setup_required": state.setup_required.load(Ordering::Relaxed),
-        "enable_telemetry": config.system.enable_telemetry,
         "config_mutable": state.config_mutable
     }))
 }
@@ -191,7 +183,6 @@ pub(crate) async fn setup_complete_handler(
             config.transcode.quality_profile = payload.quality_profile;
             config.hardware.allow_cpu_encoding = payload.allow_cpu_encoding;
             config.scanner.directories = setup_directories;
-            config.system.enable_telemetry = payload.enable_telemetry;
             config
         }
     };

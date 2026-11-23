@@ -439,8 +439,8 @@ impl Transcoder {
         if stalled {
             // A watchdog kill is a failure, not a user cancellation. Reporting it
             // as `Cancelled` marked the job `cancelled`, skipped the failure
-            // explanation, suppressed the transient retry, and logged the
-            // telemetry failure_reason as "cancelled" — so a hung encoder looked
+            // explanation, suppressed the transient retry, and reported the
+            // failure reason as "cancelled" — so a hung encoder looked
             // exactly like someone pressing Cancel.
             let error_detail = last_lines.make_contiguous().join("\n");
             return Err(AlchemistError::FFmpeg(format!(

@@ -6,7 +6,6 @@ use crate::media::planner::BasicPlanner;
 use crate::orchestrator::AsyncExecutionObserver;
 use crate::orchestrator::Transcoder;
 use crate::system::hardware::HardwareState;
-use crate::telemetry::{TelemetryEvent, encoder_label, hardware_label, resolution_bucket};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -602,8 +601,6 @@ struct FinalizeJobContext<'a> {
 struct FinalizeFailureContext<'a> {
     plan: &'a TranscodePlan,
     metadata: &'a MediaMetadata,
-    execution_result: &'a ExecutionResult,
-    config_snapshot: &'a crate::config::Config,
     start_time: std::time::Instant,
     encode_started_at: chrono::DateTime<chrono::Utc>,
     attempt_number: i32,
@@ -2223,22 +2220,6 @@ impl Pipeline {
             Err(_) => return Err(JobFailure::Transient),
         }
 
-        self.emit_telemetry_event(TelemetryEventParams {
-            telemetry_enabled: config_snapshot.system.enable_telemetry,
-            output_codec: config_snapshot.transcode.output_codec,
-            encoder_override: None,
-            fallback: plan.fallback.as_ref(),
-            metadata,
-            event_type: "job_started",
-            status: None,
-            failure_reason: None,
-            input_size_bytes: Some(metadata.size_bytes),
-            output_size_bytes: None,
-            duration_ms: None,
-            speed_factor: None,
-        })
-        .await;
-
         let executor = FfmpegExecutor::new(
             self.orchestrator.clone(),
             self.db.clone(),
@@ -2370,6 +2351,7 @@ impl Pipeline {
                         job.clone(),
                         &file_path,
                         FinalizeJobContext {
+                            execution_result: &result,
                             output_path: &output_path,
                             temp_output_path: &temp_output_path,
                             plan: &plan,
@@ -2378,7 +2360,6 @@ impl Pipeline {
                             encode_started_at,
                             attempt_number: current_attempt_number,
                             metadata,
-                            execution_result: &result,
                         },
                     )
                     .await
@@ -2388,8 +2369,6 @@ impl Pipeline {
                         FinalizeFailureContext {
                             plan: &plan,
                             metadata,
-                            execution_result: &result,
-                            config_snapshot: &config_snapshot,
                             start_time,
                             encode_started_at,
                             attempt_number: current_attempt_number,
@@ -2436,27 +2415,6 @@ impl Pipeline {
                     }
                 }
                 cleanup_temp_subtitle_output(job.id, &plan).await;
-                let failure_reason = if let crate::error::AlchemistError::Cancelled = e {
-                    "cancelled"
-                } else {
-                    "transcode_failed"
-                };
-                self.emit_telemetry_event(TelemetryEventParams {
-                    telemetry_enabled: config_snapshot.system.enable_telemetry,
-                    output_codec: config_snapshot.transcode.output_codec,
-                    encoder_override: None,
-                    fallback: plan.fallback.as_ref(),
-                    metadata,
-                    event_type: "job_finished",
-                    status: Some("failure"),
-                    failure_reason: Some(failure_reason),
-                    input_size_bytes: Some(metadata.size_bytes),
-                    output_size_bytes: None,
-                    duration_ms: Some(start_time.elapsed().as_millis() as u64),
-                    speed_factor: None,
-                })
-                .await;
-
                 if let crate::error::AlchemistError::Cancelled = e {
                     if let Err(e) = self
                         .update_job_state(job.id, crate::db::JobState::Cancelled)
@@ -2658,7 +2616,6 @@ impl Pipeline {
         // reprobe, save_encode_stats); holding the read guard across them would
         // stall every writer waiting for the config lock for the whole encode.
         let config = self.config.read().await.clone();
-        let telemetry_enabled = config.system.enable_telemetry;
 
         // Integrity gate (ALWAYS enforced, even when quality gates are bypassed):
         // a zero-byte output is a failed encode, never a valid result. Promoting
@@ -2854,7 +2811,7 @@ impl Pipeline {
         // Point of no return: the encoded output is now committed on disk. If a
         // cancel raced in here, update_job_state would silently rewrite this
         // Completed to Cancelled and return Ok — yet finalize still records a
-        // completed encode attempt, emits success telemetry, and (if configured)
+        // completed encode attempt and (if configured)
         // deletes the source. That leaves recorded state != on-disk result.
         // Force the terminal Completed state directly, bypassing the cancel
         // intercept, so the recorded state matches the promoted output.
@@ -2893,25 +2850,6 @@ impl Pipeline {
                 encode_time_seconds: Some(encode_duration),
             },
         )
-        .await;
-
-        self.emit_telemetry_event(TelemetryEventParams {
-            telemetry_enabled,
-            output_codec: context
-                .execution_result
-                .actual_output_codec
-                .unwrap_or(context.execution_result.planned_output_codec),
-            encoder_override: context.execution_result.actual_encoder_name.as_deref(),
-            fallback: context.execution_result.fallback.as_ref(),
-            metadata: context.metadata,
-            event_type: "job_finished",
-            status: Some("success"),
-            failure_reason: None,
-            input_size_bytes: Some(input_size),
-            output_size_bytes: Some(output_size),
-            duration_ms: Some((encode_duration * 1000.0) as u64),
-            speed_factor: Some(encode_speed),
-        })
         .await;
 
         self.verify_chapter_preservation(job_id, context.metadata, context.output_path)
@@ -3010,25 +2948,6 @@ impl Pipeline {
         }
         cleanup_temp_subtitle_output(job_id, context.plan).await;
 
-        self.emit_telemetry_event(TelemetryEventParams {
-            telemetry_enabled: context.config_snapshot.system.enable_telemetry,
-            output_codec: context
-                .execution_result
-                .actual_output_codec
-                .unwrap_or(context.execution_result.planned_output_codec),
-            encoder_override: context.execution_result.actual_encoder_name.as_deref(),
-            fallback: context.plan.fallback.as_ref(),
-            metadata: context.metadata,
-            event_type: "job_finished",
-            status: Some("failure"),
-            failure_reason: Some("finalize_failed"),
-            input_size_bytes: Some(context.metadata.size_bytes),
-            output_size_bytes: None,
-            duration_ms: Some(context.start_time.elapsed().as_millis() as u64),
-            speed_factor: None,
-        })
-        .await;
-
         let _ = self
             .update_job_state(job_id, crate::db::JobState::Failed)
             .await;
@@ -3048,61 +2967,6 @@ impl Pipeline {
         )
         .await;
     }
-
-    async fn emit_telemetry_event(&self, params: TelemetryEventParams<'_>) {
-        if !params.telemetry_enabled {
-            return;
-        }
-
-        let hw_snapshot = self.hardware_state.snapshot().await;
-        let hw = hw_snapshot.as_ref();
-        let event = TelemetryEvent {
-            app_version: crate::version::current().to_string(),
-            event_type: params.event_type.to_string(),
-            status: params.status.map(str::to_string),
-            failure_reason: params.failure_reason.map(str::to_string),
-            fallback_kind: params.fallback.map(|fallback| match fallback.kind {
-                FallbackKind::Codec => "codec".to_string(),
-                FallbackKind::Backend => "backend".to_string(),
-                FallbackKind::Cpu => "cpu".to_string(),
-            }),
-            hardware_model: hardware_label(hw),
-            encoder: Some(
-                params
-                    .encoder_override
-                    .map(str::to_string)
-                    .unwrap_or_else(|| encoder_label(hw, params.output_codec)),
-            ),
-            video_codec: Some(params.output_codec.as_str().to_string()),
-            resolution: resolution_bucket(params.metadata.width, params.metadata.height),
-            duration_ms: params.duration_ms,
-            input_size_bytes: params.input_size_bytes,
-            output_size_bytes: params.output_size_bytes,
-            speed_factor: params.speed_factor,
-        };
-
-        // Detached: telemetry is best-effort and must never gate the encode
-        // pipeline. Awaiting it held the job's concurrency permit through up to
-        // three 4s HTTP attempts plus backoff — about 13s per event, on both
-        // `job_started` and `job_finished` — whenever the ingest endpoint was
-        // slow or unreachable.
-        tokio::spawn(crate::telemetry::send_event(event));
-    }
-}
-
-struct TelemetryEventParams<'a> {
-    telemetry_enabled: bool,
-    output_codec: crate::config::OutputCodec,
-    encoder_override: Option<&'a str>,
-    fallback: Option<&'a PlannedFallback>,
-    metadata: &'a MediaMetadata,
-    event_type: &'a str,
-    status: Option<&'a str>,
-    failure_reason: Option<&'a str>,
-    input_size_bytes: Option<u64>,
-    output_size_bytes: Option<u64>,
-    duration_ms: Option<u64>,
-    speed_factor: Option<f64>,
 }
 
 async fn cleanup_temp_subtitle_output(job_id: i64, plan: &TranscodePlan) {
@@ -3916,18 +3780,6 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
         };
-        let result = ExecutionResult {
-            requested_codec: crate::config::OutputCodec::H264,
-            planned_output_codec: crate::config::OutputCodec::H264,
-            requested_encoder: Some(Encoder::H264X264),
-            used_encoder: Some(Encoder::H264X264),
-            used_backend: Some(EncoderBackend::Cpu),
-            fallback: None,
-            fallback_occurred: false,
-            actual_output_codec: Some(crate::config::OutputCodec::H264),
-            actual_encoder_name: Some("libx264".to_string()),
-        };
-        let config_snapshot = config.read().await.clone();
 
         pipeline
             .handle_finalize_failure(
@@ -3935,8 +3787,6 @@ mod tests {
                 FinalizeFailureContext {
                     plan: &plan,
                     metadata: &metadata,
-                    execution_result: &result,
-                    config_snapshot: &config_snapshot,
                     start_time: std::time::Instant::now(),
                     encode_started_at: chrono::Utc::now(),
                     attempt_number: 1,
@@ -4439,6 +4289,7 @@ mod tests {
                 job.clone(),
                 &input,
                 FinalizeJobContext {
+                    execution_result: &result,
                     output_path: &output,
                     temp_output_path: &temp_output,
                     plan: &plan,
@@ -4447,7 +4298,6 @@ mod tests {
                     encode_started_at: chrono::Utc::now(),
                     attempt_number: 1,
                     metadata: &metadata,
-                    execution_result: &result,
                 },
             )
             .await?;
@@ -4495,7 +4345,6 @@ mod tests {
         sqlx::query("DROP TABLE logs").execute(&db.pool).await?;
 
         let config = Arc::new(RwLock::new(crate::config::Config::default()));
-        let config_snapshot = config.read().await.clone();
         let hardware_state = HardwareState::new(Some(HardwareInfo {
             vendor: Vendor::Cpu,
             device_path: None,
@@ -4571,17 +4420,6 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
         };
-        let result = ExecutionResult {
-            requested_codec: crate::config::OutputCodec::H264,
-            planned_output_codec: crate::config::OutputCodec::H264,
-            requested_encoder: Some(Encoder::H264X264),
-            used_encoder: Some(Encoder::H264X264),
-            used_backend: Some(EncoderBackend::Cpu),
-            fallback: None,
-            fallback_occurred: false,
-            actual_output_codec: Some(crate::config::OutputCodec::H264),
-            actual_encoder_name: Some("libx264".to_string()),
-        };
 
         pipeline
             .handle_finalize_failure(
@@ -4589,8 +4427,6 @@ mod tests {
                 FinalizeFailureContext {
                     plan: &plan,
                     metadata: &metadata,
-                    execution_result: &result,
-                    config_snapshot: &config_snapshot,
                     start_time: std::time::Instant::now(),
                     encode_started_at: chrono::Utc::now(),
                     attempt_number: 1,
@@ -4770,6 +4606,7 @@ mod tests {
                 job,
                 &input,
                 FinalizeJobContext {
+                    execution_result: &result,
                     output_path: &output,
                     temp_output_path: &temp_output,
                     plan: &plan,
@@ -4778,7 +4615,6 @@ mod tests {
                     encode_started_at: chrono::Utc::now(),
                     attempt_number: 1,
                     metadata: &metadata,
-                    execution_result: &result,
                 },
             )
             .await?;

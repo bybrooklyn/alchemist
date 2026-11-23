@@ -19,7 +19,6 @@ async function mockDashboard(page: Page): Promise<void> {
   await page.route("**/api/settings/system", async (route) => {
     await fulfillJson(route, 200, {
       monitoring_poll_interval: 2,
-      enable_telemetry: false,
     });
   });
 

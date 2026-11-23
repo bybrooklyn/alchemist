@@ -24,7 +24,6 @@ test("dashboard uses a single stats poller and handles visibility changes", asyn
   await page.route("**/api/settings/system", async (route) => {
     await fulfillJson(route, 200, {
       monitoring_poll_interval: 2,
-      enable_telemetry: false,
     });
   });
 
