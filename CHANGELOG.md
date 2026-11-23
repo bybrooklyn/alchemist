@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `logs` table no longer fills with raw ffmpeg stderr. Banner and metadata
+  lines (stream listings, `Metadata:`, `Chapters:`, `_STATISTICS_*`, svt info,
+  `analyzeduration` hints) were stored one row per line for every resume
+  segment, reaching millions of rows and causing slow queries and
+  `database is locked` errors. Only warnings and errors are persisted now; live
+  log streaming and the "Last output" shown on failures are unchanged.
+- Log pruning deletes in small batches, and logs are also capped at 200,000
+  rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
+  rows are removed in the background (safe to repeat; no schema change).
+
 ### Added
 
 - `files.scratch_dir`: resume segments are written there (e.g. a local SSD)

@@ -6,6 +6,7 @@ mod jobs;
 mod probe_cache;
 mod stats;
 mod system;
+pub use system::LOG_MAX_ROWS;
 mod types;
 
 pub use events::*;

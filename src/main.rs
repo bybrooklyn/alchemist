@@ -612,11 +612,31 @@ async fn run() -> Result<()> {
         ),
     }
 
-    let log_retention_days = config.system.log_retention_days.unwrap_or(30);
-    match db.prune_old_logs(log_retention_days).await {
-        Ok(count) if count > 0 => info!("Pruned {} old log rows", count),
-        Ok(_) => {}
-        Err(err) => error!("Failed to prune old logs: {}", err),
+    // Log cleanup can touch millions of rows on old databases, so it runs in
+    // the background in small batches instead of delaying startup.
+    {
+        let cleanup_db = db.clone();
+        let retention_days = config.system.log_retention_days.unwrap_or(30);
+        tokio::spawn(async move {
+            match cleanup_db.cleanup_noise_logs().await {
+                Ok(count) if count > 0 => info!("Removed {} ffmpeg banner log rows", count),
+                Ok(_) => {}
+                Err(err) => error!("Failed to clean up noise logs: {}", err),
+            }
+            match cleanup_db.prune_old_logs(retention_days).await {
+                Ok(count) if count > 0 => info!("Pruned {} old log rows", count),
+                Ok(_) => {}
+                Err(err) => error!("Failed to prune old logs: {}", err),
+            }
+            match cleanup_db
+                .prune_logs_to_row_cap(alchemist::db::LOG_MAX_ROWS)
+                .await
+            {
+                Ok(count) if count > 0 => info!("Pruned {} log rows over the row cap", count),
+                Ok(_) => {}
+                Err(err) => error!("Failed to cap log rows: {}", err),
+            }
+        });
     }
 
     match db.cleanup_expired_sessions().await {
@@ -806,6 +826,14 @@ async fn run() -> Result<()> {
                 Ok(count) if count > 0 => info!("Pruned {} old log rows", count),
                 Ok(_) => {}
                 Err(err) => error!("Failed to prune old logs: {}", err),
+            }
+            match maintenance_db
+                .prune_logs_to_row_cap(alchemist::db::LOG_MAX_ROWS)
+                .await
+            {
+                Ok(count) if count > 0 => info!("Pruned {} log rows over the row cap", count),
+                Ok(_) => {}
+                Err(err) => error!("Failed to cap log rows: {}", err),
             }
 
             match maintenance_db.cleanup_expired_sessions().await {
