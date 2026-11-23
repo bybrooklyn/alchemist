@@ -540,6 +540,9 @@ pub enum JobFailure {
     Transient,
     MediaCorrupt,
     EncoderUnavailable,
+    /// FFmpeg died from a fatal signal (SIGSEGV etc.). Deterministic for the
+    /// input and encoder, so never retried.
+    EncoderCrashed,
     PlannerBug,
 }
 
@@ -1433,6 +1436,20 @@ impl Pipeline {
                 {
                     return Err(err);
                 }
+                // A crash (SIGSEGV etc.) is deterministic for this encoder and
+                // input: rerunning the same command only crashes again. Surface
+                // it so the job-level handler can try the CPU fallback once.
+                if matches!(&err, crate::error::AlchemistError::FFmpeg(detail)
+                    if crate::explanations::is_encoder_crash(detail))
+                {
+                    let message = format!(
+                        "Segment {} crashed ({err}); not retrying the same encoder.",
+                        segment.segment_index
+                    );
+                    tracing::warn!(job_id = job.id, "{message}");
+                    self.record_job_log(job.id, "warn", &message).await;
+                    return Err(err);
+                }
                 let message = format!(
                     "Segment {} failed ({err}); retrying it once.",
                     segment.segment_index
@@ -2242,12 +2259,20 @@ impl Pipeline {
                 if plan.allow_fallback
                     && config_snapshot.hardware.allow_cpu_fallback
                     && plan.encoder.is_some_and(Encoder::is_hardware)
-                    && crate::explanations::is_encoder_open_failure(detail) =>
+                    && (crate::explanations::is_encoder_open_failure(detail)
+                        || crate::explanations::is_encoder_crash(detail)) =>
             {
+                let crashed = crate::explanations::is_encoder_crash(detail);
+                let failure_code = if crashed {
+                    "encoder_crashed"
+                } else {
+                    "encoder_open_failed"
+                };
+                let failure_what = if crashed { "crashed" } else { "failed to open" };
                 match cpu_fallback_plan(&plan, &config_snapshot) {
                     Some(cpu_plan) => {
                         let message = format!(
-                            "Hardware encoder failed to open ({}); retrying once on CPU ({}).",
+                            "Hardware encoder {failure_what} ({}); retrying once on CPU ({}).",
                             plan.encoder
                                 .map(Encoder::ffmpeg_encoder_name)
                                 .unwrap_or("hardware"),
@@ -2270,7 +2295,7 @@ impl Pipeline {
                                 attempt_number: current_attempt_number,
                                 started_at: Some(encode_started_at.to_rfc3339()),
                                 outcome: "failed".to_string(),
-                                failure_code: Some("encoder_open_failed".to_string()),
+                                failure_code: Some(failure_code.to_string()),
                                 failure_summary: Some(message.clone()),
                                 input_size_bytes: Some(metadata.size_bytes as i64),
                                 output_size_bytes: None,
@@ -2298,6 +2323,9 @@ impl Pipeline {
                         self.update_job_progress(job.id, 0.0).await;
                         executor.execute(&job, &plan, &analysis).await
                     }
+                    // A crash with no CPU equivalent stays a crash (never retried);
+                    // an open failure is reported as an unavailable encoder.
+                    None if crashed => Err(crate::error::AlchemistError::FFmpeg(detail.clone())),
                     None => Err(crate::error::AlchemistError::EncoderUnavailable(
                         detail.clone(),
                     )),
@@ -3098,6 +3126,11 @@ fn map_failure(error: &crate::error::AlchemistError) -> JobFailure {
         AlchemistError::FFmpeg(detail) if crate::explanations::is_encoder_open_failure(detail) => {
             JobFailure::EncoderUnavailable
         }
+        // Death by SIGSEGV/SIGBUS/SIGILL/SIGABRT repeats identically; the
+        // pipeline already tried the one-time CPU fallback where allowed.
+        AlchemistError::FFmpeg(detail) if crate::explanations::is_encoder_crash(detail) => {
+            JobFailure::EncoderCrashed
+        }
         _ => JobFailure::Transient,
     }
 }
@@ -3601,6 +3634,18 @@ mod tests {
         assert_eq!(Encoder::H264Qsv.cpu_equivalent(), Some(Encoder::H264X264));
         // A CPU encoder has no further CPU fallback.
         assert_eq!(Encoder::HevcX265.cpu_equivalent(), None);
+    }
+
+    #[test]
+    fn crash_maps_to_non_retryable_failure() {
+        let crash = crate::error::AlchemistError::FFmpeg(
+            "FFmpeg failed (signal: 11 (SIGSEGV) (core dumped)). Last output:\nx".to_string(),
+        );
+        assert!(matches!(map_failure(&crash), JobFailure::EncoderCrashed));
+        let ordinary = crate::error::AlchemistError::FFmpeg(
+            "FFmpeg failed (exit status: 1). Last output:\nx".to_string(),
+        );
+        assert!(matches!(map_failure(&ordinary), JobFailure::Transient));
     }
 
     #[test]
