@@ -35,6 +35,12 @@ if [ ! -d "$ROOT_DIR/web/node_modules" ]; then
 fi
 (cd "$ROOT_DIR/web" && bun run build)
 
+echo "Building embedded documentation..."
+if [ ! -d "$ROOT_DIR/docs/node_modules" ]; then
+  (cd "$ROOT_DIR/docs" && bun install)
+fi
+(cd "$ROOT_DIR/docs" && bun run build)
+
 TARGETS=(
   "aarch64-apple-darwin"
   "x86_64-unknown-linux-gnu"

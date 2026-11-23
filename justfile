@@ -97,6 +97,8 @@ docs:
 build:
     @echo "Building frontend..."
     cd web && bun install --frozen-lockfile && bun run build
+    @echo "Building embedded documentation..."
+    cd docs && bun install --frozen-lockfile && bun run build
     @echo "Building Rust binary..."
     cargo build --release
     @echo "Building native macOS client when available..."
@@ -111,7 +113,11 @@ build:
 web-build:
     cd web && bun install --frozen-lockfile && bun run build
 
-# Build Rust only (assumes web/dist already exists)
+# Build documentation site into docs/build (embedded in the binary, served at /docs)
+docs-build:
+    cd docs && bun install --frozen-lockfile && bun run build
+
+# Build Rust only (assumes web/dist and docs/build already exist)
 rust-build:
     cargo build --release
 

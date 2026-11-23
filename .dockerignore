@@ -5,7 +5,9 @@ alchemist.db
 *.log
 *.md
 config.toml
-docs
+docs/node_modules
+docs/build
+docs/.docusaurus
 redoc
 # tests/ is excluded except fixtures: src/system/selftest.rs embeds
 # tests/fixtures/test_h264_with_audio.mp4 via include_bytes! at compile time.

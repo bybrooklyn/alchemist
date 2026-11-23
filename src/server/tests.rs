@@ -4325,3 +4325,23 @@ async fn served_html_carries_matching_csp_nonce()
     cleanup_paths(&[config_path, db_path]);
     Ok(())
 }
+
+#[test]
+fn docs_handler_serves_embedded_site_and_rejects_traversal() {
+    use axum::http::StatusCode;
+
+    // Directory paths resolve to their index.html with a per-response CSP nonce.
+    let errors = super::docs_handler("errors");
+    assert_eq!(errors.status(), StatusCode::OK);
+    assert!(errors.headers().contains_key("content-security-policy"));
+
+    // Unknown pages fall back to the docs 404 page, never to the app shell.
+    assert_eq!(
+        super::docs_handler("no-such-page").status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        super::docs_handler("../Cargo.toml").status(),
+        StatusCode::NOT_FOUND
+    );
+}

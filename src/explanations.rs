@@ -9,15 +9,17 @@ pub enum ExplanationCategory {
     Failure,
 }
 
-/// Base URL of the public docs site where every error code is documented.
-pub const DOCS_BASE_URL: &str = "https://alchemist-project.org";
+/// Base path of the documentation site embedded in the Alchemist binary and
+/// served by the web server itself (see `server::static_handler`). The link is
+/// relative so it resolves against whatever host the operator reached the UI on.
+pub const DOCS_BASE_URL: &str = "/docs";
 
 /// Canonical documentation link for an error/decision code.
 ///
 /// Every code emitted anywhere in Alchemist resolves to a stable anchor on the
 /// error reference page (`{DOCS_BASE_URL}/errors#<code>`) so operators always
 /// have one place to read the cause and the fix. The docs site serves content
-/// at the root (`routeBasePath: '/'`), so there is no `/docs` prefix. Anchors
+/// at the root of its `baseUrl` (`routeBasePath: '/'`), which is `/docs/`. Anchors
 /// are lowercased to match Docusaurus heading-id generation. Keep in sync with
 /// `docs/docs/errors.md`.
 pub fn docs_url_for_code(code: &str) -> String {
@@ -1058,13 +1060,10 @@ mod tests {
     #[test]
     fn every_explanation_carries_a_docs_link() {
         let explanation = failure_from_summary("Transcode failed: Unknown encoder 'missing'");
-        assert_eq!(
-            explanation.docs_url,
-            "https://alchemist-project.org/errors#encoder_unavailable"
-        );
+        assert_eq!(explanation.docs_url, "/docs/errors#encoder_unavailable");
         assert_eq!(
             docs_url_for_code("ENCODER_OPEN_FAILED"),
-            "https://alchemist-project.org/errors#encoder_open_failed"
+            "/docs/errors#encoder_open_failed"
         );
     }
 
@@ -1075,10 +1074,7 @@ mod tests {
         let Some(explanation) = explanation_from_json(legacy) else {
             panic!("legacy payload should deserialize");
         };
-        assert_eq!(
-            explanation.docs_url,
-            "https://alchemist-project.org/errors#disk_full"
-        );
+        assert_eq!(explanation.docs_url, "/docs/errors#disk_full");
     }
 
     #[test]

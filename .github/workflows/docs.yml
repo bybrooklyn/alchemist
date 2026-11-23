@@ -21,8 +21,6 @@ concurrency:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -66,9 +64,6 @@ jobs:
         run: python3 scripts/check_api_contract.py
 
       - name: Build docs site
-        env:
-          DOCS_URL: https://bybrooklyn.github.io
-          DOCS_BASE_URL: /
         run: cd docs && npm run build
 
       - name: Upload built site artifact
@@ -77,21 +72,3 @@ jobs:
           name: docs-site-${{ github.run_id }}
           path: docs/build
           retention-days: 7
-
-      - name: Upload GitHub Pages artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: docs/build
-
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-    needs: [build-docs]
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5

@@ -169,6 +169,21 @@ jobs:
           path: web/dist
           retention-days: 1
 
+      - name: Install docs dependencies
+        working-directory: docs
+        run: bun install --frozen-lockfile
+
+      - name: Build embedded docs
+        working-directory: docs
+        run: bun run build
+
+      - name: Upload docs artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-dist-${{ github.run_id }}
+          path: docs/build
+          retention-days: 1
+
   build-jellyfin:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -226,6 +241,12 @@ jobs:
         with:
           name: web-dist-${{ github.run_id }}
           path: web/dist
+
+      - name: Download embedded docs
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-dist-${{ github.run_id }}
+          path: docs/build
 
       - name: Read VERSION
         id: ver
@@ -296,6 +317,12 @@ jobs:
           name: web-dist-${{ github.run_id }}
           path: web/dist
 
+      - name: Download embedded docs
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-dist-${{ github.run_id }}
+          path: docs/build
+
       - name: Read VERSION
         id: ver
         shell: bash
@@ -362,6 +389,12 @@ jobs:
         with:
           name: web-dist-${{ github.run_id }}
           path: web/dist
+
+      - name: Download embedded docs
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-dist-${{ github.run_id }}
+          path: docs/build
 
       - name: Read VERSION
         id: ver

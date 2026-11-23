@@ -27,6 +27,14 @@ description: Release history for Alchemist.
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
 
+### Changed (docs)
+
+- The documentation now ships inside Alchemist and is served by the app itself
+  at `/docs/` (the external docs site is gone). Error-code links in the UI and
+  API (`docs_url`) are relative `/docs/errors#<code>` paths. Build it with
+  `just docs-build` (or `just build`); the Docker image and release workflows
+  build it automatically.
+
 ### Added
 
 - `files.scratch_dir`: resume segments are written there (e.g. a local SSD)
