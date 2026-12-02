@@ -14,6 +14,56 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::oneshot;
 use tracing::{error, info, warn};
 
+/// How long FFmpeg may keep printing progress reports without the encode moving
+/// before it is treated as hung. The silence watchdog (no stderr at all for
+/// 120s) does not catch this: a wedged hardware encoder can leave FFmpeg's main
+/// loop emitting `progress=continue` ticks with the same frame, size and
+/// timestamp forever. Ten minutes is far longer than any legitimate pause
+/// (an input seek, a slow first 4K frame).
+const PROGRESS_STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Tracks whether reported progress is still advancing.
+#[derive(Debug)]
+struct ProgressWatchdog {
+    last_position: Option<(u64, u64, i64)>,
+    last_advance: std::time::Instant,
+    limit: std::time::Duration,
+}
+
+impl ProgressWatchdog {
+    fn new(limit: std::time::Duration, now: std::time::Instant) -> Self {
+        Self {
+            last_position: None,
+            last_advance: now,
+            limit,
+        }
+    }
+
+    /// Records one progress tick. Returns true once the frame count, output
+    /// size and output timestamp have all stood still for longer than the limit.
+    fn observe(&mut self, progress: &FFmpegProgress, now: std::time::Instant) -> bool {
+        let position = (
+            progress.frame,
+            progress.total_size,
+            (progress.time_seconds * 1000.0) as i64,
+        );
+        match self.last_position {
+            Some(previous)
+                if position.0 <= previous.0
+                    && position.1 <= previous.1
+                    && position.2 <= previous.2 =>
+            {
+                now.duration_since(self.last_advance) >= self.limit
+            }
+            _ => {
+                self.last_position = Some(position);
+                self.last_advance = now;
+                false
+            }
+        }
+    }
+}
+
 pub struct Transcoder {
     // std::sync::Mutex is intentional: critical sections never cross .await boundaries,
     // so there is no deadlock risk. Contention is negligible (≤ concurrent_jobs entries).
@@ -319,9 +369,10 @@ impl Transcoder {
         let mut reader = BufReader::new(stderr).lines();
         let mut kill_rx = kill_rx;
         let mut killed = false;
-        let mut stalled = false;
+        let mut stalled: Option<String> = None;
         let mut last_lines = std::collections::VecDeque::with_capacity(20);
         let mut progress_state = FFmpegProgressState::default();
+        let mut watchdog = ProgressWatchdog::new(PROGRESS_STALL_LIMIT, std::time::Instant::now());
         let mut first_frame_logged = false;
 
         loop {
@@ -360,13 +411,37 @@ impl Transcoder {
                                     );
                                 }
 
+                                let tick = progress_state.ingest_line(&line);
+                                if let Some(progress) = tick.as_ref()
+                                    && watchdog.observe(progress, std::time::Instant::now())
+                                {
+                                    let secs = PROGRESS_STALL_LIMIT.as_secs();
+                                    error!(
+                                        "Job {:?} stalled: FFmpeg progress has not advanced for {}s (frame {}, {:.1}s encoded). Killing process...",
+                                        job_id, secs, progress.frame, progress.time_seconds
+                                    );
+                                    let _ = child.kill().await;
+                                    killed = true;
+                                    stalled = Some(format!(
+                                        "FFmpeg kept running but its progress did not advance for {secs}s (stuck at frame {}, {:.1}s encoded) and was killed as stalled.",
+                                        progress.frame, progress.time_seconds
+                                    ));
+                                    if let Some(id) = job_id {
+                                        match self.cancel_channels.lock() {
+                                            Ok(mut channels) => { channels.remove(&id); }
+                                            Err(e) => { e.into_inner().remove(&id); }
+                                        }
+                                    }
+                                    break;
+                                }
+
                                 if let Some(observer) = observer.as_ref() {
                                     if !is_progress_fragment(&line) {
                                         observer.on_log(line.clone()).await;
                                     }
 
                                     if let Some(total_duration) = total_duration
-                                        && let Some(progress) = progress_state.ingest_line(&line) {
+                                        && let Some(progress) = tick {
                                             if !first_frame_logged {
                                                 first_frame_logged = true;
                                                 info!(
@@ -389,7 +464,10 @@ impl Transcoder {
                             error!("Job {:?} stalled: No output from FFmpeg for 2 minutes. Killing process...", job_id);
                             let _ = child.kill().await;
                             killed = true;
-                            stalled = true;
+                            stalled = Some(
+                                "FFmpeg produced no output for 120s and was killed as stalled."
+                                    .to_string(),
+                            );
                             if let Some(id) = job_id {
                                 match self.cancel_channels.lock() {
                                     Ok(mut channels) => { channels.remove(&id); }
@@ -436,7 +514,7 @@ impl Transcoder {
             }
         }
 
-        if stalled {
+        if let Some(reason) = stalled {
             // A watchdog kill is a failure, not a user cancellation. Reporting it
             // as `Cancelled` marked the job `cancelled`, skipped the failure
             // explanation, suppressed the transient retry, and reported the
@@ -444,8 +522,7 @@ impl Transcoder {
             // exactly like someone pressing Cancel.
             let error_detail = last_lines.make_contiguous().join("\n");
             return Err(AlchemistError::FFmpeg(format!(
-                "FFmpeg produced no output for 120s and was killed as stalled. Last output:\n{}",
-                error_detail
+                "{reason} Last output:\n{error_detail}"
             )));
         }
 
@@ -471,5 +548,49 @@ impl Transcoder {
                 status, error_detail
             )))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn tick(frame: u64, size: u64, secs: f64) -> FFmpegProgress {
+        FFmpegProgress {
+            frame,
+            total_size: size,
+            time_seconds: secs,
+            ..FFmpegProgress::default()
+        }
+    }
+
+    #[test]
+    fn watchdog_fires_only_after_progress_stands_still_past_the_limit() {
+        let start = Instant::now();
+        let limit = Duration::from_secs(600);
+        let mut watchdog = ProgressWatchdog::new(limit, start);
+        assert!(!watchdog.observe(&tick(100, 1000, 4.0), start));
+        // The same position reported again and again, just under the limit.
+        assert!(!watchdog.observe(&tick(100, 1000, 4.0), start + Duration::from_secs(599)));
+        // Past the limit with nothing moving: stalled.
+        assert!(watchdog.observe(&tick(100, 1000, 4.0), start + Duration::from_secs(601)));
+    }
+
+    #[test]
+    fn any_advancing_field_resets_the_watchdog() {
+        let start = Instant::now();
+        let limit = Duration::from_secs(600);
+        let mut watchdog = ProgressWatchdog::new(limit, start);
+        assert!(!watchdog.observe(&tick(100, 1000, 4.0), start));
+        // Only the output size grows (a muxer flushing while frames stall is
+        // still progress).
+        assert!(!watchdog.observe(&tick(100, 2000, 4.0), start + Duration::from_secs(500)));
+        assert!(!watchdog.observe(&tick(100, 2000, 4.0), start + Duration::from_secs(1000)));
+        // Only the frame count grows.
+        assert!(!watchdog.observe(&tick(101, 2000, 4.0), start + Duration::from_secs(1100)));
+        // Only the timestamp grows.
+        assert!(!watchdog.observe(&tick(101, 2000, 4.5), start + Duration::from_secs(1650)));
+        assert!(watchdog.observe(&tick(101, 2000, 4.5), start + Duration::from_secs(2251)));
     }
 }
