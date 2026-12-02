@@ -252,6 +252,8 @@ pub(crate) async fn request_job_cancel(state: &AppState, job: &Job) -> Result<bo
                 return Err(err);
             }
             state.transcoder.remove_cancel_request(job.id).await;
+            // A queued job can hold segments from an interrupted earlier run.
+            purge_resume_sessions_for_jobs(state, &[job.id]).await;
             Ok(true)
         }
         JobState::Analyzing | JobState::Resuming => {

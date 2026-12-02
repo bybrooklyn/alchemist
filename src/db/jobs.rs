@@ -1120,6 +1120,23 @@ impl Db {
         Ok(session)
     }
 
+    /// Resume sessions that can never be resumed again: their job finished
+    /// (completed, skipped), was cancelled, failed for good, or no longer
+    /// exists. A job that is queued or running keeps its session.
+    pub async fn list_stale_resume_sessions(&self) -> Result<Vec<JobResumeSession>> {
+        let sessions = sqlx::query_as::<_, JobResumeSession>(
+            "SELECT s.id, s.job_id, s.strategy, s.plan_hash, s.mtime_hash, s.temp_dir,
+                    s.concat_manifest_path, s.segment_length_secs, s.status, s.created_at, s.updated_at
+             FROM job_resume_sessions s
+             LEFT JOIN jobs j ON j.id = s.job_id
+             WHERE j.id IS NULL
+                OR j.status IN ('completed', 'skipped', 'cancelled', 'failed')",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(sessions)
+    }
+
     pub async fn get_resume_sessions_by_job_ids(
         &self,
         ids: &[i64],

@@ -843,6 +843,18 @@ impl Agent {
                     return Ok(());
                 }
 
+                // The job will not be retried automatically, so its resume
+                // segments would only sit on disk (tens of GB across a large
+                // library). A manual retry starts the encode from the top.
+                if let Err(err) =
+                    crate::media::pipeline::purge_resume_session(&self.db, job_id).await
+                {
+                    tracing::warn!(
+                        job_id,
+                        "Failed to purge resume session after failure: {err}"
+                    );
+                }
+
                 // Surface a coded, legible error instead of an opaque
                 // "Unknown error: Transient" (see errors#{code}).
                 Err(crate::error::AlchemistError::Unknown(format!(
