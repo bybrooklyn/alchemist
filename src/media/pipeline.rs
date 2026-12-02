@@ -2695,22 +2695,49 @@ impl Pipeline {
                 }
                 cleanup_temp_subtitle_output(job.id, &plan).await;
                 if let crate::error::AlchemistError::Cancelled = e {
-                    if let Err(e) = self
-                        .update_job_state(job.id, crate::db::JobState::Cancelled)
-                        .await
-                    {
-                        tracing::warn!(
+                    // Someone pressed Cancel (a cancel request is registered,
+                    // or the job is already marked cancelled), or Alchemist is
+                    // shutting down and killed every encode. Only the first is
+                    // a cancellation: a restart used to mark running jobs
+                    // cancelled, so they never resumed.
+                    let user_cancelled = self.orchestrator.is_cancel_requested(job.id).await
+                        || self.should_stop_job(job.id).await.unwrap_or(false);
+                    if user_cancelled {
+                        if let Err(e) = self
+                            .update_job_state(job.id, crate::db::JobState::Cancelled)
+                            .await
+                        {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to update job state to cancelled: {e}"
+                            );
+                        }
+                        // A cancelled job's segments are never resumed; they
+                        // used to stay beside the media (or in the scratch
+                        // dir) forever.
+                        if let Err(err) = self.purge_resume_session_state(job.id).await {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to purge resume session after cancel: {err}"
+                            );
+                        }
+                    } else {
+                        // Interrupted by shutdown: queue it again and keep its
+                        // resume segments so the next start carries on.
+                        tracing::info!(
                             job_id = job.id,
-                            "Failed to update job state to cancelled: {e}"
+                            "Encode interrupted by shutdown; requeued with its resume segments kept"
                         );
-                    }
-                    // A cancelled job's segments are never resumed; they used
-                    // to stay beside the media (or in the scratch dir) forever.
-                    if let Err(err) = self.purge_resume_session_state(job.id).await {
-                        tracing::warn!(
-                            job_id = job.id,
-                            "Failed to purge resume session after cancel: {err}"
-                        );
+                        if let Err(e) = self
+                            .db
+                            .update_job_status(job.id, crate::db::JobState::Queued)
+                            .await
+                        {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to requeue job interrupted by shutdown: {e}"
+                            );
+                        }
                     }
                     self.record_encode_attempt(
                         job.id,

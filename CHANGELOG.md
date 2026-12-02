@@ -39,6 +39,13 @@ All notable changes to this project will be documented in this file.
   failed and deleted jobs, plus `alchemist-resume-<id>` folders in the scratch
   dir that no session owns. Only folders named the way Alchemist names resume
   folders are ever deleted; queued and running jobs keep theirs.
+- Restarting Alchemist no longer cancels running encodes. Shutdown kills every
+  FFmpeg process, and that was recorded exactly like a user pressing Cancel,
+  so the jobs ended up `cancelled` and never resumed. Encodes interrupted by
+  shutdown are now queued again with their resume segments kept.
+- Cancelling a running encode sticks. A cancel surfaced as a transient
+  failure, and the retry path put the job back in the queue a few seconds
+  later.
 - The `logs` table no longer fills with raw ffmpeg stderr. Banner and metadata
   lines (stream listings, `Metadata:`, `Chapters:`, `_STATISTICS_*`, svt info,
   `analyzeduration` hints) were stored one row per line for every resume
