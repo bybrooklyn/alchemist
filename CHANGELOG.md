@@ -16,6 +16,36 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- A hung encode is now killed after its progress stands still for 10 minutes.
+  The watchdog only caught FFmpeg going silent (no output for 120 s); a wedged
+  VAAPI encoder kept FFmpeg printing the same progress tick, so one job sat at
+  86% for five and a half days holding a worker slot.
+- Files a few milliseconds longer than a whole number of resume segments (a
+  600.032 s episode with 600 s segments) no longer get a final segment with no
+  complete frame in it. av1_vaapi segfaulted flushing it, and the job failed
+  on every retry; tails under 5 s are now folded into the previous segment.
+- Re-encoded audio tracks are pinned to the source track's channel count
+  (`-ac:a:N`). TrueHD/Atmos can decode as 5.1 when decoding starts mid-film, so
+  the last resume segment could get a 5.1 Opus layout while the joined file's
+  header said 7.1; everything after that join failed to decode, and because
+  the track count and duration still matched, the source was deleted.
+- Resume segments are checked before they are joined: every segment's audio
+  codec, channel count, sample rate and codec header, and video codec and
+  size, must match the first segment's. On a mismatch the job fails, the
+  original is kept, and the segments are discarded so a retry starts clean.
+- Resume segments no longer pile up. They are removed when a job is cancelled
+  (queued or running) or fails without a further automatic retry, and at
+  startup a background sweep removes the segments of finished, cancelled,
+  failed and deleted jobs, plus `alchemist-resume-<id>` folders in the scratch
+  dir that no session owns. Only folders named the way Alchemist names resume
+  folders are ever deleted; queued and running jobs keep theirs.
+- Restarting Alchemist no longer cancels running encodes. Shutdown kills every
+  FFmpeg process, and that was recorded exactly like a user pressing Cancel,
+  so the jobs ended up `cancelled` and never resumed. Encodes interrupted by
+  shutdown are now queued again with their resume segments kept.
+- Cancelling a running encode sticks. A cancel surfaced as a transient
+  failure, and the retry path put the job back in the queue a few seconds
+  later.
 - The `logs` table no longer fills with raw ffmpeg stderr. Banner and metadata
   lines (stream listings, `Metadata:`, `Chapters:`, `_STATISTICS_*`, svt info,
   `analyzeduration` hints) were stored one row per line for every resume

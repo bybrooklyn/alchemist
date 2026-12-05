@@ -612,6 +612,31 @@ async fn run() -> Result<()> {
         ),
     }
 
+    // Resume segments of jobs that will never resume (finished, cancelled,
+    // failed for good, deleted) were never removed by older versions and can
+    // add up to tens of GB. Runs in the background; queued and running jobs
+    // keep theirs.
+    {
+        let sweep_db = db.clone();
+        let scratch_dir = config.files.scratch_dir.clone();
+        tokio::spawn(async move {
+            match alchemist::media::pipeline::sweep_stale_resume_state(
+                &sweep_db,
+                scratch_dir.as_deref(),
+            )
+            .await
+            {
+                Ok((0, _)) => {}
+                Ok((count, bytes)) => info!(
+                    "Removed {} stale resume segment folder(s), {:.1} GB",
+                    count,
+                    bytes as f64 / 1e9
+                ),
+                Err(err) => error!("Failed to sweep stale resume segments: {}", err),
+            }
+        });
+    }
+
     // Log cleanup can touch millions of rows on old databases, so it runs in
     // the background in small batches instead of delaying startup.
     {

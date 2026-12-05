@@ -446,7 +446,7 @@ impl<'a> FFmpegCommandBuilder<'a> {
             args.push(self.plan.threads.to_string());
         }
 
-        apply_audio_plan(&mut args, &self.plan.audio);
+        apply_audio_plan(&mut args, &self.plan.audio, &self.metadata.audio_streams);
         apply_subtitle_plan(
             &mut args,
             &self.plan.subtitles,
@@ -538,7 +538,11 @@ fn default_quality(rate_control: &Option<RateControl>, fallback: u8) -> u8 {
     }
 }
 
-fn apply_audio_plan(args: &mut Vec<String>, plan: &AudioStreamPlan) {
+fn apply_audio_plan(
+    args: &mut Vec<String>,
+    plan: &AudioStreamPlan,
+    audio_streams: &[crate::media::pipeline::AudioStreamMetadata],
+) {
     match plan {
         AudioStreamPlan::Copy => {
             args.extend(["-c:a".to_string(), "copy".to_string()]);
@@ -582,6 +586,22 @@ fn apply_audio_plan(args: &mut Vec<String>, plan: &AudioStreamPlan) {
                         format!("-b:a:{output_index}"),
                         format!("{bitrate_kbps}k"),
                     ]);
+                    // Pin the channel count to the source track's. Resume
+                    // segments are encoded separately and joined with
+                    // `-c copy`, which keeps only the first segment's codec
+                    // header. TrueHD/Atmos can decode as 5.1 when decoding
+                    // starts mid-film, so without this a later segment could be
+                    // encoded with a different Opus stream layout than the
+                    // header describes, and every packet after the join fails
+                    // to decode.
+                    if let Some(channels) = audio_streams
+                        .iter()
+                        .find(|stream| stream.stream_index == track.source_index)
+                        .and_then(|stream| stream.channels)
+                        .filter(|channels| *channels > 0)
+                    {
+                        args.extend([format!("-ac:a:{output_index}"), channels.to_string()]);
+                    }
                     if matches!(codec, AudioCodec::Opus) {
                         // Feed libopus whole 20 ms frames. TrueHD decodes in
                         // tiny frames, and libopus has been seen to fail at the
@@ -1635,6 +1655,65 @@ mod tests {
             "copied track gets no codec: {args:?}"
         );
         assert!(has(["-c:s", "copy"]));
+    }
+
+    #[test]
+    fn transcoded_tracks_pin_the_source_channel_count() {
+        use crate::media::pipeline::{AudioStreamMetadata, AudioTrackAction, AudioTrackPlan};
+        let stream =
+            |stream_index: usize, codec: &str, channels: Option<u32>| AudioStreamMetadata {
+                stream_index,
+                codec_name: codec.to_string(),
+                profile: None,
+                channel_layout: None,
+                language: None,
+                title: None,
+                channels,
+                default: stream_index == 0,
+                forced: false,
+            };
+        let mut metadata = metadata();
+        metadata.audio_streams = vec![
+            stream(0, "truehd", Some(8)),
+            stream(1, "ac3", Some(6)),
+            stream(2, "flac", None),
+        ];
+        let mut plan = plan_for(Encoder::Av1Vaapi);
+        let opus = AudioTrackAction::Transcode {
+            codec: AudioCodec::Opus,
+            bitrate_kbps: 512,
+        };
+        plan.audio = AudioStreamPlan::PerTrack {
+            tracks: vec![
+                AudioTrackPlan {
+                    source_index: 0,
+                    action: opus.clone(),
+                },
+                AudioTrackPlan {
+                    source_index: 1,
+                    action: AudioTrackAction::Copy,
+                },
+                AudioTrackPlan {
+                    source_index: 2,
+                    action: opus,
+                },
+            ],
+        };
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        let has = |pair: [&str; 2]| args.windows(2).any(|window| window == pair);
+        // The 7.1 TrueHD track is pinned to 8 channels so every resume
+        // segment gets the same Opus stream layout.
+        assert!(has(["-ac:a:0", "8"]), "{args:?}");
+        // Copied tracks and tracks with an unknown channel count are left alone.
+        assert!(!args.iter().any(|arg| arg == "-ac:a:1"), "{args:?}");
+        assert!(!args.iter().any(|arg| arg == "-ac:a:2"), "{args:?}");
     }
 
     #[test]

@@ -621,6 +621,136 @@ const RESUME_SEGMENT_LENGTH_SECS: i64 = 600;
 static RESUME_SEGMENT_LENGTH_OVERRIDE: std::sync::OnceLock<std::sync::Mutex<Option<i64>>> =
     std::sync::OnceLock::new();
 
+/// Deletes a job's resume session rows and its segment directory.
+pub(crate) async fn purge_resume_session(db: &crate::db::Db, job_id: i64) -> Result<()> {
+    let session = db.get_resume_session(job_id).await?;
+    db.delete_resume_session(job_id).await?;
+    if let Some(session) = session {
+        remove_resume_dir(Path::new(&session.temp_dir)).await?;
+    }
+    Ok(())
+}
+
+async fn remove_resume_dir(temp_dir: &Path) -> Result<()> {
+    if temp_dir.exists() {
+        tokio::fs::remove_dir_all(temp_dir).await.map_err(|err| {
+            crate::error::AlchemistError::Io(std::io::Error::new(
+                err.kind(),
+                format!(
+                    "Failed to remove resume temp dir {}: {err}",
+                    temp_dir.display()
+                ),
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+/// Removes resume state that can never be used again: sessions whose job
+/// finished, was cancelled, failed for good or was deleted, and
+/// `alchemist-resume-<id>` directories in the scratch dir that no session owns
+/// (left by versions that did not clean up). Returns (sessions, bytes) freed.
+/// Directories of queued or running jobs are never touched.
+pub async fn sweep_stale_resume_state(
+    db: &crate::db::Db,
+    scratch_dir: Option<&str>,
+) -> Result<(usize, u64)> {
+    let mut removed = 0usize;
+    let mut bytes = 0u64;
+    for session in db.list_stale_resume_sessions().await? {
+        let dir = PathBuf::from(&session.temp_dir);
+        db.delete_resume_session(session.job_id).await?;
+        // Only ever delete a directory named the way Alchemist names resume
+        // folders, whatever the database row says.
+        if !is_resume_dir_name(&dir, session.job_id) {
+            tracing::warn!(
+                job_id = session.job_id,
+                path = %dir.display(),
+                "Not removing resume temp dir with an unexpected name"
+            );
+            continue;
+        }
+        let size = dir_size(&dir).await;
+        match remove_resume_dir(&dir).await {
+            Ok(()) => {
+                removed += 1;
+                bytes += size;
+            }
+            Err(err) => tracing::warn!(job_id = session.job_id, "{err}"),
+        }
+    }
+
+    if let Some(scratch) = scratch_dir.map(Path::new).filter(|path| path.is_dir()) {
+        let mut entries = tokio::fs::read_dir(scratch).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let name = entry.file_name();
+            let Some(job_id) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("alchemist-resume-"))
+                .and_then(|id| id.parse::<i64>().ok())
+            else {
+                continue;
+            };
+            if db.get_resume_session(job_id).await?.is_some() {
+                continue;
+            }
+            let active = matches!(
+                db.get_job_by_id(job_id).await?.map(|job| job.status),
+                Some(
+                    crate::db::JobState::Queued
+                        | crate::db::JobState::Analyzing
+                        | crate::db::JobState::Encoding
+                        | crate::db::JobState::Remuxing
+                        | crate::db::JobState::Resuming
+                )
+            );
+            if active {
+                continue;
+            }
+            let dir = entry.path();
+            let size = dir_size(&dir).await;
+            match remove_resume_dir(&dir).await {
+                Ok(()) => {
+                    removed += 1;
+                    bytes += size;
+                }
+                Err(err) => tracing::warn!(job_id, "{err}"),
+            }
+        }
+    }
+    Ok((removed, bytes))
+}
+
+/// True for `alchemist-resume-<id>` (scratch dir) or
+/// `.<file>.alchemist.resume-<id>` (beside the output), the names
+/// `resume_temp_dir_for` produces.
+fn is_resume_dir_name(dir: &Path, job_id: i64) -> bool {
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name == format!("alchemist-resume-{job_id}")
+                || (name.starts_with('.') && name.ends_with(&format!(".alchemist.resume-{job_id}")))
+        })
+}
+
+async fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0;
+    if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if let Ok(metadata) = entry.metadata().await
+                && metadata.is_file()
+            {
+                total += metadata.len();
+            }
+        }
+    }
+    total
+}
+
+/// A final resume segment shorter than this (or than half a segment, if that
+/// is less) is folded into the previous one.
+const MIN_RESUME_TAIL_SECS: f64 = 5.0;
+
 fn resume_segment_length_secs() -> i64 {
     #[cfg(test)]
     {
@@ -902,6 +1032,114 @@ fn resume_concat_args(
     args
 }
 
+/// The stream parameters of one resume segment that must be identical across
+/// segments for a `-c copy` join to stay decodable: per audio stream the codec,
+/// channel count, sample rate and codec header (extradata) hash; per video
+/// stream the codec and frame size. Only the container header is read.
+async fn segment_stream_signature(path: &Path) -> Result<Vec<String>> {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        #[serde(default)]
+        streams: Vec<Stream>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Stream {
+        codec_type: Option<String>,
+        codec_name: Option<String>,
+        channels: Option<u32>,
+        sample_rate: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+        extradata_hash: Option<String>,
+    }
+    let output = tokio::process::Command::new("ffprobe")
+        .kill_on_drop(true)
+        .args([
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_data_hash",
+            "MD5",
+            "-show_entries",
+            "stream=codec_type,codec_name,channels,sample_rate,width,height,extradata_hash",
+        ])
+        .arg(path)
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err(crate::error::AlchemistError::Analyzer(format!(
+            "Could not probe resume segment {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let probe: Probe = serde_json::from_slice(&output.stdout)
+        .map_err(|err| crate::error::AlchemistError::Analyzer(err.to_string()))?;
+    let field = |value: &Option<String>| value.clone().unwrap_or_else(|| "?".to_string());
+    Ok(probe
+        .streams
+        .iter()
+        .map(|stream| {
+            let kind = field(&stream.codec_type);
+            let codec = field(&stream.codec_name);
+            match kind.as_str() {
+                "audio" => format!(
+                    "audio {codec} {}ch {}Hz header {}",
+                    stream.channels.unwrap_or(0),
+                    field(&stream.sample_rate),
+                    field(&stream.extradata_hash)
+                ),
+                "video" => format!(
+                    "video {codec} {}x{}",
+                    stream.width.unwrap_or(0),
+                    stream.height.unwrap_or(0)
+                ),
+                _ => format!("{kind} {codec}"),
+            }
+        })
+        .collect())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct SegmentMismatch {
+    segment: usize,
+    expected: String,
+    found: String,
+}
+
+/// The first segment whose stream signature differs from segment 0's, with the
+/// first differing stream of each (or the whole list when the stream count
+/// differs).
+fn first_segment_mismatch(signatures: &[Vec<String>]) -> Option<SegmentMismatch> {
+    let (first, rest) = signatures.split_first()?;
+    for (offset, signature) in rest.iter().enumerate() {
+        if signature == first {
+            continue;
+        }
+        let segment = offset + 1;
+        if signature.len() != first.len() {
+            return Some(SegmentMismatch {
+                segment,
+                expected: first.join(", "),
+                found: signature.join(", "),
+            });
+        }
+        if let Some((expected, found)) = first
+            .iter()
+            .zip(signature.iter())
+            .find(|(expected, found)| expected != found)
+        {
+            return Some(SegmentMismatch {
+                segment,
+                expected: expected.clone(),
+                found: found.clone(),
+            });
+        }
+    }
+    None
+}
+
 /// Writes the source's chapters as an FFmetadata file. Returns false when the
 /// source has none. Only the container header is read.
 async fn write_chapters_ffmetadata(source: &Path, destination: &Path) -> Result<bool> {
@@ -1089,23 +1327,7 @@ impl Pipeline {
     }
 
     async fn purge_resume_session_state(&self, job_id: i64) -> Result<()> {
-        let session = self.db.get_resume_session(job_id).await?;
-        self.db.delete_resume_session(job_id).await?;
-        if let Some(session) = session {
-            let temp_dir = PathBuf::from(session.temp_dir);
-            if temp_dir.exists() {
-                tokio::fs::remove_dir_all(&temp_dir).await.map_err(|err| {
-                    crate::error::AlchemistError::Io(std::io::Error::new(
-                        err.kind(),
-                        format!(
-                            "Failed to remove resume temp dir {}: {err}",
-                            temp_dir.display()
-                        ),
-                    ))
-                })?;
-            }
-        }
-        Ok(())
+        purge_resume_session(&self.db, job_id).await
     }
 
     async fn prepare_resume_session(
@@ -1283,6 +1505,32 @@ impl Pipeline {
             manifest.push_str(&format!("duration {:.6}\n", segment.duration_secs));
         }
         tokio::fs::write(&manifest_path, manifest).await?;
+
+        // A `-c copy` join keeps only the first segment's codec headers. If any
+        // later segment was encoded with different stream parameters (an Opus
+        // track with a different channel layout, a different encoder after a
+        // fallback), the joined file plays until that segment and then fails to
+        // decode, and the source-deletion check cannot see it because the track
+        // count and duration still match. Refuse to join instead, and drop the
+        // resume state so a retry re-encodes every segment the same way.
+        let mut signatures = Vec::with_capacity(segments.len());
+        if segments.len() > 1 {
+            for segment in segments {
+                signatures.push(segment_stream_signature(&segment.temp_path).await?);
+            }
+        }
+        if let Some(mismatch) = first_segment_mismatch(&signatures) {
+            let message = format!(
+                "Resume segment {} does not match segment 0 (segment 0: {}; segment {}: {}). Not joining; the original is kept and the segments are discarded so a retry starts clean.",
+                mismatch.segment, mismatch.expected, mismatch.segment, mismatch.found
+            );
+            tracing::error!(job_id, "{message}");
+            self.record_job_log(job_id, "error", &message).await;
+            if let Err(err) = self.purge_resume_session_state(job_id).await {
+                tracing::warn!(job_id, "Failed to purge mismatched resume segments: {err}");
+            }
+            return Err(crate::error::AlchemistError::FFmpeg(message));
+        }
 
         // Chapters from a header-only probe of the source (reading the source
         // as a second input would read the whole file again).
@@ -1753,6 +2001,37 @@ fn chapter_preservation_warning(source_chapters: u32, output_chapters: u32) -> O
     None
 }
 
+/// Start and length of each resume segment for a file of `total_duration_secs`
+/// cut into `segment_length_secs` pieces. The pieces cover the whole duration
+/// without gaps.
+///
+/// A container a few milliseconds longer than a whole number of segments
+/// (600.032 s with 600 s segments) used to get a final segment holding no
+/// complete video frame. Hardware encoders crash when flushed with zero frames
+/// (av1_vaapi segfaults), so the job failed after every retry. A short tail is
+/// folded into the segment before it instead.
+fn resume_segment_bounds(total_duration_secs: f64, segment_length_secs: f64) -> Vec<(f64, f64)> {
+    let mut count = (total_duration_secs / segment_length_secs).ceil() as i64;
+    if count > 1 {
+        let tail_secs = total_duration_secs - (count - 1) as f64 * segment_length_secs;
+        if tail_secs < MIN_RESUME_TAIL_SECS.min(segment_length_secs / 2.0) {
+            count -= 1;
+        }
+    }
+    (0..count)
+        .map(|index| {
+            let start = index as f64 * segment_length_secs;
+            let length = if index == count - 1 {
+                // The last segment runs to the end, including any folded tail.
+                total_duration_secs - start
+            } else {
+                segment_length_secs
+            };
+            (start, length)
+        })
+        .collect()
+}
+
 fn enumerate_resume_segments(
     total_duration_secs: f64,
     temp_dir: &Path,
@@ -1763,17 +2042,17 @@ fn enumerate_resume_segments(
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("mkv");
-    let segment_length_secs = resume_segment_length_secs();
-    let total_segments = (total_duration_secs / segment_length_secs as f64).ceil() as i64;
+    let bounds = resume_segment_bounds(total_duration_secs, resume_segment_length_secs() as f64);
     let mut by_index = HashMap::new();
     for segment in existing_segments {
         by_index.insert(segment.segment_index, segment);
     }
 
-    (0..total_segments)
-        .map(|segment_index| {
-            let start_secs = segment_index as f64 * segment_length_secs as f64;
-            let duration_secs = (total_duration_secs - start_secs).min(segment_length_secs as f64);
+    bounds
+        .into_iter()
+        .enumerate()
+        .map(|(segment_index, (start_secs, duration_secs))| {
+            let segment_index = segment_index as i64;
             let temp_path = temp_dir.join(format!("segment-{segment_index:05}.{extension}"));
             let existing = by_index.get(&segment_index);
             let status = match existing {
@@ -2416,14 +2695,49 @@ impl Pipeline {
                 }
                 cleanup_temp_subtitle_output(job.id, &plan).await;
                 if let crate::error::AlchemistError::Cancelled = e {
-                    if let Err(e) = self
-                        .update_job_state(job.id, crate::db::JobState::Cancelled)
-                        .await
-                    {
-                        tracing::warn!(
+                    // Someone pressed Cancel (a cancel request is registered,
+                    // or the job is already marked cancelled), or Alchemist is
+                    // shutting down and killed every encode. Only the first is
+                    // a cancellation: a restart used to mark running jobs
+                    // cancelled, so they never resumed.
+                    let user_cancelled = self.orchestrator.is_cancel_requested(job.id).await
+                        || self.should_stop_job(job.id).await.unwrap_or(false);
+                    if user_cancelled {
+                        if let Err(e) = self
+                            .update_job_state(job.id, crate::db::JobState::Cancelled)
+                            .await
+                        {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to update job state to cancelled: {e}"
+                            );
+                        }
+                        // A cancelled job's segments are never resumed; they
+                        // used to stay beside the media (or in the scratch
+                        // dir) forever.
+                        if let Err(err) = self.purge_resume_session_state(job.id).await {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to purge resume session after cancel: {err}"
+                            );
+                        }
+                    } else {
+                        // Interrupted by shutdown: queue it again and keep its
+                        // resume segments so the next start carries on.
+                        tracing::info!(
                             job_id = job.id,
-                            "Failed to update job state to cancelled: {e}"
+                            "Encode interrupted by shutdown; requeued with its resume segments kept"
                         );
+                        if let Err(e) = self
+                            .db
+                            .update_job_status(job.id, crate::db::JobState::Queued)
+                            .await
+                        {
+                            tracing::warn!(
+                                job_id = job.id,
+                                "Failed to requeue job interrupted by shutdown: {e}"
+                            );
+                        }
                     }
                     self.record_encode_attempt(
                         job.id,
@@ -3288,6 +3602,208 @@ mod tests {
             video_end_gap_secs: None,
         };
         (plan, metadata)
+    }
+
+    #[test]
+    fn a_short_final_segment_is_folded_into_the_previous_one() {
+        let len = 600.0;
+        let plan = |duration: f64| resume_segment_bounds(duration, len);
+        // 0.032 s past a whole segment: one segment that runs to the end, not a
+        // second one with no complete frame in it.
+        let segments = plan(len + 0.032);
+        assert_eq!(segments.len(), 1, "{segments:?}");
+        assert!((segments[0].1 - (len + 0.032)).abs() < 1e-9);
+        // A tail just under the limit joins the last full segment.
+        let segments = plan(2.0 * len + MIN_RESUME_TAIL_SECS - 0.5);
+        assert_eq!(segments.len(), 2, "{segments:?}");
+        assert!((segments[1].0 - len).abs() < 1e-9);
+        assert!((segments[1].1 - (len + MIN_RESUME_TAIL_SECS - 0.5)).abs() < 1e-9);
+        // A real tail keeps its own segment.
+        let segments = plan(2.0 * len + 30.0);
+        assert_eq!(segments.len(), 3, "{segments:?}");
+        assert!((segments[2].1 - 30.0).abs() < 1e-9);
+        // An exact multiple and a short file are unchanged.
+        assert_eq!(plan(2.0 * len).len(), 2);
+        assert_eq!(plan(3.0).len(), 1);
+        // With tiny segments the limit is half a segment, so a 1 s tail of
+        // 1 s segments stays its own segment.
+        assert_eq!(resume_segment_bounds(3.0, 1.0).len(), 3);
+        assert_eq!(resume_segment_bounds(3.04, 1.0).len(), 3);
+        // The segments always cover the whole duration without gaps.
+        for duration in [len + 0.032, 2.0 * len + 4.0, 3.0 * len + 7.5, 1234.5] {
+            let segments = plan(duration);
+            let mut cursor = 0.0;
+            for (start, length) in &segments {
+                assert!(
+                    (start - cursor).abs() < 1e-9,
+                    "gap at {start} for {duration}"
+                );
+                cursor = start + length;
+            }
+            assert!(
+                (cursor - duration).abs() < 1e-9,
+                "{duration}: ends at {cursor}"
+            );
+        }
+    }
+
+    #[test]
+    fn segment_mismatch_names_the_first_differing_segment_and_stream() {
+        let sig = |audio: &str| {
+            vec![
+                "video av1 1920x1080".to_string(),
+                format!("audio opus {audio} 48000Hz header MD5:aa"),
+            ]
+        };
+        assert_eq!(first_segment_mismatch(&[]), None);
+        assert_eq!(first_segment_mismatch(&[sig("8ch")]), None);
+        assert_eq!(
+            first_segment_mismatch(&[sig("8ch"), sig("8ch"), sig("8ch")]),
+            None
+        );
+        assert_eq!(
+            first_segment_mismatch(&[sig("8ch"), sig("8ch"), sig("6ch"), sig("2ch")]),
+            Some(SegmentMismatch {
+                segment: 2,
+                expected: "audio opus 8ch 48000Hz header MD5:aa".to_string(),
+                found: "audio opus 6ch 48000Hz header MD5:aa".to_string(),
+            })
+        );
+        // A missing stream is reported with both full lists.
+        let mismatch =
+            first_segment_mismatch(&[sig("8ch"), vec!["video av1 1920x1080".to_string()]]);
+        assert_eq!(mismatch.map(|m| m.segment), Some(1));
+    }
+
+    #[tokio::test]
+    async fn sweep_removes_dead_resume_state_and_keeps_live_jobs() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("alchemist-sweep-{}", rand::random::<u64>()));
+        let scratch = root.join("scratch");
+        std::fs::create_dir_all(&scratch)?;
+        let db = crate::db::Db::new(root.join("test.db").to_string_lossy().as_ref()).await?;
+
+        // Four jobs: completed, failed, cancelled (beside-output folder) and queued.
+        let mut ids = Vec::new();
+        for name in ["done", "failed", "cancelled", "queued"] {
+            let input = root.join(format!("{name}.mkv"));
+            db.enqueue_job(
+                &input,
+                &root.join(format!("{name}-out.mkv")),
+                std::time::SystemTime::now(),
+            )
+            .await?;
+            let job = db
+                .get_job_by_input_path(&input.to_string_lossy())
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("job {name} missing"))?;
+            ids.push(job.id);
+        }
+        db.update_job_status(ids[0], crate::db::JobState::Completed)
+            .await?;
+        db.update_job_status(ids[1], crate::db::JobState::Failed)
+            .await?;
+        db.update_job_status(ids[2], crate::db::JobState::Cancelled)
+            .await?;
+
+        let mut dirs = Vec::new();
+        for (index, id) in ids.iter().enumerate() {
+            let dir = if index == 2 {
+                root.join(format!(".cancelled-out.mkv.alchemist.resume-{id}"))
+            } else {
+                scratch.join(format!("alchemist-resume-{id}"))
+            };
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join("segment-00000.mkv"), vec![0u8; 1000])?;
+            db.upsert_resume_session(&crate::db::UpsertJobResumeSessionInput {
+                job_id: *id,
+                strategy: RESUME_STRATEGY_SEGMENT_V1.to_string(),
+                plan_hash: "p".to_string(),
+                mtime_hash: "m".to_string(),
+                temp_dir: dir.display().to_string(),
+                concat_manifest_path: dir.join("m.ffconcat").display().to_string(),
+                segment_length_secs: 600,
+                status: RESUME_SESSION_STATUS_ACTIVE.to_string(),
+            })
+            .await?;
+            dirs.push(dir);
+        }
+        // Left behind by an older version: no session row, no job.
+        let orphan = scratch.join("alchemist-resume-999999");
+        std::fs::create_dir_all(&orphan)?;
+        std::fs::write(orphan.join("segment-00000.mkv"), vec![0u8; 500])?;
+        // Not ours: never touched.
+        let unrelated = scratch.join("something-else");
+        std::fs::create_dir_all(&unrelated)?;
+
+        let (removed, bytes) =
+            sweep_stale_resume_state(&db, Some(&scratch.to_string_lossy())).await?;
+        assert_eq!(removed, 4, "completed, failed, cancelled and the orphan");
+        assert_eq!(bytes, 3500);
+        assert!(!dirs[0].exists() && !dirs[1].exists() && !dirs[2].exists());
+        assert!(!orphan.exists());
+        assert!(dirs[3].exists(), "the queued job keeps its segments");
+        assert!(db.get_resume_session(ids[3]).await?.is_some());
+        assert!(db.get_resume_session(ids[0]).await?.is_none());
+        assert!(unrelated.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn only_alchemist_resume_folders_count_as_resume_dirs() {
+        assert!(is_resume_dir_name(
+            Path::new("/scratch/alchemist-resume-42"),
+            42
+        ));
+        assert!(is_resume_dir_name(
+            Path::new("/media/movies/Film/.Film-alchemist.mkv.alchemist.resume-42"),
+            42
+        ));
+        assert!(!is_resume_dir_name(
+            Path::new("/scratch/alchemist-resume-43"),
+            42
+        ));
+        assert!(!is_resume_dir_name(Path::new("/media/movies/Film"), 42));
+        assert!(!is_resume_dir_name(Path::new("/"), 42));
+        assert!(!is_resume_dir_name(
+            Path::new("/media/Film.alchemist.resume-42"),
+            42
+        ));
+    }
+
+    #[tokio::test]
+    async fn segments_with_different_audio_layouts_are_detected() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("alchemist-sigtest-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir)?;
+        let make = |name: &str, layout: &str| -> anyhow::Result<PathBuf> {
+            let path = dir.join(name);
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg(format!(
+                    "sine=d=1:sample_rate=48000,aformat=channel_layouts={layout}"
+                ))
+                .args(["-c:a", "libopus", "-b:a", "256k"])
+                .arg(&path)
+                .status()?;
+            anyhow::ensure!(status.success(), "ffmpeg failed to make {name}");
+            Ok(path)
+        };
+        let a = segment_stream_signature(&make("a.mkv", "7.1")?).await?;
+        let b = segment_stream_signature(&make("b.mkv", "7.1")?).await?;
+        let c = segment_stream_signature(&make("c.mkv", "5.1")?).await?;
+        assert_eq!(a, b, "identical encodes must match");
+        let mismatch = first_segment_mismatch(&[a, b, c]);
+        assert_eq!(
+            mismatch.as_ref().map(|m| m.segment),
+            Some(2),
+            "{mismatch:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     #[test]

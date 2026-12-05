@@ -812,6 +812,19 @@ impl Agent {
             Ok(()) => Ok(()),
             Err(failure) => {
                 let code = job_failure_code(&failure);
+                // A cancelled encode surfaces as a transient failure; without
+                // this the retry below put a job the user had just cancelled
+                // back in the queue. A job interrupted by shutdown is already
+                // queued again by the pipeline.
+                if matches!(
+                    self.db.get_job_by_id(job_id).await,
+                    Ok(Some(job)) if matches!(
+                        job.status,
+                        crate::db::JobState::Cancelled | crate::db::JobState::Queued
+                    )
+                ) {
+                    return Ok(());
+                }
                 // Only genuinely transient failures (transient IO, a full disk
                 // that may clear) are worth retrying; deterministic failures
                 // (corrupt media, encoder-open, planner bug) fail fast. The
@@ -841,6 +854,26 @@ impl Agent {
                         )));
                     }
                     return Ok(());
+                }
+
+                // The job will not be retried automatically, so its resume
+                // segments would only sit on disk (tens of GB across a large
+                // library). A manual retry starts the encode from the top.
+                // Only when the job really ended up failed: a job interrupted
+                // by shutdown is requeued by the pipeline and keeps its
+                // segments.
+                let failed = matches!(
+                    self.db.get_job_by_id(job_id).await,
+                    Ok(Some(job)) if job.status == crate::db::JobState::Failed
+                );
+                if failed
+                    && let Err(err) =
+                        crate::media::pipeline::purge_resume_session(&self.db, job_id).await
+                {
+                    tracing::warn!(
+                        job_id,
+                        "Failed to purge resume session after failure: {err}"
+                    );
                 }
 
                 // Surface a coded, legible error instead of an opaque
