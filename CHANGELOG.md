@@ -70,6 +70,18 @@ All notable changes to this project will be documented in this file.
   every 30 seconds, which catches expired sessions. A stream whose credential
   cannot be checked three times in a row (database errors) ends too. Clients
   reconnect and authenticate again, as the web UI already does.
+- Email notifications now connect only to an SMTP address that passed the
+  private-network check. The SMTP host was checked, but the mail library then
+  looked the name up again and tried every address it got, so a host with
+  one public and one internal record (for example `127.0.0.1` or
+  `169.254.169.254`) passed the check on the public one and could then reach
+  the internal one, with the SMTP login. The host is now looked up once, and
+  with `allow_local_notifications` off it is refused if any of its addresses
+  is private or local (as saving an HTTP target already did). The mail is
+  sent to the first address, the one the system resolver prefers; TLS still
+  checks the certificate against the host name. HTTP targets
+  already connected only to a checked address; at send time they now get the
+  same any-private-address rule.
 
 ### Changed (build)
 

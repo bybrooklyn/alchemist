@@ -2088,6 +2088,24 @@ Take an operator who follows them: Alchemist runs in Docker behind a Traefik, ng
 
 ### [P2-67] Email notifications re-resolve the SMTP host, so a single DNS record set bypasses the SSRF guard
 
+**Status: RESOLVED (2026-12-10).** `resolve_allowed_ips` resolves once and passes
+the whole set through `check_resolved_ips`, which refuses the host when any
+address is private or local and `allow_local_notifications` is off. Both email
+paths (event and daily summary) share `send_email_message`, which hands lettre the
+first checked IP through `smtp_transport`: `builder_dangerous(ip)` with
+`Tls::Wrapper` (`tls`/`smtps`) or `Tls::Required` (default) built from
+`TlsParameters::new(smtp_host)`, so SNI and certificate checks still use the host
+name, and `Tls::None` only for `none`. HTTP targets pin every checked address with
+`resolve_to_addrs`. SMTP connects to one address, so lettre's fallback to a host's
+other records is gone; HTTP still falls back, across checked addresses only. Tests (a test-only lookup override gives
+`mail.invalid` a loopback recorder's address):
+`email_connects_to_the_checked_address_not_a_new_lookup`,
+`email_to_a_host_with_any_private_address_is_refused_before_connecting`,
+`email_over_implicit_tls_verifies_the_host_name_not_the_ip`,
+`email_over_starttls_verifies_the_host_name_not_the_ip` (all four failed before
+the fix: lettre resolved the name itself), and
+`resolved_address_check_refuses_a_host_with_any_private_address`.
+
 **Files:**
 - `src/notifications.rs:190–216` — `resolve_allowed_ip` succeeds when **any** resolved address is public (`.find(|ip| !is_private_ip(*ip))`).
 - `src/notifications.rs:914–918` and `:1059–1062` — the returned IP is discarded (`.await?;`).
