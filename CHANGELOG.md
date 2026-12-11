@@ -6,13 +6,36 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed (analysis)
 
-- Files whose video stream ends well before the container (truncated video,
+- Files whose video stream ends well before the audio (truncated video,
   audio carrying on) are now skipped with `video_ends_early`. Resume segments
   planned from the container duration ended up with no video, and
   jellyfin-ffmpeg segfaulted flushing a VAAPI encoder with zero frames, so the
   job failed after every retry. A cheap tail-only ffprobe (last 2 minutes,
   widening to 10 and 30) measures the gap; gaps over 2 s skip, and a failed
   probe never skips. The probe cache schema is bumped to v3.
+- Resume segments are planned over the video stream instead of the container
+  duration. Matroska's duration covers every track, so a subtitle cue running
+  past the last video frame stretched it, and segments planned from it could
+  start after the video had ended, with no frame to encode (the crash above).
+  The last segment still runs to the container end, so nothing after the video
+  is dropped. A part-done job whose segments now fall differently starts them
+  again instead of joining old and new ones.
+- `video_ends_early` no longer skips healthy files whose subtitles outlast the
+  video. The gap was measured against the container duration, which in
+  Matroska covers every track, so a last subtitle cue ending more than 2 s
+  after the video skipped the file (a DVD subtitle track with a 2^32 ms cue
+  duration gave `gap_secs=4294959.3`). It is now measured from the last video
+  packet to the end of the audio: a second tail-only ffprobe reads the audio
+  from the last video packet on, which on a healthy file is only its last few
+  seconds. If that probe fails, the gap is unknown and the file is not skipped.
+  With `delete_source` on, a subtitle-tail file whose subtitles are dropped or
+  filtered out keeps its source, because the output is shorter than the
+  container. Files cut off before the duration in their header, where video
+  and audio stop together, are not skipped either; they encode as far as their
+  data goes (with `delete_source` on, their source is kept, for the same
+  reason). The probe cache schema is bumped to v4, so
+  cached gaps are measured again; jobs already skipped with `video_ends_early`
+  stay skipped until they are re-analyzed or the file changes.
 
 ### Fixed
 
@@ -52,6 +75,11 @@ All notable changes to this project will be documented in this file.
   failed and deleted jobs, plus `alchemist-resume-<id>` folders in the scratch
   dir that no session owns. Only folders named the way Alchemist names resume
   folders are ever deleted; queued and running jobs keep theirs.
+- Discarding a resume session now deletes its segment rows too. They were
+  left behind, and the next session for the same job picked them up; when the
+  old plan had more segments (for example after the source was replaced by a
+  shorter file), the join listed segment files that no longer existed and
+  failed on every retry.
 - Restarting Alchemist no longer cancels running encodes. Shutdown kills every
   FFmpeg process, and that was recorded exactly like a user pressing Cancel,
   so the jobs ended up `cancelled` and never resumed. Encodes interrupted by

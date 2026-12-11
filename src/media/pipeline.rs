@@ -44,11 +44,18 @@ pub struct MediaMetadata {
     /// when configured. Filled in by the pipeline, not by ffprobe.
     #[serde(default)]
     pub original_language: Option<String>,
-    /// Seconds by which the last video packet ends before the container
-    /// duration (None = not measured or the probe failed). A large value
-    /// means the video was truncated while audio carries on.
+    /// Seconds by which the audio runs past the last video packet (0 when the
+    /// video ends last; None = not measured or the probe failed). A large
+    /// value means the video was truncated while audio carries on. Measured
+    /// against the audio, not the container duration, which subtitle tracks
+    /// can stretch. Cached probes before v4 measured against the container.
     #[serde(default)]
     pub video_end_gap_secs: Option<f64>,
+    /// End of the last video packet, in seconds from the start of the file
+    /// (None = not measured or the probe failed). Resume segments are planned
+    /// up to here, so none of them starts after the video has ended.
+    #[serde(default)]
+    pub video_end_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1356,14 +1363,19 @@ impl Pipeline {
         let scratch_dir = self.config.read().await.files.scratch_dir.clone();
         let temp_dir = resume_temp_dir_for(output_path, job.id, scratch_dir.as_deref());
         let concat_manifest_path = concat_manifest_path_for(&temp_dir);
+        let bounds = resume_plan_bounds(metadata, resume_segment_length_secs() as f64);
         let existing_session = self.db.get_resume_session(job.id).await?;
-
-        if let Some(session) = &existing_session
-            && (session.strategy != RESUME_STRATEGY_SEGMENT_V1
+        let session_changed = existing_session.as_ref().is_some_and(|session| {
+            session.strategy != RESUME_STRATEGY_SEGMENT_V1
                 || session.plan_hash != plan_hash
                 || session.mtime_hash != mtime_hash
-                || Path::new(&session.temp_dir) != temp_dir.as_path())
-        {
+                || Path::new(&session.temp_dir) != temp_dir.as_path()
+        });
+        // Checked with or without a session row: purges by older versions
+        // left segment rows behind on their own.
+        let bounds_changed =
+            !stored_segments_match_bounds(&self.db.list_resume_segments(job.id).await?, &bounds);
+        if session_changed || bounds_changed {
             self.purge_resume_session_state(job.id).await?;
         }
 
@@ -1383,12 +1395,8 @@ impl Pipeline {
             .await?;
 
         let existing_segments = self.db.list_resume_segments(job.id).await?;
-        let segments = enumerate_resume_segments(
-            metadata.duration_secs,
-            &temp_dir,
-            output_path,
-            &existing_segments,
-        );
+        let segments =
+            enumerate_resume_segments(&bounds, &temp_dir, output_path, &existing_segments);
         for segment in &segments {
             self.db
                 .upsert_resume_segment(&crate::db::UpsertJobResumeSegmentInput {
@@ -2042,8 +2050,52 @@ fn resume_segment_bounds(total_duration_secs: f64, segment_length_secs: f64) -> 
         .collect()
 }
 
+/// Resume segment bounds for `metadata`, planned over the video stream.
+///
+/// A container can run past the last video frame: Matroska's duration covers
+/// every track, so a subtitle cue that outlasts the video (or a few seconds of
+/// trailing audio) stretches it. Segments planned from the container duration
+/// then included some that start after the video has ended, with no frame to
+/// encode, and hardware encoders crash when flushed with zero frames. The
+/// segments are therefore placed over the video stream (`video_end_secs`, when
+/// it was measured and ends before the container), and only the last one runs
+/// on to the container end, so nothing after the video is dropped. Without a
+/// measured video end, the container duration is used as before.
+fn resume_plan_bounds(metadata: &MediaMetadata, segment_length_secs: f64) -> Vec<(f64, f64)> {
+    let total_duration_secs = metadata.duration_secs;
+    let video_end_secs = metadata
+        .video_end_secs
+        .filter(|end| end.is_finite() && *end > 0.0 && *end < total_duration_secs)
+        .unwrap_or(total_duration_secs);
+    let mut bounds = resume_segment_bounds(video_end_secs, segment_length_secs);
+    if let Some((start, length)) = bounds.last_mut() {
+        *length = total_duration_secs - *start;
+    }
+    bounds
+}
+
+/// True when every stored segment row has the bounds planned for its index.
+/// Rows planned differently (by an older version that planned up to the
+/// container duration, or for another segment length) must not be joined with
+/// newly planned segments: a completed row would stand for a stretch of the
+/// file its segment file does not hold.
+fn stored_segments_match_bounds(
+    stored: &[crate::db::JobResumeSegment],
+    bounds: &[(f64, f64)],
+) -> bool {
+    stored.iter().all(|segment| {
+        usize::try_from(segment.segment_index)
+            .ok()
+            .and_then(|index| bounds.get(index))
+            .is_some_and(|(start, length)| {
+                (segment.start_secs - start).abs() < 1e-6
+                    && (segment.duration_secs - length).abs() < 1e-6
+            })
+    })
+}
+
 fn enumerate_resume_segments(
-    total_duration_secs: f64,
+    bounds: &[(f64, f64)],
     temp_dir: &Path,
     output_path: &Path,
     existing_segments: &[crate::db::JobResumeSegment],
@@ -2052,14 +2104,14 @@ fn enumerate_resume_segments(
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("mkv");
-    let bounds = resume_segment_bounds(total_duration_secs, resume_segment_length_secs() as f64);
     let mut by_index = HashMap::new();
     for segment in existing_segments {
         by_index.insert(segment.segment_index, segment);
     }
 
     bounds
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(segment_index, (start_secs, duration_secs))| {
             let segment_index = segment_index as i64;
@@ -3610,6 +3662,7 @@ mod tests {
             chapter_count: 2,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         };
         (plan, metadata)
     }
@@ -3655,6 +3708,252 @@ mod tests {
                 "{duration}: ends at {cursor}"
             );
         }
+    }
+
+    fn assert_bounds_cover(bounds: &[(f64, f64)], total: f64) {
+        let mut cursor = 0.0;
+        for (start, length) in bounds {
+            assert!((start - cursor).abs() < 1e-9, "gap at {start}: {bounds:?}");
+            cursor = start + length;
+        }
+        assert!(
+            (cursor - total).abs() < 1e-9,
+            "ends at {cursor}: {bounds:?}"
+        );
+    }
+
+    #[test]
+    fn resume_segments_are_planned_over_the_video_not_the_container() {
+        let (_, fixture) = replace_check_fixture();
+        let metadata = |duration: f64, video_end: Option<f64>| MediaMetadata {
+            duration_secs: duration,
+            video_end_secs: video_end,
+            ..fixture.clone()
+        };
+
+        // Video ends at 1800 s, a subtitle cue at 1810 s. Planned from the
+        // container this gave a fourth segment (1800 s, 10 s) with no video.
+        let bounds = resume_plan_bounds(&metadata(1810.0, Some(1800.0)), 600.0);
+        assert_eq!(bounds.len(), 3, "{bounds:?}");
+        assert!((bounds[2].0 - 1200.0).abs() < 1e-9);
+        assert_bounds_cover(&bounds, 1810.0);
+
+        // Short tails are still folded, measured against the video end.
+        let bounds = resume_plan_bounds(&metadata(1810.0, Some(1802.0)), 600.0);
+        assert_eq!(bounds.len(), 3, "{bounds:?}");
+        assert_bounds_cover(&bounds, 1810.0);
+
+        // 20 s of video in a 30 s container: no segment starts after 20 s, and
+        // the last one runs to 30 s.
+        let bounds = resume_plan_bounds(&metadata(30.0, Some(20.0)), 4.0);
+        assert_eq!(bounds.len(), 5, "{bounds:?}");
+        assert!(bounds.iter().all(|(start, _)| *start < 20.0), "{bounds:?}");
+        assert_bounds_cover(&bounds, 30.0);
+
+        // Unknown, unusable or longer-than-container video ends plan from the
+        // container duration, exactly as before.
+        for video_end in [
+            None,
+            Some(0.0),
+            Some(-3.0),
+            Some(f64::NAN),
+            Some(1810.0),
+            Some(1900.0),
+        ] {
+            assert_eq!(
+                resume_plan_bounds(&metadata(1810.0, video_end), 600.0),
+                resume_segment_bounds(1810.0, 600.0),
+                "video end {video_end:?}"
+            );
+        }
+    }
+
+    fn stored_segment(
+        segment_index: i64,
+        start_secs: f64,
+        duration_secs: f64,
+    ) -> crate::db::JobResumeSegment {
+        crate::db::JobResumeSegment {
+            id: segment_index + 1,
+            job_id: 1,
+            segment_index,
+            start_secs,
+            duration_secs,
+            temp_path: format!("segment-{segment_index:05}.mkv"),
+            status: RESUME_SEGMENT_STATUS_COMPLETED.to_string(),
+            attempt_count: 1,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn stored_segments_must_have_the_planned_bounds() {
+        let bounds = vec![(0.0, 600.0), (600.0, 600.0), (1200.0, 610.0)];
+        let matching = vec![
+            stored_segment(0, 0.0, 600.0),
+            stored_segment(1, 600.0, 600.0),
+        ];
+        assert!(stored_segments_match_bounds(&matching, &bounds));
+        assert!(stored_segments_match_bounds(&[], &bounds));
+        // Planned from the container: same count of full segments, but the
+        // last one is shorter and a fourth one follows.
+        let old_plan = vec![
+            stored_segment(0, 0.0, 600.0),
+            stored_segment(1, 600.0, 600.0),
+            stored_segment(2, 1200.0, 600.0),
+            stored_segment(3, 1800.0, 10.0),
+        ];
+        assert!(!stored_segments_match_bounds(&old_plan, &bounds));
+        assert!(!stored_segments_match_bounds(&old_plan[3..], &bounds));
+        // Another segment length.
+        let short = vec![stored_segment(0, 0.0, 120.0)];
+        assert!(!stored_segments_match_bounds(&short, &bounds));
+    }
+
+    #[tokio::test]
+    async fn resume_session_drops_segment_rows_planned_differently() -> anyhow::Result<()> {
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_resume_rows_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        let db_path = temp_root.join("test.db");
+        let input = temp_root.join("source.mkv");
+        let output = temp_root.join("output.mkv");
+        std::fs::write(&input, b"not really a video")?;
+
+        let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
+        let _ = db
+            .enqueue_job(&input, &output, SystemTime::UNIX_EPOCH)
+            .await?;
+        let job = db
+            .get_job_by_input_path(input.to_string_lossy().as_ref())
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("missing queued job"))?;
+        // Rows left by an older version: no session row, bounds that no plan
+        // here produces, and more of them than the plan has segments.
+        for segment_index in 0..40 {
+            db.upsert_resume_segment(&crate::db::UpsertJobResumeSegmentInput {
+                job_id: job.id,
+                segment_index,
+                start_secs: segment_index as f64 * 0.75,
+                duration_secs: 0.75,
+                temp_path: temp_root
+                    .join(format!("segment-{segment_index:05}.mkv"))
+                    .display()
+                    .to_string(),
+                status: RESUME_SEGMENT_STATUS_COMPLETED.to_string(),
+                attempt_count: 1,
+            })
+            .await?;
+        }
+
+        let pipeline = test_pipeline(db.clone(), true);
+        let (plan, fixture) = replace_check_fixture();
+        let metadata = MediaMetadata {
+            path: input.clone(),
+            duration_secs: 30.0,
+            video_end_secs: Some(20.0),
+            ..fixture
+        };
+        let (_session, segments) = pipeline
+            .prepare_resume_session(&job, &plan, &metadata, &output)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("resume session not created"))?;
+
+        let rows = db.list_resume_segments(job.id).await?;
+        assert_eq!(rows.len(), segments.len(), "{rows:?}");
+        for (row, segment) in rows.iter().zip(&segments) {
+            assert_eq!(row.segment_index, segment.segment_index);
+            assert_eq!(row.start_secs, segment.start_secs);
+            assert_eq!(row.duration_secs, segment.duration_secs);
+            assert_eq!(row.status, RESUME_SEGMENT_STATUS_PENDING);
+            assert!(row.start_secs < 20.0, "{row:?}");
+        }
+
+        let _ = pipeline.purge_resume_session_state(job.id).await;
+        let _ = std::fs::remove_dir_all(temp_root);
+        Ok(())
+    }
+
+    /// Writes an MKV with `video_secs` of video, `audio_secs` of audio and,
+    /// when given, the SRT text as a subtitle track.
+    fn generate_av_input(
+        path: &Path,
+        video_secs: u32,
+        audio_secs: u32,
+        srt: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let mut command = Command::new("ffmpeg");
+        command.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+        ]);
+        command.arg(format!("testsrc=s=64x64:r=24:d={video_secs}"));
+        command.args(["-f", "lavfi", "-i"]);
+        command.arg(format!("sine=frequency=440:duration={audio_secs}"));
+        let srt_path = path.with_extension("srt");
+        if let Some(srt) = srt {
+            std::fs::write(&srt_path, srt)?;
+            command.arg("-i").arg(&srt_path);
+        }
+        command.args(["-map", "0", "-map", "1"]);
+        if srt.is_some() {
+            command.args(["-map", "2", "-c:s", "srt"]);
+        }
+        command.args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+        ]);
+        let status = command.arg(path).status()?;
+        if !status.success() {
+            anyhow::bail!("ffmpeg failed to create {}", path.display());
+        }
+        Ok(())
+    }
+
+    /// 20 s of video and audio, and a subtitle cue from 19 s to 30 s.
+    const SUBTITLE_TAIL_SRT: &str = "1\n00:00:19,000 --> 00:00:30,000\nlong tail\n";
+
+    #[tokio::test]
+    async fn a_subtitle_tail_gets_no_resume_segment_without_video() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_sub_tail_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        let input = temp_root.join("subtitle-tail.mkv");
+        generate_av_input(&input, 20, 20, Some(SUBTITLE_TAIL_SRT))?;
+
+        let analysis = FfmpegAnalyzer.analyze(&input).await?;
+        let metadata = &analysis.metadata;
+        // The container runs to the end of the cue; the video does not.
+        assert!((metadata.duration_secs - 30.0).abs() < 0.1, "{metadata:?}");
+        let video_end = metadata
+            .video_end_secs
+            .ok_or_else(|| anyhow::anyhow!("video end not measured"))?;
+        assert!((video_end - 20.0).abs() < 0.1, "video end {video_end}");
+
+        let bounds = resume_plan_bounds(metadata, 4.0);
+        assert!(
+            bounds.iter().all(|(start, _)| *start < video_end - 1.0),
+            "segment past the video: {bounds:?}"
+        );
+        assert_bounds_cover(&bounds, metadata.duration_secs);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+        Ok(())
     }
 
     #[test]
@@ -3952,6 +4251,195 @@ mod tests {
             ..kept
         };
         assert!(output_replaces_source_problem(&plan, &metadata, &dropped).is_some());
+    }
+
+    fn lenient_planner() -> BasicPlanner {
+        let mut config = crate::config::Config::default();
+        config.transcode.min_file_size_mb = 0;
+        config.transcode.size_reduction_threshold = 0.0;
+        config.transcode.min_bpp_threshold = 0.0;
+        BasicPlanner::new(
+            Arc::new(config),
+            Some(HardwareInfo {
+                vendor: Vendor::Cpu,
+                device_path: None,
+                supported_codecs: vec!["av1".to_string(), "hevc".to_string(), "h264".to_string()],
+                backends: Vec::new(),
+                detection_notes: Vec::new(),
+                selection_reason: String::new(),
+                probe_summary: crate::system::hardware::ProbeSummary::default(),
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_subtitle_cue_past_the_video_does_not_skip_the_file() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_sub_gap_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        // The cue ends 10 s after the video, and in the second file about an
+        // hour after it, so the tail windows start far past the media.
+        let cases = [
+            ("cue-to-30s.mkv", SUBTITLE_TAIL_SRT, 30.0),
+            (
+                "cue-to-1h.mkv",
+                "1\n00:00:19,000 --> 01:00:00,000\nlong tail\n",
+                3600.0,
+            ),
+        ];
+        for (name, srt, container_secs) in cases {
+            let input = temp_root.join(name);
+            generate_av_input(&input, 20, 20, Some(srt))?;
+            let analysis = FfmpegAnalyzer.analyze(&input).await?;
+            let metadata = &analysis.metadata;
+            assert!(
+                (metadata.duration_secs - container_secs).abs() < 0.1,
+                "{name}: {metadata:?}"
+            );
+            let gap = metadata
+                .video_end_gap_secs
+                .ok_or_else(|| anyhow::anyhow!("{name}: gap not measured"))?;
+            assert!(gap <= 0.1, "{name}: gap {gap}");
+            let video_end = metadata.video_end_secs.unwrap_or_default();
+            assert!(
+                (video_end - 20.0).abs() < 0.1,
+                "{name}: video end {video_end}"
+            );
+            assert!(
+                resume_plan_bounds(metadata, 4.0)
+                    .iter()
+                    .all(|(start, _)| *start < video_end - 1.0),
+                "{name}: segment past the video"
+            );
+
+            let plan = lenient_planner()
+                .plan(&analysis, &temp_root.join(format!("out-{name}")), None)
+                .await?;
+            match &plan.decision {
+                TranscodeDecision::Transcode { .. } => {}
+                // A runner whose FFmpeg has no usable encoder plans a skip
+                // for that; it is not what this test is about.
+                TranscodeDecision::Skip { reason } if reason.contains("encoder") => {}
+                other => panic!("{name}: unexpected decision {other:?}"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(temp_root);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn video_that_stops_before_the_audio_is_still_skipped() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_video_gap_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        let input = temp_root.join("truncated-video.mkv");
+        generate_av_input(&input, 10, 20, None)?;
+
+        let analysis = FfmpegAnalyzer.analyze(&input).await?;
+        let gap = analysis
+            .metadata
+            .video_end_gap_secs
+            .ok_or_else(|| anyhow::anyhow!("gap not measured"))?;
+        assert!((gap - 10.0).abs() < 0.1, "gap {gap}");
+
+        let plan = lenient_planner()
+            .plan(&analysis, &temp_root.join("out.mkv"), None)
+            .await?;
+        let TranscodeDecision::Skip { reason } = &plan.decision else {
+            panic!("expected a skip, got {:?}", plan.decision);
+        };
+        assert!(reason.starts_with("video_ends_early|"), "{reason}");
+        assert_eq!(
+            crate::explanations::decision_from_legacy("skip", reason).code,
+            "video_ends_early"
+        );
+        let _ = std::fs::remove_dir_all(temp_root);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_subtitle_tail_encodes_through_the_resume_path() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_sub_tail_e2e_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        let input = temp_root.join("subtitle-tail.mkv");
+        generate_av_input(&input, 20, 20, Some(SUBTITLE_TAIL_SRT))?;
+        let analysis = FfmpegAnalyzer.analyze(&input).await?;
+        let db = Arc::new(Db::new(temp_root.join("test.db").to_string_lossy().as_ref()).await?);
+        let pipeline = test_pipeline(db.clone(), false);
+
+        for (label, subtitles, expected_subtitles, expected_secs, source_deletable) in [
+            ("kept", SubtitleStreamPlan::CopyAllCompatible, 1, 30.0, true),
+            ("dropped", SubtitleStreamPlan::Drop, 0, 20.0, false),
+        ] {
+            let job_input = temp_root.join(format!("source-{label}.mkv"));
+            std::fs::copy(&input, &job_input)?;
+            let output = temp_root.join(format!("output-{label}.mkv"));
+            let _ = db
+                .enqueue_job(&job_input, &output, SystemTime::UNIX_EPOCH)
+                .await?;
+            let job = db
+                .get_job_by_input_path(job_input.to_string_lossy().as_ref())
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("missing queued job"))?;
+            let temp_output = temp_output_path_for(&output, job.id);
+            let plan = TranscodePlan {
+                decision: TranscodeDecision::Transcode {
+                    reason: "subtitle-tail".to_string(),
+                },
+                is_remux: false,
+                copy_video: false,
+                output_path: Some(temp_output.clone()),
+                container: "mkv".to_string(),
+                requested_codec: crate::config::OutputCodec::H264,
+                output_codec: Some(crate::config::OutputCodec::H264),
+                encoder: Some(Encoder::H264X264),
+                backend: Some(EncoderBackend::Cpu),
+                rate_control: Some(RateControl::Crf { value: 30 }),
+                encoder_preset: Some("ultrafast".to_string()),
+                threads: 0,
+                audio: AudioStreamPlan::Copy,
+                audio_stream_indices: None,
+                subtitles,
+                filters: Vec::new(),
+                allow_fallback: true,
+                fallback: None,
+            };
+
+            let result = pipeline
+                .execute_resumable_transcode(&job, &plan, &analysis.metadata, &temp_output)
+                .await?;
+            assert!(result.is_some(), "{label}: resume path not taken");
+            let actual =
+                crate::media::analyzer::Analyzer::probe_stream_counts(&temp_output).await?;
+            assert_eq!(actual.video, 1, "{label}: {actual:?}");
+            assert_eq!(actual.audio, 1, "{label}: {actual:?}");
+            assert_eq!(actual.subtitle, expected_subtitles, "{label}: {actual:?}");
+            let duration = actual.duration_secs.unwrap_or_default();
+            assert!(
+                (duration - expected_secs).abs() < 0.5,
+                "{label}: output is {duration} s"
+            );
+            // With the subtitle tail dropped, the output is shorter than the
+            // source's container: `delete_source` keeps the source.
+            assert_eq!(
+                output_replaces_source_problem(&plan, &analysis.metadata, &actual).is_none(),
+                source_deletable,
+                "{label}"
+            );
+            let _ = pipeline.purge_resume_session_state(job.id).await;
+        }
+        let _ = std::fs::remove_dir_all(temp_root);
+        Ok(())
     }
 
     fn set_test_resume_segment_length(value: Option<i64>) {
@@ -4335,6 +4823,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         };
 
         pipeline
@@ -4827,6 +5316,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -4975,6 +5465,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         };
 
         pipeline
@@ -5144,6 +5635,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
