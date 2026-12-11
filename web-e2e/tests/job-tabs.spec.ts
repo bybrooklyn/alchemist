@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { chromium, expect, test, type Cookie } from "@playwright/test";
+import { AUTH_STATE_PATH, PORT } from "../testConfig";
 import { fulfillJson, mockEngineStatus } from "./helpers";
 
 interface JobsRequestSnapshot {
@@ -222,4 +224,81 @@ test("saved job views apply filters and persist custom views", async ({ page }) 
     const views = JSON.parse(persistedValue) as Array<{ label?: string; search?: string }>;
     return views.some((view) => view.label === "Review Queue" && view.search === "failed");
   }).toBe(true);
+});
+
+test("save view works on a plain-HTTP LAN address, where crypto.randomUUID does not exist", async () => {
+  // Most self-hosted installs are opened as http://<lan-host>:3000. That is
+  // not a secure context, so secure-context-only APIs such as
+  // crypto.randomUUID() are missing there (P2-44). The suite's own origin,
+  // http://127.0.0.1, counts as secure, so map a LAN-style hostname onto the
+  // test server in a dedicated browser and reuse the suite's session cookie.
+  const lanHost = "alchemist.lan";
+  const browser = await chromium.launch({
+    args: [`--host-resolver-rules=MAP ${lanHost} 127.0.0.1`],
+  });
+  try {
+    const authState = JSON.parse(await readFile(AUTH_STATE_PATH, "utf8")) as { cookies: Cookie[] };
+    const context = await browser.newContext({
+      baseURL: `http://${lanHost}:${PORT}`,
+      storageState: {
+        cookies: authState.cookies.map((cookie) => ({ ...cookie, domain: lanHost })),
+        origins: [],
+      },
+    });
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+
+    await mockEngineStatus(page);
+    await page.route("**/api/settings/preferences/saved_job_views", async (route) => {
+      await fulfillJson(route, 404, { message: "not found" });
+    });
+    let saveRequests = 0;
+    let persistedValue = "";
+    await page.route("**/api/settings/preferences", async (route) => {
+      saveRequests += 1;
+      if (saveRequests === 1) {
+        await fulfillJson(route, 500, { message: "database is locked" });
+        return;
+      }
+      const body = route.request().postDataJSON() as { key: string; value: string };
+      persistedValue = body.value;
+      await fulfillJson(route, 200, body);
+    });
+    await page.route("**/api/jobs/table**", async (route) => {
+      await fulfillJson(route, 200, []);
+    });
+
+    await page.goto("/jobs");
+    expect(
+      await page.evaluate(() => ({
+        secure: window.isSecureContext,
+        randomUUID: typeof (crypto as { randomUUID?: unknown }).randomUUID,
+      })),
+    ).toEqual({ secure: false, randomUUID: "undefined" });
+
+    await page.getByRole("button", { name: "Views" }).click();
+    await page.getByRole("menuitem", { name: /Save current view/i }).click();
+    const dialog = page.getByRole("dialog", { name: "Save view" });
+    await dialog.locator("#save-view-name").fill("LAN view");
+
+    // A failed save keeps the dialog open and says so. The request must reach
+    // the server: building the view itself must not throw first.
+    await dialog.getByRole("button", { name: "Save view", exact: true }).click();
+    await expect.poll(() => saveRequests).toBe(1);
+    await expect(page.getByText("Failed to save view").first()).toBeVisible();
+    await expect(dialog).toBeVisible();
+
+    // Retrying succeeds and stores the view with a generated id.
+    await dialog.getByRole("button", { name: "Save view", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "LAN view", exact: true })).toBeVisible();
+    const views = JSON.parse(persistedValue) as Array<{ id: string; label: string }>;
+    expect(views).toHaveLength(1);
+    expect(views[0].label).toBe("LAN view");
+    expect(views[0].id).toMatch(/^custom-\d+-[0-9a-z]+$/);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
 });

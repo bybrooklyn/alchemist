@@ -1375,6 +1375,13 @@ The setup wizard needs a server-side folder preview, but the endpoint accepts ar
 
 ### [P2-44] Save View crashes on plain-HTTP deployments — `crypto.randomUUID()` requires a secure context
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Saved-view ids come from
+`web/src/lib/uniqueId.ts` (`crypto.getRandomValues`, which plain HTTP has), and
+`handleSaveViewSubmit` catches unexpected failures. Regression test (2026-12-10):
+`web-e2e/tests/job-tabs.spec.ts` "save view works on a plain-HTTP LAN address" saves a view
+from a real insecure context (`http://alchemist.lan`, `isSecureContext === false`), first
+against a `500` and then successfully. It fails if the id is built with `crypto.randomUUID()`.
+
 **Files:**
 - `web/src/components/JobManager.tsx:229–236` — `saveCurrentView` builds `id: \`custom-${crypto.randomUUID()}\`` outside any try block.
 - `web/src/components/JobManager.tsx:276–287` — `handleSaveViewSubmit` awaits `saveCurrentView` with no catch, so the rejection is unhandled.
