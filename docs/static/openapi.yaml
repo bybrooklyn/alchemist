@@ -82,6 +82,10 @@ components:
         access_level:
           type: string
           enum: [read_only, arr_webhook, jellyfin, full_access]
+          description: >-
+            `jellyfin` only appears on tokens created before 1.0 for the
+            discontinued Jellyfin plugin. Such tokens cannot be created and
+            every request made with one is refused.
         created_at:
           type: string
           format: date-time

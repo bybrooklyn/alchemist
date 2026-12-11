@@ -41,11 +41,6 @@ struct SettingsNetworkView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                LabeledContent("Jellyfin") {
-                    Text("Jellyfin plugin integration")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 LabeledContent("Full Access") {
                     Text("All API endpoints")
                         .font(.caption)
@@ -162,7 +157,6 @@ struct CreateApiTokenSheet: View {
     private static let accessLevels = [
         ("read_only", "Read Only"),
         ("arr_webhook", "ARR Webhook"),
-        ("jellyfin", "Jellyfin"),
         ("full_access", "Full Access"),
     ]
 

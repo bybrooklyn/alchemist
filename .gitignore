@@ -49,8 +49,6 @@ sec.md
 # Project Specifics
 public/pkg/alchemist.css
 native/mac/.artifacts/
-integrations/**/bin/
-integrations/**/obj/
 
 # Claude / agent harness
 .claude/worktrees/

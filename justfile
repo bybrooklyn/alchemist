@@ -39,11 +39,6 @@ install-u:
     @if [ "$(uname -s)" = "Darwin" ] && ! command -v swift >/dev/null; then \
         echo "warning: swift is not installed; native/mac recipes will not run"; \
     fi
-    @if ! command -v dotnet >/dev/null; then \
-        echo "warning: dotnet (.NET 9 SDK) is not installed; Jellyfin plugin recipes will not run"; \
-        echo "  macOS: brew install --cask dotnet-sdk"; \
-        echo "  Linux: https://learn.microsoft.com/dotnet/core/install/linux"; \
-    fi
     @echo "── Rust dependencies ──"
     cargo fetch --locked
     @echo "── Web dependencies ──"
@@ -146,25 +141,6 @@ mac-run-bundled: mac-stage-daemon
 
 # Build the whole project plus the staged native daemon
 mac-build-full: build mac-stage-daemon
-
-# ─────────────────────────────────────────
-# JELLYFIN PLUGIN
-# ─────────────────────────────────────────
-
-# Build the Jellyfin plugin (requires .NET 9 SDK)
-jellyfin-build:
-    dotnet build integrations/jellyfin/Alchemist.Jellyfin/Alchemist.Jellyfin.csproj
-
-# Run Jellyfin plugin tests
-jellyfin-test:
-    dotnet test integrations/jellyfin/Alchemist.Jellyfin.Tests/Alchemist.Jellyfin.Tests.csproj
-
-# Build + test the Jellyfin plugin
-jellyfin-check: jellyfin-build jellyfin-test
-
-# Build the Jellyfin plugin release zip and checksum assets
-jellyfin-package: jellyfin-check
-    python3 scripts/package_jellyfin_plugin.py --output-dir dist/jellyfin
 
 # ─────────────────────────────────────────
 # CHECKS — mirrors CI exactly
@@ -390,12 +366,6 @@ release-verify:
         fi; \
         echo "Using web-e2e port ${E2E_PORT}"; \
         cd web-e2e && bun install --frozen-lockfile && ALCHEMIST_E2E_PORT="${E2E_PORT}" bun run test:reliability
-    @echo "── Jellyfin plugin ──"
-    @if command -v dotnet >/dev/null; then \
-        just jellyfin-check; \
-    else \
-        echo "skipped (dotnet not installed)"; \
-    fi
 
 # Checkpoint dirty local work with confirmation, then bump, validate, commit, tag, and push
 # (blocks behind/diverged remote state; e.g. just update 0.3.0-rc.1 or just update v0.3.0-rc.1)
@@ -551,12 +521,6 @@ clean:
         web-e2e/node_modules \
         web-e2e/test-results \
         web.zip
-    rm -rf \
-        integrations/jellyfin/Alchemist.Jellyfin/bin \
-        integrations/jellyfin/Alchemist.Jellyfin/obj \
-        integrations/jellyfin/Alchemist.Jellyfin.Tests/bin \
-        integrations/jellyfin/Alchemist.Jellyfin.Tests/obj \
-        integrations/jellyfin/Alchemist.Jellyfin.Tests/TestResults
     @if [ -d whytho ]; then \
         find whytho -type d -name target -prune -exec rm -rf {} +; \
     fi

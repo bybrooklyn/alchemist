@@ -705,6 +705,9 @@ pub enum ApiTokenAccessLevel {
     ReadOnly,
     FullAccess,
     ArrWebhook,
+    /// The Jellyfin plugin's scope, discontinued in 1.0. Kept so token rows
+    /// created by earlier versions still load and can be listed and revoked;
+    /// new ones cannot be created and every request made with one is refused.
     Jellyfin,
 }
 

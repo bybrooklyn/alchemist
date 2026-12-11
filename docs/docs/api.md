@@ -80,9 +80,11 @@ Create a new API token. The plaintext value is only returned once.
 
 - `read_only` — observability GET/HEAD endpoints only
 - `arr_webhook` — only `POST /api/v1/webhooks/arr`
-- `jellyfin` — Jellyfin plugin endpoints: system info, readiness, SSE events,
-  job details, and `POST /api/v1/jobs/enqueue`
 - `full_access` — all authenticated API routes
+
+Tokens created before 1.0 may list `jellyfin`, the scope of the discontinued
+Jellyfin plugin. New ones cannot be created, and every request made with one
+is refused with `403 API_TOKEN_DISCONTINUED`; revoke it.
 
 ### `DELETE /api/v1/settings/api-tokens/:id`
 Revoke a token.
@@ -159,31 +161,6 @@ arr_path_translations = [
   { from = "/container/media", to = "/mnt/media" }
 ]
 ```
-
----
-
-## Jellyfin plugin integration
-
-The Jellyfin plugin uses a dedicated `jellyfin` API token. That token can enqueue
-media, keep an SSE connection open, and fetch completed job details without
-granting full settings or engine-control access.
-
-Allowed routes:
-
-- `GET /api/v1/system/info`
-- `GET /api/v1/ready`
-- `GET /api/v1/events`
-- `GET /api/v1/jobs/:id/details`
-- `POST /api/v1/jobs/enqueue`
-
-Plugin setup:
-
-1. Create an API token with `access_level: "jellyfin"`.
-2. Configure the plugin with the Alchemist URL and token.
-3. Add forward path translations for Jellyfin-to-Alchemist enqueue paths.
-4. Add reverse path translations for Alchemist-to-Jellyfin refresh paths, or
-   leave them empty to invert the forward translations.
-5. Enable the event listener and refresh-on-completion options when ready.
 
 ---
 

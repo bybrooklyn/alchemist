@@ -22,8 +22,6 @@ Then complete the release-candidate preflight:
 5. Complete the manual smoke checklist:
    - Docker fresh install over plain HTTP, including login and first dashboard load
    - One packaged binary install and first-run setup
-   - Manually install the attached Jellyfin plugin zip on `jellyfin/jellyfin:10.11.10`
-   - Verify connection test, dry-run event handling, enqueue, path translation, SSE completion handling, and containing-directory refresh
    - Upgrade from an existing `0.2.x` instance with data preserved
    - One successful encode, one skip, one intentional failure, and one notification test send
 6. Complete the Windows contributor follow-up on a real Windows machine:
@@ -33,8 +31,7 @@ Then complete the release-candidate preflight:
    - Note that broader utility and release recipes remain Unix-first unless documented otherwise.
 7. Commit the release-prep changes on `master`.
 8. Create the annotated tag `v<next-rc-version>` on the exact merged commit.
-9. Verify the `Release Smoke` workflow passes for Linux, Windows, macOS, Docker,
-   and the manually installed Jellyfin plugin artifact.
+9. Verify the `Release Smoke` workflow passes for Linux, Windows, macOS, and Docker.
 10. Soak the RC until the smoke checklist (step 5) has passed against the
     published RC artifacts and the `Release Smoke` workflow is green. There is
     no minimum wait. Do not start another major transcoding feature or promote
@@ -55,22 +52,7 @@ green.
    - Packaged binary first-run
    - Upgrade from the most recent supported stable or RC instance
    - Encode, skip, failure, and notification verification
-   - Install the Jellyfin plugin from the stable repository feed and repeat the
-     integration behavior checks against `jellyfin/jellyfin:10.11.10`
 6. Re-run the Windows contributor verification checklist if Windows parity changed after the last RC.
 7. Confirm release notes, docs, and hardware-support wording match the tested release state.
 8. Commit the stable release changes on `master`.
 9. Create the annotated tag `v<stable-version>` on the exact merged commit.
-
-Stable releases publish the Jellyfin plugin zip, MD5, SHA-256, and update:
-
-```text
-https://raw.githubusercontent.com/bybrooklyn/alchemist/jellyfin-plugin-repo/manifest.json
-```
-
-RC releases attach the same manually installable plugin assets but must not
-update the stable feed.
-
-The Jellyfin release archive is named
-`dev.bybrooklyn.alchemist_<plugin-version>.zip`; its MD5 and SHA-256 checksum
-files use the same base name.

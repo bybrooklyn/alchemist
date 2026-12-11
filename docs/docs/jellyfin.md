@@ -72,31 +72,6 @@ scan. By default, Alchemist does not move or rename your
 originals — Jellyfin keeps seeing both until you decide what
 to do with the sources.
 
-## Jellyfin plugin
-
-Alchemist also ships a Jellyfin plugin integration for tighter automation. The
-plugin uses a dedicated `jellyfin` API token instead of a full-access token. It
-can forward Jellyfin add/update events into Alchemist, listen for completed-job
-events, fetch job details, and ask Jellyfin to refresh only the containing
-directory after Alchemist finishes a file.
-
-The plugin path is intentionally conservative:
-
-- Dry-run mode is enabled by default so you can inspect paths before enqueueing.
-- Forward path translations map Jellyfin-visible paths to Alchemist-visible
-  filesystem paths.
-- Reverse path translations map Alchemist output paths back to Jellyfin-visible
-  paths for narrow refreshes.
-- The supported plugin target is Jellyfin `10.11.10`.
-- Stable plugin releases are published through
-  `https://raw.githubusercontent.com/bybrooklyn/alchemist/jellyfin-plugin-repo/manifest.json`.
-- Release candidates attach a manually installable plugin zip without changing
-  the stable repository feed.
-
-Add the stable manifest URL under **Dashboard → Plugins → Repositories**, then
-install Alchemist from Jellyfin's catalog. Keep dry-run mode enabled for the
-first events so path translations can be checked before enabling enqueue.
-
 ## Codec notes for Jellyfin clients
 
 Decoding support varies by client, OS, and browser. A short
@@ -121,13 +96,13 @@ is to reduce how often that live transcoder has to run by
 preparing files in a codec your clients can direct-play.
 
 **Does Alchemist need access to Jellyfin's API?**
-Not for the basic filesystem workflow. You can point Alchemist at the same
-directories Jellyfin scans and let Jellyfin pick up changes on its normal scan.
+No. Point Alchemist at the same directories Jellyfin scans and let Jellyfin
+pick up changes on its normal scan.
 
-The optional Jellyfin plugin does use API access. It should use an Alchemist
-token with `access_level: "jellyfin"` so it can enqueue files, listen for
-completed jobs, fetch job details, and trigger narrow Jellyfin refreshes without
-receiving full settings or engine-control access.
+**Is there a Jellyfin plugin?**
+Not any more. The Alchemist Jellyfin plugin was discontinued in 1.0 and is no
+longer built or published. Tokens with the `jellyfin` access level made by
+earlier versions are refused; revoke them under **Settings → API Tokens**.
 
 **Will Alchemist break Jellyfin's existing media?**
 Not by default. Originals are kept until you explicitly
