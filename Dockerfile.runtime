@@ -36,13 +36,13 @@ RUN apt-get update && \
 # bundles the Intel (VAAPI + QSV via oneVPL), AMD (VAAPI), and NVIDIA (NVENC) encoders
 # plus the matching runtime, so /dev/dri passthrough works. Pinned + checksum-verified.
 RUN set -e; \
-    JF_VERSION="7.1.4-3"; \
+    JF_VERSION="8.1.3-2"; \
     if [ "${TARGETARCH}" = "amd64" ]; then \
-      DEB="jellyfin-ffmpeg7_${JF_VERSION}-trixie_amd64.deb"; \
-      SHA256="8e30f9f7f3958c524bec8334540e4241145ad4300b328a08a55783c619187225"; \
+      DEB="jellyfin-ffmpeg8_${JF_VERSION}-trixie_amd64.deb"; \
+      SHA256="82bd7422530740af738891c54b548eadf9bb572ff875976eddbe231e6f02482b"; \
     elif [ "${TARGETARCH}" = "arm64" ]; then \
-      DEB="jellyfin-ffmpeg7_${JF_VERSION}-trixie_arm64.deb"; \
-      SHA256="a8fa3ec7cf8fbaf06bb4fdb768d4dd7798277fe4c4b66884c777dc7d575877fb"; \
+      DEB="jellyfin-ffmpeg8_${JF_VERSION}-trixie_arm64.deb"; \
+      SHA256="21e7f67d3fe70b4c757f8c5064f1317e2580a08b3b84460b7a79af0a99c1095f"; \
     else \
       echo "Unsupported architecture: ${TARGETARCH}" >&2; \
       exit 1; \
@@ -54,7 +54,10 @@ RUN set -e; \
     rm -f "${DEB}"; \
     rm -rf /var/lib/apt/lists/*; \
     ln -sf /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/local/bin/ffmpeg; \
-    ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe
+    ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe; \
+    /usr/local/bin/ffmpeg -hide_banner -version > /dev/null; \
+    /usr/local/bin/ffprobe -hide_banner -version > /dev/null; \
+    /usr/local/bin/ffmpeg -hide_banner -version | head -n 1
 
 COPY alchemist /usr/local/bin/alchemist
 COPY entrypoint.sh /app/entrypoint.sh
