@@ -84,6 +84,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- MCP tool `alchemist_plan_file`: a dry run of what Alchemist would do with a
+  file or folder (decision and reason, encoder, and for every audio and
+  subtitle track whether it is copied, converted, written as a sidecar, burned
+  in or dropped), without queueing anything. `alchemist plan` uses the same
+  code and now prints the per-track outcome too; `plan --json` gains
+  `audio_tracks`, `subtitle_tracks` and `filters` fields.
 - Settings → Transcode now shows the subtitle language filter (`keep_subtitle_languages`)
   and the "always keep forced subtitles" switch (`keep_forced_subtitles`) when
   subtitles are copied; both were config-only. The setup wizard explains what
