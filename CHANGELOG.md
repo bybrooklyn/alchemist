@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (build)
+
+- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
+  stable), so dependencies can move to releases that need newer Rust.
+
 ### Security
 
 - Rust dependencies updated within their semver ranges (204 crates). This
