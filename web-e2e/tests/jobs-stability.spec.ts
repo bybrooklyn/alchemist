@@ -354,3 +354,68 @@ test("add file submits the enqueue request and surfaces the response", async ({ 
   await expect.poll(() => postedPath).toBe("/media/manual-add.mkv");
   await expect(page.getByText("Enqueued /media/manual-add.mkv.").first()).toBeVisible();
 });
+
+test("a slow response for an earlier tab never replaces the current tab's rows", async ({ page }) => {
+  // P2-46: responses can arrive out of order. Switching Queued -> Failed
+  // while the Queued request is slow must not let it land over Failed.
+  const staleQueued: JobFixture = { ...queuedJob, id: 61, input_path: "/media/stale-queued.mkv" };
+  const currentFailed: JobFixture = {
+    ...queuedJob,
+    id: 62,
+    input_path: "/media/current-failed.mkv",
+    status: "failed",
+  };
+  let releaseQueued = () => {};
+  const queuedReleased = new Promise<void>((resolve) => {
+    releaseQueued = resolve;
+  });
+  const statusOf = (url: string) => new URL(url).searchParams.get("status");
+
+  await page.route("**/api/jobs/table**", async (route) => {
+    const status = statusOf(route.request().url());
+    if (status === "queued") {
+      await queuedReleased;
+      await fulfillJson(route, 200, [staleQueued]);
+    } else if (status === "failed,cancelled") {
+      await fulfillJson(route, 200, [currentFailed]);
+    } else {
+      await fulfillJson(route, 200, [staleQueued, currentFailed]);
+    }
+  });
+
+  await page.goto("/jobs");
+  await expect(page.getByTitle(staleQueued.input_path)).toBeVisible();
+  await expect(page.getByTitle(currentFailed.input_path)).toBeVisible();
+
+  const queuedRequest = page.waitForRequest((request) => statusOf(request.url()) === "queued");
+  await page.getByRole("button", { name: /^Queued$/ }).click();
+  await queuedRequest;
+  const failedTab = page.getByRole("button", { name: /^Failed$/ });
+  await failedTab.click();
+  await expect(failedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTitle(currentFailed.input_path)).toBeVisible();
+  await expect(page.getByTitle(staleQueued.input_path)).toHaveCount(0);
+
+  // Record whether the stale row ever renders, so a later poll that repairs
+  // the table cannot hide it.
+  await page.evaluate((stalePath) => {
+    const flagged = window as unknown as { staleRowRendered: boolean };
+    flagged.staleRowRendered = false;
+    new MutationObserver(() => {
+      if (document.querySelector(`tbody [title="${stalePath}"]`)) {
+        flagged.staleRowRendered = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }, staleQueued.input_path);
+
+  const staleResponse = page.waitForResponse((response) => statusOf(response.url()) === "queued");
+  releaseQueued();
+  await staleResponse;
+  // Give the page time to handle the late payload.
+  await page.waitForTimeout(300);
+
+  expect(await page.evaluate(() => (window as unknown as { staleRowRendered: boolean }).staleRowRendered)).toBe(false);
+  await expect(failedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTitle(currentFailed.input_path)).toBeVisible();
+  await expect(page.getByTitle(staleQueued.input_path)).toHaveCount(0);
+});

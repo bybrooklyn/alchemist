@@ -1449,6 +1449,14 @@ Each effect teardown calls `setAppShellInert(false)` + `lastFocusedRef.current?.
 
 ### [P2-46] Jobs list fetch has no ordering guard — a slow older response overwrites the newer view state
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `fetchJobs` takes a sequence
+number from `fetchSeqRef` and drops any response (or error) that a newer fetch has superseded;
+the refresh spinner is only cleared by the fetch that set it. Regression test (2026-12-10):
+`web-e2e/tests/jobs-stability.spec.ts` "a slow response for an earlier tab never replaces the
+current tab's rows" holds the Queued response, switches to Failed, then releases it, and uses a
+`MutationObserver` so the 5 s poll cannot hide a stale render. It fails without the sequence
+check.
+
 **Files:**
 - `web/src/components/JobManager.tsx:368–411` — `fetchJobs` closes over tab/sort/page/search at call time and unconditionally `setJobs(data)`; there is no sequence token or AbortController.
 - `web/src/components/JobManager.tsx:421–438` — the 5 s poll plus SSE-triggered throttled refreshes multiply concurrent in-flight requests across filter changes.
