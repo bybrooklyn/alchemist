@@ -289,7 +289,7 @@ fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "alchemist_enqueue_file",
             title: "Queue File",
-            description: "Add one media file to the queue. Alchemist analyzes it and decides whether to transcode, remux or skip it; check with alchemist_plan_file first.",
+            description: "Add one media file to the queue. Alchemist analyzes it and decides whether to transcode, remux or skip it; check with alchemist_plan_file first. After a successful encode the source is kept, replaced or deleted according to the server's file settings.",
             schema: || {
                 json!({
                     "type": "object",
@@ -612,7 +612,7 @@ impl ToolHost for ServerTools {
             "Write tools are off (set allow_writes = true under [mcp] in config.toml to turn them on), so these tools only read."
         };
         format!(
-            "Alchemist media transcoding server. Tools read engine, queue, job, scan, savings and settings state, and alchemist_plan_file shows what would happen to each audio and subtitle track of a file before it is queued. {writes} Source files are never modified by these tools."
+            "Alchemist media transcoding server. Tools read engine, queue, job, scan, savings and settings state, and alchemist_plan_file shows what would happen to each audio and subtitle track of a file before it is queued. {writes} Reading and planning never touch media files. A queued file is encoded under the server's file settings, which may replace or delete the source after a successful encode."
         )
     }
 

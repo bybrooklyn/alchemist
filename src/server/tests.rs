@@ -4618,3 +4618,97 @@ async fn mcp_endpoint_requires_a_bearer_token_json_and_same_origin()
     cleanup_paths(&[config_path, db_path]);
     Ok(())
 }
+
+#[tokio::test]
+async fn mcp_job_tools_run_against_the_queue() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let library = temp_path("alchemist_mcp_library", "dir");
+    std::fs::create_dir_all(&library)?;
+    let movie = library.join("movie.mkv");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_h264_with_subtitles.mkv"),
+        &movie,
+    )?;
+    let library_root = library.display().to_string();
+    let (state, app, config_path, db_path) = build_test_app(false, 8, move |config| {
+        config.mcp.allow_writes = true;
+        config.scanner.directories = vec![library_root];
+    })
+    .await?;
+    let full = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let read_only =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+    let ok = |result: &serde_json::Value| {
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"].clone()
+    };
+
+    let enqueued = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_enqueue_file",
+        json!({ "path": movie.display().to_string() }),
+    )
+    .await?);
+    assert_eq!(enqueued["enqueued"], true, "{enqueued}");
+
+    // Both token kinds can list jobs and read a job's detail.
+    let mut job_id = None;
+    for token in [&full, &read_only] {
+        let listed = ok(&mcp_tool(
+            &app,
+            token,
+            "alchemist_list_jobs",
+            json!({ "status": "queued" }),
+        )
+        .await?);
+        let jobs = listed
+            .get("result")
+            .or_else(|| listed.get("jobs"))
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(jobs.len(), 1, "{listed}");
+        job_id = jobs[0]["id"].as_i64();
+    }
+    let Some(id) = job_id else {
+        panic!("queued job has no id");
+    };
+    let detail = ok(&mcp_tool(
+        &app,
+        &read_only,
+        "alchemist_job_detail",
+        json!({ "id": id }),
+    )
+    .await?);
+    assert_eq!(detail["job"]["id"], id, "{detail}");
+
+    let priority = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_set_job_priority",
+        json!({ "id": id, "priority": 5 }),
+    )
+    .await?);
+    assert_eq!(priority["priority"], 5, "{priority}");
+
+    let cancelled = ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
+    let restarted = ok(&mcp_tool(&app, &full, "alchemist_restart_job", json!({ "id": id })).await?);
+    assert_eq!(restarted["status"], "queued", "{restarted}");
+
+    ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    ok(&mcp_tool(&app, &full, "alchemist_retry_failed_jobs", json!({})).await?);
+    let job = state.db.get_job_by_id(id).await?;
+    assert_eq!(job.map(|job| job.status), Some(JobState::Queued));
+
+    let scan = ok(&mcp_tool(&app, &full, "alchemist_start_scan", json!({})).await?);
+    assert!(scan.get("is_running").is_some(), "{scan}");
+
+    cleanup_paths(&[config_path, db_path, library]);
+    Ok(())
+}
