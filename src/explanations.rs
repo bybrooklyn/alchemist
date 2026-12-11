@@ -517,6 +517,14 @@ pub fn decision_from_legacy(action: &str, legacy_reason: &str) -> Explanation {
                 .cloned()
                 .unwrap_or_else(|| json!("metadata")),
         ),
+        "path_not_utf8" => Explanation::new(
+            ExplanationCategory::Decision,
+            "path_not_utf8",
+            "File name is not valid UTF-8",
+            "The file or folder name contains bytes that are not valid UTF-8, usually a name written in an older encoding such as Latin-1 or Shift JIS. Alchemist stores paths as text and cannot process this file, so it is listed here instead of being left out. The path shown has the unreadable bytes replaced with \u{FFFD}.",
+            Some("Rename the file or folder to a UTF-8 name (on Linux, for example with convmv), then rescan. The renamed file is added as a new job; this entry can be deleted.".to_string()),
+            legacy_reason,
+        ),
         "quality_below_threshold" => Explanation::new(
             ExplanationCategory::Decision,
             "quality_below_threshold",

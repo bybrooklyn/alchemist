@@ -27,6 +27,15 @@ const ENQUEUE_JOB_UPSERT_SQL: &str =
      updated_at = CURRENT_TIMESTAMP
      WHERE mtime_hash != excluded.mtime_hash OR output_path != excluded.output_path";
 
+/// Records a file that cannot be processed (P2-63) as a skipped job. `DO
+/// NOTHING` on any conflict: its lossy display path can equal a real file's
+/// path, and that file's row must not be touched, nor fail the batch. Bind
+/// order: `(input_path, output_path, mtime_hash, source_device)`.
+const RECORD_SKIPPED_PATH_SQL: &str =
+    "INSERT INTO jobs (input_path, output_path, status, mtime_hash, source_device, updated_at)
+     VALUES (?, ?, 'skipped', ?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT DO NOTHING";
+
 /// Maximum job ids bound into a single `IN (...)` clause.
 ///
 /// SQLite's `SQLITE_MAX_VARIABLE_NUMBER` defaults to 32766, and exceeding it
@@ -108,6 +117,30 @@ impl Db {
         let mut tx = self.pool.begin().await?;
         let mut changed: u64 = 0;
         for job in jobs {
+            if let Some(reason) = job.skip_reason.as_deref() {
+                let result = sqlx::query(RECORD_SKIPPED_PATH_SQL)
+                    .bind(&job.input_path)
+                    .bind(&job.output_path)
+                    .bind(&job.mtime_hash)
+                    .bind(&job.source_device)
+                    .execute(&mut *tx)
+                    .await?;
+                if result.rows_affected() > 0 {
+                    let explanation = decision_from_legacy("skip", reason);
+                    sqlx::query(
+                        "INSERT INTO decisions (job_id, action, reason, reason_code, reason_payload_json)
+                         VALUES (?, 'skip', ?, ?, ?)",
+                    )
+                    .bind(result.last_insert_rowid())
+                    .bind(&explanation.legacy_reason)
+                    .bind(&explanation.code)
+                    .bind(explanation_to_json(&explanation))
+                    .execute(&mut *tx)
+                    .await?;
+                    changed += result.rows_affected();
+                }
+                continue;
+            }
             let result = sqlx::query(ENQUEUE_JOB_UPSERT_SQL)
                 .bind(&job.input_path)
                 .bind(&job.output_path)
@@ -2234,6 +2267,62 @@ mod tests {
 
         let jobs = db.get_jobs_needing_health_check().await?;
         assert!(jobs.is_empty());
+
+        drop(db);
+        let _ = std::fs::remove_file(db_path);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn skipped_path_rows_never_touch_existing_jobs_or_fail_the_batch()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        // P2-63: a lossy display path can equal a real file's path, and two
+        // non-UTF-8 names can share one lossy path.
+        let mut db_path = std::env::temp_dir();
+        let token: u64 = rand::random();
+        db_path.push(format!("alchemist_skipped_path_batch_{}.db", token));
+        let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+
+        let row = |input: &str, skip_reason: Option<&str>| PreparedEnqueue {
+            input_path: input.to_string(),
+            output_path: format!("{input}.out.mkv"),
+            mtime_hash: "1.000000000".to_string(),
+            source_device: None,
+            skip_reason: skip_reason.map(str::to_string),
+        };
+        let lossy = "/media/caf\u{FFFD}.mkv";
+        assert_eq!(db.enqueue_jobs_batch(&[row(lossy, None)]).await?, 1);
+        let real = db
+            .get_job_by_input_path(lossy)
+            .await?
+            .ok_or_else(|| std::io::Error::other("missing real job"))?;
+
+        let changed = db
+            .enqueue_jobs_batch(&[
+                row(lossy, Some("path_not_utf8")),
+                row("/media/other\u{FFFD}.mkv", Some("path_not_utf8")),
+                row("/media/other\u{FFFD}.mkv", Some("path_not_utf8")),
+                row("/media/next.mkv", None),
+            ])
+            .await?;
+        assert_eq!(changed, 2, "one skipped row and one queued row");
+
+        let after = db
+            .get_job_by_input_path(lossy)
+            .await?
+            .ok_or_else(|| std::io::Error::other("missing real job"))?;
+        assert_eq!(after.id, real.id);
+        assert_eq!(after.status, JobState::Queued);
+        assert!(db.get_job_decision_explanation(real.id).await?.is_none());
+
+        let skipped = db.get_jobs_by_status(JobState::Skipped).await?;
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].input_path, "/media/other\u{FFFD}.mkv");
+        let explanation = db
+            .get_job_decision_explanation(skipped[0].id)
+            .await?
+            .ok_or_else(|| std::io::Error::other("missing decision"))?;
+        assert_eq!(explanation.code, "path_not_utf8");
 
         drop(db);
         let _ = std::fs::remove_file(db_path);

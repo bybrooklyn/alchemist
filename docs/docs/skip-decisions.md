@@ -74,6 +74,17 @@ bitrate. Cannot make a valid transcoding decision.
 
 **Action:** Check if the file is corrupt using Library Doctor.
 
+### path_not_utf8
+
+The file or folder name is not valid UTF-8 (often a name in
+an older encoding such as Latin-1). Alchemist stores paths
+as text, so it cannot process the file; it is listed as
+skipped, with the unreadable bytes shown as `�`, instead of
+being left out of the library.
+
+**Action:** Rename the file or folder to a UTF-8 name, then
+rescan. The renamed file is added as a new job.
+
 ## Why a high skip rate is fine
 
 A high skip rate means files are already efficiently

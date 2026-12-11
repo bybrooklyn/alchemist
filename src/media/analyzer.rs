@@ -27,7 +27,9 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
 // v3: metadata carries `video_end_gap_secs` (tail probe).
 // v4: the gap is measured against the audio, not the container duration, and
 //     metadata carries `video_end_secs` (P2-72).
-const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v4";
+// v5: metadata carries `video_stream_index`, the video stream the encode maps
+//     (P2-57). Older entries would decode without it.
+const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v5";
 static FFPROBE_VERSION_MARKER: OnceCell<String> = OnceCell::const_new();
 
 async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output> {
@@ -461,7 +463,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                     AlchemistError::Analyzer(format!("Failed to parse ffprobe JSON: {}", e))
                 })?;
 
-            let video_stream = select_video_stream(&metadata.streams)
+            let (video_stream_index, video_stream) = select_video_stream(&metadata.streams)
                 .ok_or_else(|| AlchemistError::Analyzer("No video stream found".to_string()))?;
 
             let audio_stream = metadata.streams.iter().find(|s| s.codec_type == "audio");
@@ -608,6 +610,7 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 original_language: None,
                 video_end_gap_secs: video_end.gap_secs,
                 video_end_secs: video_end.end_secs,
+                video_stream_index: Some(video_stream_index),
             };
 
             let analysis_report = build_analyzer_report(
@@ -1388,12 +1391,20 @@ fn warning_label(warning: &AnalysisWarning) -> AnalyzerLabel {
     }
 }
 
-fn select_video_stream(streams: &[Stream]) -> Option<&Stream> {
-    let mut best: Option<&Stream> = None;
+/// Picks the feature video: default-flagged first, then the largest picture,
+/// never cover art. Returns it with its position among the file's video
+/// streams, cover art included, which is the `N` of FFmpeg's `0:v:N`. The
+/// encode maps that stream, so it transcodes the stream analyzed here (P2-57).
+fn select_video_stream(streams: &[Stream]) -> Option<(usize, &Stream)> {
+    let mut best: Option<(usize, &Stream)> = None;
     let mut best_pixels = 0u64;
     let mut best_is_default = false;
 
-    for stream in streams.iter().filter(|s| s.codec_type == "video") {
+    for (video_index, stream) in streams
+        .iter()
+        .filter(|s| s.codec_type == "video")
+        .enumerate()
+    {
         // Embedded cover art is a video stream but never the feature (P2-57).
         if stream
             .disposition
@@ -1418,7 +1429,7 @@ fn select_video_stream(streams: &[Stream]) -> Option<&Stream> {
             || (is_default && !best_is_default)
             || (is_default == best_is_default && pixels > best_pixels)
         {
-            best = Some(stream);
+            best = Some((video_index, stream));
             best_pixels = pixels;
             best_is_default = is_default;
         }
@@ -1489,6 +1500,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         }
     }
 
@@ -1614,10 +1626,12 @@ mod tests {
         if let Some(object) = value.as_object_mut() {
             object.remove("video_end_gap_secs");
             object.remove("video_end_secs");
+            object.remove("video_stream_index");
         }
         let parsed: MediaMetadata = serde_json::from_value(value)?;
         assert_eq!(parsed.video_end_gap_secs, None);
         assert_eq!(parsed.video_end_secs, None);
+        assert_eq!(parsed.video_stream_index, None);
         Ok(())
     }
 
@@ -2106,7 +2120,7 @@ mod tests {
         ));
 
         let video_stream = match select_video_stream(&metadata.streams) {
-            Some(stream) => stream,
+            Some((_, stream)) => stream,
             None => panic!("video stream should still be selected"),
         };
         assert_eq!(video_stream.codec_name.as_deref(), Some("h264"));
@@ -2176,9 +2190,10 @@ mod tests {
 
         let streams = vec![cover, feature];
         let selected = select_video_stream(&streams);
+        // Index 1: the cover still counts as video stream 0 for `0:v:N`.
         assert_eq!(
-            selected.map(|s| s.codec_name.as_deref()),
-            Some(Some("h264"))
+            selected.map(|(index, s)| (index, s.codec_name.as_deref())),
+            Some((1, Some("h264")))
         );
 
         let audio_only = vec![stream("audio", "mp3")];

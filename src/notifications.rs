@@ -4,6 +4,7 @@ use crate::explanations::Explanation;
 use chrono::Timelike;
 use lettre::message::{Mailbox, Message, SinglePart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use reqwest::{Client, Url, redirect::Policy};
 use serde::Deserialize;
@@ -23,6 +24,12 @@ pub struct NotificationManager {
     db: Db,
     config: Arc<RwLock<Config>>,
     daily_summary_last_sent: Arc<Mutex<Option<String>>>,
+    /// Test-only answers for host lookups, keyed by lowercase host name, so
+    /// a test can give a name the address set it needs (public and private
+    /// addresses mixed, or a loopback listener behind a name that does not
+    /// resolve anywhere else).
+    #[cfg(test)]
+    dns_overrides: std::collections::HashMap<String, Vec<IpAddr>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,16 +198,38 @@ impl NotificationManager {
             db,
             config,
             daily_summary_last_sent: Arc::new(Mutex::new(None)),
+            #[cfg(test)]
+            dns_overrides: std::collections::HashMap::new(),
         }
     }
 
-    /// Resolve `host:port` and return an IP that is permitted to be contacted
-    /// under the current `allow_local_notifications` setting. Enforces the SSRF
-    /// guard: loopback/private/link-local/metadata destinations are rejected
-    /// (and `localhost` refused before resolution) unless local notifications
-    /// are explicitly allowed. Shared by the HTTP client builder and the SMTP
-    /// email path so every outbound target is validated the same way.
-    async fn resolve_allowed_ip(&self, host: &str, port: u16) -> NotificationResult<IpAddr> {
+    #[cfg(test)]
+    fn with_dns_override(mut self, host: &str, ips: Vec<IpAddr>) -> Self {
+        self.dns_overrides.insert(host.to_ascii_lowercase(), ips);
+        self
+    }
+
+    /// Resolve `host:port` to its addresses, within 3 seconds.
+    async fn lookup_host_ips(&self, host: &str, port: u16) -> NotificationResult<Vec<IpAddr>> {
+        #[cfg(test)]
+        if let Some(ips) = self.dns_overrides.get(&host.to_ascii_lowercase()) {
+            return Ok(ips.clone());
+        }
+        let addr = format!("{}:{}", host, port);
+        let addrs = tokio::time::timeout(Duration::from_secs(3), lookup_host(&addr)).await??;
+        Ok(addrs.map(|addr| addr.ip()).collect())
+    }
+
+    /// Resolve `host:port` once and return the addresses that may be
+    /// contacted under the current `allow_local_notifications` setting. This
+    /// is the SSRF guard: `localhost` is refused before resolution, and a
+    /// host with any loopback/private/link-local/metadata address is refused
+    /// (see [`check_resolved_ips`]) unless local notifications are allowed.
+    /// Callers must connect only to the returned addresses, never resolve
+    /// the host again: a second lookup can return other addresses (P2-67).
+    /// Shared by the HTTP client builder and the SMTP email path so every
+    /// outbound target is validated the same way.
+    async fn resolve_allowed_ips(&self, host: &str, port: u16) -> NotificationResult<Vec<IpAddr>> {
         let allow_local = self
             .config
             .read()
@@ -212,20 +241,7 @@ impl NotificationManager {
             return Err("localhost is not allowed as a notification endpoint".into());
         }
 
-        let addr = format!("{}:{}", host, port);
-        let ips = tokio::time::timeout(Duration::from_secs(3), lookup_host(&addr)).await??;
-
-        if allow_local {
-            ips.into_iter()
-                .map(|a| a.ip())
-                .next()
-                .ok_or_else(|| "no IP address found for notification endpoint".into())
-        } else {
-            ips.into_iter()
-                .map(|a| a.ip())
-                .find(|ip| !is_private_ip(*ip))
-                .ok_or_else(|| "no public IP address found for notification endpoint".into())
-        }
+        check_resolved_ips(self.lookup_host_ips(host, port).await?, allow_local)
     }
 
     /// Build an HTTP client with SSRF protections: DNS resolution timeout,
@@ -239,12 +255,17 @@ impl NotificationManager {
                 .ok_or("notification endpoint host is missing")?;
             let port = url.port_or_known_default().ok_or("invalid port")?;
 
-            let target_ip = self.resolve_allowed_ip(host, port).await?;
+            let target_addrs = self
+                .resolve_allowed_ips(host, port)
+                .await?
+                .into_iter()
+                .map(|ip| std::net::SocketAddr::new(ip, port))
+                .collect::<Vec<_>>();
 
             Ok(Client::builder()
                 .timeout(Duration::from_secs(10))
                 .redirect(Policy::none())
-                .resolve(host, std::net::SocketAddr::new(target_ip, port))
+                .resolve_to_addrs(host, &target_addrs)
                 .build()?)
         } else {
             Ok(Client::builder()
@@ -932,49 +953,45 @@ impl NotificationManager {
         decision_explanation: Option<&Explanation>,
         failure_explanation: Option<&Explanation>,
     ) -> NotificationResult<()> {
+        let message_text = self.message_for_event(event, decision_explanation, failure_explanation);
+        self.send_email_message(target, "Alchemist Notification", message_text)
+            .await
+    }
+
+    /// Send a plain-text email to an email target. SMTP targets bypass
+    /// `build_safe_client`, so this applies the same SSRF / allow_local
+    /// guard to smtp_host:smtp_port and connects only to an address that
+    /// passed it. Shared by event notifications and the daily summary.
+    async fn send_email_message(
+        &self,
+        target: &NotificationTarget,
+        subject: &str,
+        body: String,
+    ) -> NotificationResult<()> {
         let config = parse_target_config::<EmailConfig>(target)?;
 
-        // SMTP targets bypass build_safe_client, so apply the same SSRF /
-        // allow_local guard to the user-supplied smtp_host:smtp_port before
-        // connecting.
-        self.resolve_allowed_ip(&config.smtp_host, config.smtp_port)
+        let checked_ips = self
+            .resolve_allowed_ips(&config.smtp_host, config.smtp_port)
             .await?;
-
-        let message_text = self.message_for_event(event, decision_explanation, failure_explanation);
+        // Every address passed the guard. Connect to the first one, the
+        // resolver's preferred address; lettre is given the IP, so it does
+        // not resolve the host again.
+        let ip = *checked_ips
+            .first()
+            .ok_or("no IP address found for notification endpoint")?;
 
         let from: Mailbox = config.from_address.parse()?;
-        let mut builder = Message::builder()
-            .from(from)
-            .subject("Alchemist Notification");
+        let mut builder = Message::builder().from(from).subject(subject);
         for address in &config.to_addresses {
             builder = builder.to(address.parse::<Mailbox>()?);
         }
-
         let email = builder.singlepart(
             SinglePart::builder()
                 .header(ContentType::TEXT_PLAIN)
-                .body(message_text),
+                .body(body),
         )?;
 
-        let security = config
-            .security
-            .as_deref()
-            .unwrap_or("starttls")
-            .to_ascii_lowercase();
-
-        let mut transport = match security.as_str() {
-            "tls" | "smtps" => AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)?,
-            "none" => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&config.smtp_host),
-            _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&config.smtp_host)?,
-        }
-        .port(config.smtp_port);
-
-        if let (Some(username), Some(password)) = (config.username.clone(), config.password.clone())
-        {
-            transport = transport.credentials(Credentials::new(username, password));
-        }
-
-        transport.build().send(email).await?;
+        smtp_transport(&config, ip)?.send(email).await?;
         Ok(())
     }
 
@@ -1087,46 +1104,8 @@ impl NotificationManager {
                     .error_for_status()?;
             }
             "email" => {
-                let config = parse_target_config::<EmailConfig>(target)?;
-
-                // SMTP targets bypass build_safe_client, so apply the same SSRF
-                // / allow_local guard to smtp_host:smtp_port before connecting.
-                self.resolve_allowed_ip(&config.smtp_host, config.smtp_port)
+                self.send_email_message(target, "Alchemist Daily Summary", message)
                     .await?;
-
-                let from: Mailbox = config.from_address.parse()?;
-                let mut builder = Message::builder()
-                    .from(from)
-                    .subject("Alchemist Daily Summary");
-                for address in &config.to_addresses {
-                    builder = builder.to(address.parse::<Mailbox>()?);
-                }
-                let email = builder.singlepart(
-                    SinglePart::builder()
-                        .header(ContentType::TEXT_PLAIN)
-                        .body(message),
-                )?;
-                let security = config
-                    .security
-                    .as_deref()
-                    .unwrap_or("starttls")
-                    .to_ascii_lowercase();
-                let mut transport = match security.as_str() {
-                    "tls" | "smtps" => {
-                        AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)?
-                    }
-                    "none" => {
-                        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&config.smtp_host)
-                    }
-                    _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&config.smtp_host)?,
-                }
-                .port(config.smtp_port);
-                if let (Some(username), Some(password)) =
-                    (config.username.clone(), config.password.clone())
-                {
-                    transport = transport.credentials(Credentials::new(username, password));
-                }
-                transport.build().send(email).await?;
             }
             _ => {}
         }
@@ -1143,6 +1122,53 @@ fn delay_until_next_minute_boundary(now: chrono::DateTime<chrono::Local>) -> Dur
             .unwrap_or_else(|| Duration::from_millis(1));
     }
     delay
+}
+
+/// Check every address a notification host resolved to. With `allow_local`
+/// off, the host is refused if any of its addresses is private or local, as
+/// `validate_notification_url` does when a target is saved: a host with one
+/// public and one internal record must not get through on the public one
+/// (P2-67). The returned addresses are the only ones a sender may use.
+fn check_resolved_ips(ips: Vec<IpAddr>, allow_local: bool) -> NotificationResult<Vec<IpAddr>> {
+    if ips.is_empty() {
+        return Err("no IP address found for notification endpoint".into());
+    }
+    if !allow_local && ips.iter().any(|ip| is_private_ip(*ip)) {
+        return Err(
+            "notification endpoint resolves to a private or local address \
+                    (enable allow_local_notifications to send to it)"
+                .into(),
+        );
+    }
+    Ok(ips)
+}
+
+/// The SMTP transport for an email target, connecting to `ip` (an address
+/// that passed [`check_resolved_ips`]) instead of resolving `smtp_host`
+/// again. TLS still names and verifies `smtp_host`: the certificate must be
+/// valid for the host name, exactly as with lettre's `relay` (implicit TLS)
+/// and `starttls_relay` (STARTTLS required, never opportunistic) builders.
+fn smtp_transport(
+    config: &EmailConfig,
+    ip: IpAddr,
+) -> NotificationResult<AsyncSmtpTransport<Tokio1Executor>> {
+    let security = config
+        .security
+        .as_deref()
+        .unwrap_or("starttls")
+        .to_ascii_lowercase();
+    let tls = match security.as_str() {
+        "tls" | "smtps" => Tls::Wrapper(TlsParameters::new(config.smtp_host.clone())?),
+        "none" => Tls::None,
+        _ => Tls::Required(TlsParameters::new(config.smtp_host.clone())?),
+    };
+    let mut builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(ip.to_string())
+        .port(config.smtp_port)
+        .tls(tls);
+    if let (Some(username), Some(password)) = (config.username.clone(), config.password.clone()) {
+        builder = builder.credentials(Credentials::new(username, password));
+    }
+    Ok(builder.build())
 }
 
 fn is_private_ip(ip: IpAddr) -> bool {
@@ -1208,6 +1234,298 @@ mod tests {
         Ok(())
     }
 
+    /// A manager over a fresh temporary database. The caller removes the
+    /// returned path.
+    async fn test_manager(
+        allow_local: bool,
+    ) -> NotificationResult<(NotificationManager, std::path::PathBuf)> {
+        let mut db_path = std::env::temp_dir();
+        db_path.push(format!(
+            "alchemist_notifications_test_{}.db",
+            rand::random::<u64>()
+        ));
+        let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+        let mut config = crate::config::Config::default();
+        config.notifications.allow_local_notifications = allow_local;
+        Ok((
+            NotificationManager::new(db, Arc::new(RwLock::new(config))),
+            db_path,
+        ))
+    }
+
+    fn email_target(smtp_host: &str, smtp_port: u16, security: &str) -> NotificationTarget {
+        NotificationTarget {
+            id: 0,
+            name: "email".to_string(),
+            target_type: "email".to_string(),
+            config_json: serde_json::json!({
+                "smtp_host": smtp_host,
+                "smtp_port": smtp_port,
+                "from_address": "alchemist@example.com",
+                "to_addresses": ["ops@example.com"],
+                "security": security
+            })
+            .to_string(),
+            events: "[]".to_string(),
+            enabled: true,
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum SmtpRecorderMode {
+        /// Speak plain SMTP and accept the message.
+        Plain,
+        /// Offer STARTTLS, then record the TLS ClientHello that follows.
+        StartTls,
+        /// Record the TLS ClientHello sent straight after connecting.
+        ImplicitTls,
+    }
+
+    /// A loopback SMTP server for a single connection. It returns every byte
+    /// it read: the SMTP lines, then, in the TLS modes, the raw ClientHello
+    /// record (after which it hangs up, so the client's handshake fails).
+    /// If nothing connects within 5 seconds it returns what it has. `None`
+    /// where the sandbox denies loopback sockets (the caller skips its test).
+    async fn spawn_smtp_recorder(
+        mode: SmtpRecorderMode,
+    ) -> NotificationResult<Option<(std::net::SocketAddr, tokio::task::JoinHandle<Vec<u8>>)>> {
+        use tokio::io::AsyncBufReadExt;
+
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(listener) => listener,
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        let addr = listener.local_addr()?;
+        let handle = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            let Ok(Ok((socket, _))) =
+                tokio::time::timeout(Duration::from_secs(5), listener.accept()).await
+            else {
+                return seen;
+            };
+            let mut socket = tokio::io::BufReader::new(socket);
+
+            async fn read_tls_record(
+                socket: &mut tokio::io::BufReader<tokio::net::TcpStream>,
+                seen: &mut Vec<u8>,
+            ) {
+                let mut header = [0u8; 5];
+                if socket.read_exact(&mut header).await.is_err() {
+                    return;
+                }
+                seen.extend_from_slice(&header);
+                let mut body = vec![0u8; usize::from(u16::from_be_bytes([header[3], header[4]]))];
+                if socket.read_exact(&mut body).await.is_ok() {
+                    seen.extend_from_slice(&body);
+                }
+            }
+
+            if matches!(mode, SmtpRecorderMode::ImplicitTls) {
+                read_tls_record(&mut socket, &mut seen).await;
+                return seen;
+            }
+
+            if socket
+                .get_mut()
+                .write_all(b"220 mail.invalid ESMTP\r\n")
+                .await
+                .is_err()
+            {
+                return seen;
+            }
+            let mut in_data = false;
+            loop {
+                let mut line = String::new();
+                match socket.read_line(&mut line).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                seen.extend_from_slice(line.as_bytes());
+                let reply: &[u8] = if in_data {
+                    if line != ".\r\n" {
+                        continue;
+                    }
+                    in_data = false;
+                    b"250 queued\r\n"
+                } else {
+                    let command = line.to_ascii_uppercase();
+                    if command.starts_with("EHLO") {
+                        if matches!(mode, SmtpRecorderMode::StartTls) {
+                            b"250-mail.invalid\r\n250 STARTTLS\r\n"
+                        } else {
+                            b"250 mail.invalid\r\n"
+                        }
+                    } else if command.starts_with("STARTTLS") {
+                        if socket.get_mut().write_all(b"220 ready\r\n").await.is_ok() {
+                            read_tls_record(&mut socket, &mut seen).await;
+                        }
+                        return seen;
+                    } else if command.starts_with("DATA") {
+                        in_data = true;
+                        b"354 go ahead\r\n"
+                    } else if command.starts_with("QUIT") {
+                        let _ = socket.get_mut().write_all(b"221 bye\r\n").await;
+                        break;
+                    } else {
+                        b"250 ok\r\n"
+                    }
+                };
+                if socket.get_mut().write_all(reply).await.is_err() {
+                    break;
+                }
+            }
+            seen
+        });
+        Ok(Some((addr, handle)))
+    }
+
+    fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+    }
+
+    #[tokio::test]
+    async fn email_connects_to_the_checked_address_not_a_new_lookup() -> NotificationResult<()> {
+        // P2-67: lettre used to resolve smtp_host again and try every
+        // address it got. `mail.invalid` resolves only through the guard's
+        // lookup here, so the message arrives only if the connection goes to
+        // the address the guard checked.
+        let Some((addr, recorder)) = spawn_smtp_recorder(SmtpRecorderMode::Plain).await? else {
+            return Ok(());
+        };
+        let (manager, db_path) = test_manager(true).await?;
+        let manager = manager.with_dns_override("mail.invalid", vec![addr.ip()]);
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            manager.send_test(&email_target("mail.invalid", addr.port(), "none")),
+        )
+        .await?;
+        let transcript = String::from_utf8_lossy(&recorder.await?).to_string();
+
+        drop(manager);
+        let _ = std::fs::remove_file(db_path);
+        if let Err(err) = result {
+            panic!("email send failed: {err}; server saw: {transcript}");
+        }
+        assert!(transcript.contains("MAIL FROM:<alchemist@example.com>"));
+        assert!(transcript.contains("RCPT TO:<ops@example.com>"));
+        assert!(transcript.contains("Alchemist Notification"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn email_to_a_host_with_any_private_address_is_refused_before_connecting()
+    -> NotificationResult<()> {
+        // P2-67: one public and one internal record used to pass the guard
+        // on the public address, and lettre then fell through to the
+        // internal one.
+        let Some((addr, recorder)) = spawn_smtp_recorder(SmtpRecorderMode::Plain).await? else {
+            return Ok(());
+        };
+        let (manager, db_path) = test_manager(false).await?;
+        let public: IpAddr = "203.0.113.5".parse()?;
+        let manager = manager.with_dns_override("mixed.invalid", vec![public, addr.ip()]);
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            manager.send_test(&email_target("mixed.invalid", addr.port(), "none")),
+        )
+        .await?;
+        let transcript = recorder.await?;
+
+        drop(manager);
+        let _ = std::fs::remove_file(db_path);
+        let Err(err) = result else {
+            panic!("an SMTP host with a private address must be refused");
+        };
+        assert!(
+            err.to_string().contains("private or local address"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            transcript.is_empty(),
+            "nothing may connect to the private address"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn email_over_implicit_tls_verifies_the_host_name_not_the_ip() -> NotificationResult<()> {
+        // The connection goes to the checked IP, but TLS must still name
+        // and verify smtp_host: its SNI carries the host name.
+        let Some((addr, recorder)) = spawn_smtp_recorder(SmtpRecorderMode::ImplicitTls).await?
+        else {
+            return Ok(());
+        };
+        let (manager, db_path) = test_manager(true).await?;
+        let manager = manager.with_dns_override("mail.invalid", vec![addr.ip()]);
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            manager.send_test(&email_target("mail.invalid", addr.port(), "tls")),
+        )
+        .await?;
+        let client_hello = recorder.await?;
+
+        drop(manager);
+        let _ = std::fs::remove_file(db_path);
+        assert!(result.is_err(), "the recorder never completes a handshake");
+        assert_eq!(
+            client_hello.first(),
+            Some(&0x16),
+            "expected a TLS handshake"
+        );
+        assert!(
+            contains_bytes(&client_hello, b"mail.invalid"),
+            "the ClientHello must name smtp_host"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn email_over_starttls_verifies_the_host_name_not_the_ip() -> NotificationResult<()> {
+        let Some((addr, recorder)) = spawn_smtp_recorder(SmtpRecorderMode::StartTls).await? else {
+            return Ok(());
+        };
+        let (manager, db_path) = test_manager(true).await?;
+        let manager = manager.with_dns_override("mail.invalid", vec![addr.ip()]);
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            manager.send_test(&email_target("mail.invalid", addr.port(), "starttls")),
+        )
+        .await?;
+        let seen = recorder.await?;
+
+        drop(manager);
+        let _ = std::fs::remove_file(db_path);
+        assert!(result.is_err(), "the recorder never completes a handshake");
+        let Some(start) = seen
+            .windows(b"STARTTLS\r\n".len())
+            .position(|window| window == b"STARTTLS\r\n")
+        else {
+            panic!(
+                "the client never asked for STARTTLS: {}",
+                String::from_utf8_lossy(&seen)
+            );
+        };
+        let client_hello = &seen[start + b"STARTTLS\r\n".len()..];
+        assert_eq!(
+            client_hello.first(),
+            Some(&0x16),
+            "expected a TLS handshake"
+        );
+        assert!(
+            contains_bytes(client_hello, b"mail.invalid"),
+            "the ClientHello must name smtp_host"
+        );
+        Ok(())
+    }
+
     #[test]
     fn quiet_hours_detect_overnight_window() {
         let mut config = crate::config::Config::default();
@@ -1256,6 +1574,33 @@ mod tests {
         // A mapped public address must still be allowed.
         let public: IpAddr = "::ffff:8.8.8.8".parse()?;
         assert!(!is_private_ip(public), "mapped public IP must stay public");
+        Ok(())
+    }
+
+    #[test]
+    fn resolved_address_check_refuses_a_host_with_any_private_address()
+    -> std::result::Result<(), std::net::AddrParseError> {
+        let public: IpAddr = "203.0.113.5".parse()?;
+        let public_v6: IpAddr = "2001:db8::5".parse()?;
+        for private in ["127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fd00::1"] {
+            let private: IpAddr = private.parse()?;
+            for set in [vec![public, private], vec![private, public]] {
+                assert!(
+                    check_resolved_ips(set.clone(), false).is_err(),
+                    "{set:?} must be refused without allow_local_notifications"
+                );
+                assert_eq!(
+                    check_resolved_ips(set.clone(), true).ok(),
+                    Some(set),
+                    "allow_local_notifications keeps every address"
+                );
+            }
+        }
+        assert_eq!(
+            check_resolved_ips(vec![public, public_v6], false).ok(),
+            Some(vec![public, public_v6])
+        );
+        assert!(check_resolved_ips(Vec::new(), true).is_err());
         Ok(())
     }
 

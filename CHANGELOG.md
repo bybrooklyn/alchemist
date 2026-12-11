@@ -4,6 +4,33 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (build)
+
+- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
+  stable), so dependencies can move to releases that need newer Rust.
+- walkdir 3: library scans open each directory relative to its parent's
+  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
+  make the scan fail or follow the link. Symlink handling is unchanged (a
+  symlinked library root is followed, symlinked folders inside it are not).
+- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
+  not use; default config and data paths are unchanged).
+- argon2 0.6. Existing password hashes keep working (a test verifies a hash
+  made by 0.5), and new hashes use the same argon2id parameters.
+- notify 9 for the folder watcher (Linux inotify gets rename and large
+  recursive-watch fixes; the events Alchemist reacts to are unchanged).
+- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
+  reports an error instead of failing later on a platform sysinfo cannot read;
+  the free-space check treats that case as "unknown", as it already does for
+  other failures.
+- sqlx 0.9. Existing databases keep working: databases whose migrations were
+  recorded by sqlx 0.8 open and migrate without checksum errors. Database
+  backups now pass the target path to SQLite as a bound parameter instead of
+  splicing it into the statement.
+- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
+  they animate out; layout and drag code loads on demand).
+- The frontend typecheck runs on TypeScript 7 (the native compiler).
+  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
+
 ### Security
 
 - The bundled SQLite is now 3.54.1 (libsqlite3-sys 0.39.1). Earlier versions
@@ -74,33 +101,32 @@ All notable changes to this project will be documented in this file.
   every 30 seconds, which catches expired sessions. A stream whose credential
   cannot be checked three times in a row (database errors) ends too. Clients
   reconnect and authenticate again, as the web UI already does.
+- Email notifications now connect only to an SMTP address that passed the
+  private-network check. The SMTP host was checked, but the mail library then
+  looked the name up again and tried every address it got, so a host with
+  one public and one internal record (for example `127.0.0.1` or
+  `169.254.169.254`) passed the check on the public one and could then reach
+  the internal one, with the SMTP login. The host is now looked up once, and
+  with `allow_local_notifications` off it is refused if any of its addresses
+  is private or local (as saving an HTTP target already did). The mail is
+  sent to the first address, the one the system resolver prefers; TLS still
+  checks the certificate against the host name. HTTP targets
+  already connected only to a checked address; at send time they now get the
+  same any-private-address rule.
+- `[system] https_only = true` now sends the HSTS header it was documented to
+  send (`Strict-Transport-Security: max-age=31536000`, without
+  `includeSubDomains`). Nothing read the setting before, so a site served over
+  HTTPS with it on got no HSTS, and a first visit or a typed `http://` address
+  could be downgraded. It is still off by default: once a browser has seen the
+  header over HTTPS it refuses plain HTTP to that host name for a year. A saved
+  change applies from the next request. The setting does not mark the session
+  cookie `Secure`; `ALCHEMIST_COOKIE_SECURE=true` still does that.
 
-### Changed (build)
+### Changed (Docker)
 
-- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
-  stable), so dependencies can move to releases that need newer Rust.
-- walkdir 3: library scans open each directory relative to its parent's
-  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
-  make the scan fail or follow the link. Symlink handling is unchanged (a
-  symlinked library root is followed, symlinked folders inside it are not).
-- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
-  not use; default config and data paths are unchanged).
-- argon2 0.6. Existing password hashes keep working (a test verifies a hash
-  made by 0.5), and new hashes use the same argon2id parameters.
-- notify 9 for the folder watcher (Linux inotify gets rename and large
-  recursive-watch fixes; the events Alchemist reacts to are unchanged).
-- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
-  reports an error instead of failing later on a platform sysinfo cannot read;
-  the free-space check treats that case as "unknown", as it already does for
-  other failures.
-- sqlx 0.9. Existing databases keep working: databases whose migrations were
-  recorded by sqlx 0.8 open and migrate without checksum errors. Database
-  backups now pass the target path to SQLite as a bound parameter instead of
-  splicing it into the statement.
-- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
-  they animate out; layout and drag code loads on demand).
-- The frontend typecheck runs on TypeScript 7 (the native compiler).
-  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
+- The Docker image ships jellyfin-ffmpeg 8.1.3-2 (FFmpeg 8.1) instead of
+  7.1.4-3, still pinned and checksum-verified. The build now fails if the
+  installed `ffmpeg` or `ffprobe` does not run.
 
 ### Fixed (analysis)
 
@@ -134,9 +160,36 @@ All notable changes to this project will be documented in this file.
   reason). The probe cache schema is bumped to v4, so
   cached gaps are measured again; jobs already skipped with `video_ends_early`
   stay skipped until they are re-analyzed or the file changes.
+- Files whose first video stream is not the film, such as cover art stored as
+  a still-image video track ahead of it, now encode the film. Analysis picked
+  the right stream (default first, then the largest picture, never an
+  attached picture), but the encode always took the first video stream
+  (`0:v:0`), so the output held the cover instead of the film, and the VMAF
+  check compared the encode against the cover and failed. The analyzed
+  stream's position is now recorded, and the encode and VMAF both use it
+  (`0:v:N`). The probe cache schema is bumped to v5, so files are probed again
+  once. A part-done job whose film is not the first video stream starts its
+  resume segments again instead of joining them with the old ones; other
+  part-done jobs resume as before.
 
 ### Fixed
 
+- ntfy and email notification targets can be saved again. Adding one, or
+  saving settings that contain one, failed with `500 CONFIG_SAVE_FAILED`
+  ("NOT NULL constraint failed: notification_targets.endpoint_url"): the
+  database table still has the columns of the first notification schema,
+  which require an endpoint URL and allow only `gotify`, `discord` or
+  `webhook` as the type, and neither target filled them in. The config file
+  had already been written by then, so the next restart refused to start
+  with the same error. Both now fill the old columns with allowed values
+  (the real type and settings are stored alongside, as for every other
+  target, and are what Alchemist reads). Existing rows and older databases
+  are unchanged; no migration is needed. Discord, Gotify, webhook and
+  Telegram targets were not affected.
+- VMAF checks no longer leave a log file named `-` in Alchemist's working
+  directory. The libvmaf option meant to send the log to standard output wrote
+  a file with that name on every run; the score is read from FFmpeg's output,
+  so the option is gone.
 - A failed self-update no longer leaves the engine paused. The install drained
   the engine before its backup and download; with nothing running, that drain
   became a pause within about 2 seconds, and a failed backup, download, hash
@@ -203,6 +256,24 @@ All notable changes to this project will be documented in this file.
 - Log pruning deletes in small batches, and logs are also capped at 200,000
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
+- Files whose path is not valid UTF-8 (on Linux, typically a name in an older
+  encoding such as Latin-1, like `caf\xe9.mkv`) no longer go missing from the
+  library without a trace. Scans and the folder watcher failed to add them
+  (the library scan's log line, "Invalid input path", did not even name the
+  file), and nothing showed in the UI. They now appear in the job list as skipped with
+  the reason `path_not_utf8` ("File name is not valid UTF-8"), under the path
+  with the unreadable bytes shown as `�`, and a note to rename the file. They
+  still cannot be transcoded: job paths are stored as text, and storing such
+  paths losslessly would change every place a job path is read. The file is
+  never touched; restarting the entry fails because nothing exists at the path
+  shown. A rescan does not add it twice or queue it.
+- On the Jobs page, raising, lowering or resetting a job's priority and then
+  switching tab (or changing sort, page or search) before the request
+  returned no longer fills the new tab with the old tab's jobs. The refresh
+  after a job action used the view from when the action started, and being
+  the newest request it got past the out-of-order guard added in 0.3.5; the
+  wrong rows stayed until the next 5-second refresh. It now loads the view
+  showing when the action finishes.
 
 ### Changed
 

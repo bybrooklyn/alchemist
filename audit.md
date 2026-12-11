@@ -1375,6 +1375,13 @@ The setup wizard needs a server-side folder preview, but the endpoint accepts ar
 
 ### [P2-44] Save View crashes on plain-HTTP deployments — `crypto.randomUUID()` requires a secure context
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Saved-view ids come from
+`web/src/lib/uniqueId.ts` (`crypto.getRandomValues`, which plain HTTP has), and
+`handleSaveViewSubmit` catches unexpected failures. Regression test (2026-12-10):
+`web-e2e/tests/job-tabs.spec.ts` "save view works on a plain-HTTP LAN address" saves a view
+from a real insecure context (`http://alchemist.lan`, `isSecureContext === false`), first
+against a `500` and then successfully. It fails if the id is built with `crypto.randomUUID()`.
+
 **Files:**
 - `web/src/components/JobManager.tsx:229–236` — `saveCurrentView` builds `id: \`custom-${crypto.randomUUID()}\`` outside any try block.
 - `web/src/components/JobManager.tsx:276–287` — `handleSaveViewSubmit` awaits `saveCurrentView` with no catch, so the rejection is unhandled.
@@ -1400,6 +1407,17 @@ The setup wizard needs a server-side folder preview, but the endpoint accepts ar
 ---
 
 ### [P2-45] Modal focus/inert management re-runs on every parent render — focus is stolen mid-interaction and restored to stale elements
+
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `Modal` keeps `onClose` and
+`disableClose` in refs and keys its focus/inert effect on `[open, manageFocus]`;
+`useJobDetailController` keys its effect on a derived `detailOpen` boolean. Regression tests
+(2026-12-10) in `web-e2e/tests/jobs-modal-focus.spec.ts` park focus on a dialog's Cancel
+button (Add file) and on "Cancel job" (job details), stream an SSE progress event that
+re-renders the page or replaces the focused job, and assert focus did not move. Each test
+fails when its effect gets the old dependencies back. A third test checks this does not
+fight framer-motion 15, which marks an exiting `AnimatePresence` child `inert` itself: a
+dialog closed and reopened inside its 200 ms exit animation is not left inert, holds focus,
+and the app shell is released on the final close.
 
 **Files:**
 - `web/src/components/ui/Modal.tsx:67–128` — the focus-trap effect keys on `[open, manageFocus, disableClose, onClose]`; every caller passes an inline arrow, so `onClose` is a new identity each render.
@@ -1431,6 +1449,26 @@ Each effect teardown calls `setAppShellInert(false)` + `lastFocusedRef.current?.
 
 ### [P2-46] Jobs list fetch has no ordering guard — a slow older response overwrites the newer view state
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `fetchJobs` takes a sequence
+number from `fetchSeqRef` and drops any response (or error) that a newer fetch has superseded;
+the refresh spinner is only cleared by the fetch that set it. Regression test (2026-12-10):
+`web-e2e/tests/jobs-stability.spec.ts` "a slow response for an earlier tab never replaces the
+current tab's rows" holds the Queued response, switches to Failed, then releases it, and uses a
+`MutationObserver` so the 5 s poll cannot hide a stale render. It fails without the sequence
+check.
+
+A remaining path was fixed on 2026-12-10: the refresh after a job action (`onRefresh` from
+`useJobDetailController`, used by row-menu and detail-modal priority changes) called the
+`fetchJobs` closure from when the action started. Switching tab while the action's request was
+in flight made that refresh the newest request for the old view, so it passed the guard and
+replaced the new tab's rows until the next poll. `onRefresh` now goes through
+`latestFetchJobsRef`. Test: "a priority change that finishes after a tab switch refreshes the
+tab now showing" in the same spec. Batch actions, clear-completed and enqueue still call
+`fetchJobs` directly: they wait for their request while a `ConfirmDialog` or the Add file
+dialog keeps the page inert, so the user cannot change the view underneath them. The view can
+still change without user input in that window, through a search debounce that fires late or
+the empty-page step-back after a poll; neither path was reproduced or changed.
+
 **Files:**
 - `web/src/components/JobManager.tsx:368–411` — `fetchJobs` closes over tab/sort/page/search at call time and unconditionally `setJobs(data)`; there is no sequence token or AbortController.
 - `web/src/components/JobManager.tsx:421–438` — the 5 s poll plus SSE-triggered throttled refreshes multiply concurrent in-flight requests across filter changes.
@@ -1460,6 +1498,20 @@ Changing tab/sort/page/search fires a new `fetchJobs` immediately (the `useEffec
 ---
 
 ### [P2-47] Row selection is keyboard-dead and leaks across filter changes — batch actions can target rows the user cannot see
+
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Selection is cleared by an effect
+keyed on the query shape (tab, sort, page, search, reason/failure code); row checkboxes toggle
+in `onChange` (`onClick` only records Shift for range selection) and every checkbox has an
+`aria-label`. Regression tests (2026-12-10) in `web-e2e/tests/jobs-success.spec.ts`: "row
+selection works from the keyboard and never carries over to another tab" toggles rows and
+select-all with Space, switches to Failed while that tab's rows are still loading and asserts
+the selection is already gone, then checks a batch delete sends only the visible row's id. It
+fails without the clear effect, even with the later P2-59 prune in place. "shift-click selects a
+range of rows" guards the Shift capture. Correction to defect 1: the keyboard half did not
+reproduce. Keyboard activation of a native checkbox fires `click`, so the old
+`onClick` toggle already worked with Space (the test passes with the old handlers in Chromium).
+What keyboard and screen-reader users actually lacked was an accessible name on each checkbox,
+which the fix added.
 
 **Files:**
 - `web/src/components/jobs/JobsTable.tsx:115–123` — checkbox toggles in `onClick` with `onChange={() => {}}`.
@@ -1761,7 +1813,24 @@ Narrow `-show_entries` output and unusual inputs omit these fields in practice.
 
 ### [P2-57] Cover art passes the video gate; analysis and encode can pick different streams
 
-**Status: PARTIALLY RESOLVED (2026-09-28).** Partially fixed 2026-09-28: attached_pic streams excluded from selection (with test). Open: carry the analyzed video index into the encode map instead of hard-coded `0:v:0`.
+**Status: RESOLVED (2026-12-10).** 2026-09-28: attached_pic streams excluded
+from selection (with test). 2026-12-10: `select_video_stream` returns the chosen
+stream's position among all video streams (cover art counted, as FFmpeg's `v:N`
+counts it); `MediaMetadata::video_stream_index` (`#[serde(default)]`) carries it,
+and `build_args` maps `0:v:<index>` (`0:V:0` when absent, never a bare `0:v:0`).
+VMAF labels its pads (`[0:v:0][1:v:<index>]`), since unlabeled pads fed the
+source's first video stream. Probe cache schema bumped to v5 so cached analyses
+gain the index. `plan_hash_for_resume` hashes the index unless it is 0, so
+resume sessions that mapped the wrong stream are discarded and all others keep
+resuming. Tests: `cover_art_ahead_of_the_feature_is_not_encoded`
+(`tests/generated_media.rs`: real MKV with a 64x64 PNG still as video stream 0
+and the 160x90 feature as stream 1; asserts the analysis picks index 1, the
+output's only video stream is 160x90 H.264, and VMAF scores it; fails with
+`0:v:0` or with unlabeled VMAF pads), `encode_maps_the_analyzed_video_stream`,
+`vmaf_compares_against_the_analyzed_video_stream`,
+`resume_hash_changes_only_when_the_video_map_does`. FFmpeg writes attached
+pictures after the tracks in MKV and MP4, so the real-file fixture uses a
+plain still-image track; the attached_pic case is the unit test above.
 
 **Files:**
 - `src/media/analyzer.rs:181-217` — `select_video_stream` filters on `codec_type` only.
@@ -1921,6 +1990,30 @@ shows one job's data under another job's identity, including failure explanation
 ---
 
 ### [P2-63] Non-UTF-8 paths can never become jobs
+
+**Status: RESOLVED (2026-12-10)** by making such files visible; lossless
+storage (fix item 1) is deferred, see below. Such files are no longer silently
+absent: `resolve_discovered_for_enqueue` (shared by the library scan, the
+processor scan, the watcher and the enqueue API) turns a non-UTF-8 input or
+output path into a `PreparedEnqueue` with `skip_reason = path_not_utf8` under
+its lossy display path and real mtime. `enqueue_jobs_batch` inserts it as a
+`skipped` job with a `path_not_utf8` decision (`explanations.rs`,
+`JobExplanations.ts`, `docs/docs/errors.md#path_not_utf8`) using
+`ON CONFLICT DO NOTHING`, so a lossy path equal to a real file's row never
+touches that row or fails the batch, and rescans neither duplicate nor requeue
+it. The row is inert: a restart fails at the probe (nothing exists at the lossy
+path) and never writes next to the source. No schema change. Tests:
+`non_utf8_file_names_are_listed_as_skipped_not_dropped` (real scan; valid
+sibling still queued; second scan), `non_utf8_path_is_recorded_skipped_and_restart_never_encodes_it`
+(watcher path; restart fails, no output), and
+`skipped_path_rows_never_touch_existing_jobs_or_fail_the_batch`. Item 2 (probe
+cache key) needs no change today: on Unix the lookup also requires the stored
+`(dev, inode)` to match, so two names sharing a lossy path cannot share an
+entry. **Deferred:** fix item 1, lossless path storage so these files can be
+processed. Every `job.input_path`/`output_path` reader (about 60 call sites,
+the API, the UI, temp/resume/ffconcat path helpers) would need a lossless
+form; judged too risky for 1.0. Library previews still count such a file as
+it would plan, though enqueueing records it as skipped.
 
 **Files:**
 - `src/media/pipeline.rs:1237-1245` — `discovered.path.to_str()` → `Err("Invalid input path")`.
@@ -2088,6 +2181,24 @@ Take an operator who follows them: Alchemist runs in Docker behind a Traefik, ng
 
 ### [P2-67] Email notifications re-resolve the SMTP host, so a single DNS record set bypasses the SSRF guard
 
+**Status: RESOLVED (2026-12-10).** `resolve_allowed_ips` resolves once and passes
+the whole set through `check_resolved_ips`, which refuses the host when any
+address is private or local and `allow_local_notifications` is off. Both email
+paths (event and daily summary) share `send_email_message`, which hands lettre the
+first checked IP through `smtp_transport`: `builder_dangerous(ip)` with
+`Tls::Wrapper` (`tls`/`smtps`) or `Tls::Required` (default) built from
+`TlsParameters::new(smtp_host)`, so SNI and certificate checks still use the host
+name, and `Tls::None` only for `none`. HTTP targets pin every checked address with
+`resolve_to_addrs`. SMTP connects to one address, so lettre's fallback to a host's
+other records is gone; HTTP still falls back, across checked addresses only. Tests (a test-only lookup override gives
+`mail.invalid` a loopback recorder's address):
+`email_connects_to_the_checked_address_not_a_new_lookup`,
+`email_to_a_host_with_any_private_address_is_refused_before_connecting`,
+`email_over_implicit_tls_verifies_the_host_name_not_the_ip`,
+`email_over_starttls_verifies_the_host_name_not_the_ip` (all four failed before
+the fix: lettre resolved the name itself), and
+`resolved_address_check_refuses_a_host_with_any_private_address`.
+
 **Files:**
 - `src/notifications.rs:190–216` — `resolve_allowed_ip` succeeds when **any** resolved address is public (`.find(|ip| !is_private_ip(*ip))`).
 - `src/notifications.rs:914–918` and `:1059–1062` — the returned IP is discarded (`.await?;`).
@@ -2210,6 +2321,20 @@ SEC-4 claims "Outbound notification secrets are now write-only", but three read 
 ---
 
 ### [P2-70] `system.https_only` is documented to add HSTS, but nothing reads it
+
+**Status: RESOLVED (2026-12-10).** `security_headers_middleware` takes `AppState`
+(`from_fn_with_state`), reads `config.system.https_only` per request, and when it
+is true inserts `Strict-Transport-Security: max-age=31536000` (no
+`includeSubDomains`). Off by default. Fix step 2 (making `https_only` also set
+`Secure` on the session cookie) was not done: whether one setting should drive
+both is a product decision, and `Secure` cookies broke plain-HTTP/LAN login once
+before (see the changelog entry that made them opt-in). The config comment and
+configuration reference now say the setting does not touch the cookie and point
+to `ALCHEMIST_COOKIE_SECURE`. The security-headers layer sits inside the auth and
+rate-limit layers, so a request they refuse (401, 429) gets none of the security
+headers, HSTS included, as before; pages, assets, API answers and 404s carry it.
+Test: `hsts_header_is_sent_only_when_https_only_is_enabled` (default off, on at
+startup, and toggled at runtime; failed before the fix).
 
 **Files:**
 - `src/config.rs:879–881` — `/// Enable HSTS header (only enable if running behind HTTPS)` / `pub https_only: bool`.

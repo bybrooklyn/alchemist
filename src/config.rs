@@ -890,7 +890,10 @@ pub struct SystemConfig {
     /// start running immediately, with no separate API call needed.
     #[serde(default = "default_true")]
     pub start_paused: bool,
-    /// Enable HSTS header (only enable if running behind HTTPS)
+    /// Send `Strict-Transport-Security: max-age=31536000` (only enable if
+    /// running behind HTTPS: browsers then refuse plain HTTP to this host
+    /// for a year). Does not mark the session cookie `Secure`; that is
+    /// `ALCHEMIST_COOKIE_SECURE`.
     #[serde(default)]
     pub https_only: bool,
     /// Reverse proxy IPs (e.g. "172.18.0.2") whose X-Forwarded-For /
