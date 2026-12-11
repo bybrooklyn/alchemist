@@ -4437,6 +4437,507 @@ async fn settings_bundle_round_trip_preserves_masked_secrets()
     Ok(())
 }
 
+/// A loopback HTTP server that answers every request with `status_line`
+/// and records each request's head (request line and headers).
+async fn spawn_http_recorder(
+    status_line: &'static str,
+) -> std::result::Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<dyn std::error::Error>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let recorded = recorded.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                recorded
+                    .lock()
+                    .await
+                    .push(String::from_utf8_lossy(&head).into_owned());
+                let response = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    Ok((addr, requests))
+}
+
+fn telegram_and_arr_config(config: &mut crate::config::Config) {
+    config.notifications.targets = vec![
+        crate::config::NotificationTargetConfig {
+            name: "Telegram".to_string(),
+            target_type: "telegram".to_string(),
+            config_json: json!({ "bot_token": "123456:TELEGRAMSECRET", "chat_id": "42" }),
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        },
+        crate::config::NotificationTargetConfig {
+            name: "Gotify".to_string(),
+            target_type: "gotify".to_string(),
+            config_json: json!({
+                "server_url": "https://gotify.example.com",
+                "app_token": "GOTIFYSECRET"
+            }),
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        },
+    ];
+    config.integrations.radarr = Some(crate::config::ArrConnection {
+        url: "http://radarr:7878".to_string(),
+        api_key: "RADARRKEY".to_string(),
+        remote_root: None,
+        local_root: None,
+    });
+}
+
+const RAW_CONFIG_SECRETS: [&str; 3] = ["TELEGRAMSECRET", "GOTIFYSECRET", "RADARRKEY"];
+
+#[tokio::test]
+async fn raw_config_get_masks_secrets_and_put_round_trip_keeps_them()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-69: the raw config editor GET returned the TOML file verbatim and
+    // the unmasked normalized config.
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/config",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "config GET leaked {secret}: {body}");
+    }
+    let payload: serde_json::Value = serde_json::from_str(&body)?;
+    let raw_toml = payload["raw_toml"].as_str().unwrap_or_default().to_string();
+    assert!(raw_toml.contains(crate::settings::MASKED_SECRET));
+    assert_eq!(
+        payload["normalized"]["integrations"]["radarr"]["api_key"],
+        crate::settings::MASKED_SECRET
+    );
+
+    // Save the text unchanged, as the editor does.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/config",
+            &token,
+            json!({ "raw_toml": raw_toml }),
+        ))
+        .await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "config PUT echoed {secret}: {body}");
+    }
+
+    // The real secrets survive in memory and on disk.
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "PUT lost {secret}: {on_disk}");
+    }
+    assert!(!on_disk.contains(crate::settings::MASKED_SECRET));
+    let stored = state.config.read().await;
+    assert_eq!(
+        stored
+            .integrations
+            .radarr
+            .as_ref()
+            .map(|radarr| radarr.api_key.as_str()),
+        Some("RADARRKEY")
+    );
+    drop(stored);
+
+    // The validate endpoint accepts the masked text.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/config/validate",
+            &token,
+            json!({ "raw_toml": raw_toml }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn raw_config_put_refuses_a_masked_key_for_a_changed_url()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/config",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    let payload: serde_json::Value = serde_json::from_str(&body_text(response).await)?;
+    let redirected = payload["raw_toml"]
+        .as_str()
+        .unwrap_or_default()
+        .replace("http://radarr:7878", "http://attacker.example");
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/config",
+            &token,
+            json!({ "raw_toml": redirected }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("INTEGRATION_SECRET_REQUIRED")
+    );
+    let stored = state.config.read().await;
+    assert_eq!(
+        stored
+            .integrations
+            .radarr
+            .as_ref()
+            .map(|radarr| (radarr.url.as_str(), radarr.api_key.as_str())),
+        Some(("http://radarr:7878", "RADARRKEY"))
+    );
+    drop(stored);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn settings_bundle_masks_arr_keys_and_refuses_renamed_masked_targets()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/bundle",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    let body = body_text(response).await;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "bundle GET leaked {secret}");
+    }
+    let bundle: serde_json::Value = serde_json::from_str(&body)?;
+
+    // Renaming a target while its secret is still masked would save the
+    // literal mask as the secret.
+    let mut renamed = bundle["settings"].clone();
+    renamed["notifications"]["targets"][0]["name"] = json!("Telegram (renamed)");
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            renamed,
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("NOTIFICATION_SECRET_REQUIRED")
+    );
+
+    // An unchanged round trip keeps every secret.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            bundle["settings"].clone(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "bundle PUT lost {secret}");
+    }
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn setup_complete_restores_secrets_masked_by_the_bundle()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // After `--reset-auth` the wizard starts from the masked bundle and
+    // posts it back with setup completion.
+    let watch_dir = temp_path("alchemist_setup_secrets_watch", "dir");
+    std::fs::create_dir_all(&watch_dir)?;
+    let (state, app, config_path, db_path) = build_test_app(true, 8, |config| {
+        telegram_and_arr_config(config);
+        config.hardware.preferred_vendor = Some("cpu".to_string());
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(localhost_request(
+            Method::GET,
+            "/api/settings/bundle",
+            Body::empty(),
+        ))
+        .await?;
+    let bundle: serde_json::Value = serde_json::from_str(&body_text(response).await)?;
+    let mut settings = bundle["settings"].clone();
+    settings["scanner"]["directories"] = json!([watch_dir.to_string_lossy()]);
+    settings["hardware"]["allow_cpu_encoding"] = json!(true);
+
+    let mut request = localhost_request(
+        Method::POST,
+        "/api/setup/complete",
+        Body::from(
+            json!({
+                "username": "admin",
+                "password": "password123",
+                "settings": settings
+            })
+            .to_string(),
+        ),
+    );
+    request.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    let response = app.clone().oneshot(request).await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "setup lost {secret}: {on_disk}");
+    }
+    assert!(!on_disk.contains(crate::settings::MASKED_SECRET));
+    drop(state);
+
+    cleanup_paths(&[watch_dir, config_path, db_path]);
+    Ok(())
+}
+
+fn local_target_config(config: &mut crate::config::Config, targets: Vec<serde_json::Value>) {
+    config.notifications.allow_local_notifications = true;
+    config.notifications.targets = targets
+        .into_iter()
+        .filter_map(|target| serde_json::from_value(target).ok())
+        .collect();
+}
+
+#[tokio::test]
+async fn notification_test_refuses_a_masked_secret_for_a_changed_endpoint()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-68: the test endpoint restored a stored secret by name and type
+    // and sent it to whatever endpoint the request named.
+    let (attacker_addr, attacker_requests) = spawn_http_recorder("200 OK").await?;
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Gotify",
+                "target_type": "gotify",
+                "config_json": {
+                    "server_url": "https://gotify.example.com",
+                    "app_token": "GOTIFYSECRET"
+                },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Gotify",
+                "target_type": "gotify",
+                "config_json": {
+                    "server_url": format!("http://{attacker_addr}"),
+                    "app_token": crate::settings::MASKED_SECRET
+                },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("NOTIFICATION_SECRET_REQUIRED")
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(
+        attacker_requests.lock().await.is_empty(),
+        "nothing may be sent to the new endpoint"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_test_with_an_unchanged_masked_target_uses_the_stored_secret()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Control for the rule above: testing a saved target as the UI does
+    // (echoing the masked GET) still works.
+    let (addr, requests) = spawn_http_recorder("200 OK").await?;
+    let url = format!("http://{addr}/hook");
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Hook",
+                "target_type": "webhook",
+                "config_json": { "url": url, "auth_token": "HOOKSECRET" },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Hook",
+                "target_type": "webhook",
+                "config_json": { "url": url, "auth_token": crate::settings::MASKED_SECRET },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let recorded = requests.lock().await;
+    assert_eq!(recorded.len(), 1);
+    assert!(
+        recorded[0]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer hooksecret"),
+        "{}",
+        recorded[0]
+    );
+    drop(recorded);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_test_failure_does_not_echo_a_secret_url()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // reqwest's error text ends in `for url (...)`. A Discord webhook URL is
+    // the secret itself, so a failed test echoed it back.
+    let (addr, _requests) = spawn_http_recorder("400 Bad Request").await?;
+    let webhook_url = format!("http://{addr}/api/webhooks/1/DISCORDSECRET");
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Discord",
+                "target_type": "discord_webhook",
+                "config_json": { "webhook_url": webhook_url },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Discord",
+                "target_type": "discord_webhook",
+                "config_json": { "webhook_url": crate::settings::MASKED_SECRET },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = body_text(response).await;
+    assert!(body.contains("NOTIFICATION_TEST_FAILED"), "{body}");
+    assert!(!body.contains("DISCORDSECRET"), "{body}");
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[test]
+fn notification_test_failure_message_redacts_a_telegram_token() {
+    let message = super::settings::notification_test_failure_message(
+        "HTTP status client error (400 Bad Request) for url \
+         (https://api.telegram.org/bot123456:AA-TELEGRAMSECRET/sendMessage)",
+    );
+    assert!(!message.contains("TELEGRAMSECRET"), "{message}");
+    assert!(message.starts_with("Test notification failed: "));
+}
+
 #[tokio::test]
 async fn sse_config_updated_event_redacts_secrets()
 -> std::result::Result<(), Box<dyn std::error::Error>> {

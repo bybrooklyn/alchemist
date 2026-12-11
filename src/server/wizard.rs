@@ -150,6 +150,18 @@ pub(crate) async fn setup_complete_handler(
                     );
                 }
             };
+            // The wizard starts from the settings bundle, which masks
+            // outbound secrets. After `--reset-auth` the config still holds
+            // the real ones; restore them, or setup would save the mask over
+            // them (SEC-4, P2-69).
+            {
+                let stored = state.config.read().await;
+                if let Err(err) =
+                    crate::settings::restore_masked_config_secrets(&mut settings, &stored)
+                {
+                    return super::settings::masked_secret_error_response(&err);
+                }
+            }
             settings.scanner.directories =
                 match normalize_setup_directories(&settings.scanner.directories) {
                     Ok(paths) => paths,

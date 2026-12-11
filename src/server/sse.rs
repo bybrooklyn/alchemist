@@ -92,7 +92,7 @@ pub(crate) fn sse_message_for_config_event(event: &ConfigEvent) -> SseMessage {
             // GETs (full-access only) echo a masked sentinel. Serialize a
             // redacted clone: same shape, secrets stripped (SEC-4).
             let mut redacted = config.clone();
-            crate::settings::mask_config_notification_targets(&mut redacted);
+            crate::settings::mask_config_secrets(&mut redacted);
             SseMessage {
                 event_name: "config_updated",
                 data: serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string()),

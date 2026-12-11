@@ -2105,6 +2105,21 @@ No timing race or DNS rebinding is needed; a static mixed record set is enough. 
 
 ### [P2-68] The test endpoint and bundle PUT hand a stored notification secret to whatever endpoint the caller supplies
 
+**Status: RESOLVED (2026-12-10).** `restore_masked_notification_target` now returns a
+`Result` and restores a sentinel only when the target type's endpoint keys
+(`server_url`, `url`, `topic`, `chat_id`, `channel_id`, `smtp_host`, `smtp_port`,
+`security`, `username`) are unchanged; otherwise `400 NOTIFICATION_SECRET_REQUIRED`.
+A sentinel with no stored target of the same name and type is refused the same
+way. The test endpoint, bundle PUT, raw config PUT and setup completion share the
+rule (`restore_masked_config_secrets`, which also covers the Radarr/Sonarr keys).
+Notification errors drop the request URL (`reqwest::Error::without_url`) and the
+test endpoint's message goes through `redact_secrets`. Tests:
+`notification_test_refuses_a_masked_secret_for_a_changed_endpoint`,
+`notification_test_with_an_unchanged_masked_target_uses_the_stored_secret`,
+`notification_test_failure_does_not_echo_a_secret_url`,
+`notification_test_failure_message_redacts_a_telegram_token`, and the
+`settings::tests` restore tests.
+
 **Files:**
 - `src/server/settings.rs:941–983` — `test_notification_handler` restores masked secrets by matching name and type, sends the test, and returns `format!("Test notification failed: {e}")` without redaction.
 - `src/settings.rs:143–170` — `restore_masked_notification_target` restores every `********` field without checking that the non-secret fields (`server_url`, `url`, `smtp_host`, `chat_id`) are unchanged.
@@ -2134,6 +2149,21 @@ Preconditions: a full-access session or token, which is the SEC-4 threat model. 
 ---
 
 ### [P2-69] "Write-only" outbound secrets are still readable: raw config GET, ntfy `access_token`, and Radarr/Sonarr API keys
+
+**Status: RESOLVED (2026-12-10).** `access_token` is in `SECRET_KEYS`.
+`mask_config_secrets` masks notification targets, the legacy
+`notifications.discord_webhook` and `integrations.{radarr,sonarr}.api_key`, and is
+used by the bundle, the raw config response (`normalized`) and the `config_updated`
+event. `mask_raw_config_secrets` masks the same fields in the raw TOML through a
+`toml::Table` round trip (the `preserve_order` feature keeps key order; a file
+without secrets comes back verbatim; unparseable TOML is an error, never echoed).
+The raw config PUT restores sentinels between deserializing and validating
+(`deserialize_raw_config` / `finish_raw_config`) and echoes masked text. Setup
+completion, which posts the masked bundle back, restores too. The config editor
+explains the sentinel. Tests: `raw_config_get_masks_secrets_and_put_round_trip_keeps_them`,
+`raw_config_put_refuses_a_masked_key_for_a_changed_url`,
+`settings_bundle_masks_arr_keys_and_refuses_renamed_masked_targets`,
+`setup_complete_restores_secrets_masked_by_the_bundle`, and `settings::tests`.
 
 **Files:**
 - `src/server/settings.rs:504–513` — `get_settings_config_handler` returns `raw_toml` (the config file verbatim) and the unmasked `normalized` config.

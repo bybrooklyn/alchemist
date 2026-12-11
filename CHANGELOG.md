@@ -29,6 +29,33 @@ All notable changes to this project will be documented in this file.
   then all clients behind it share one. The config comment and configuration
   reference no longer claim that an empty list trusts private-range proxies,
   which has not been true since 0.3.5-rc.3.
+- Outbound secrets are now write-only everywhere, not only in the
+  notification target list. The raw config editor (`GET /api/settings/config`)
+  returned the config file verbatim and the unmasked config, so one request
+  read every webhook URL, bot token, app token, SMTP password and Radarr/Sonarr
+  API key; the ntfy `access_token` and the Radarr/Sonarr `api_key` were not
+  masked anywhere. All of them now read back as `********`, in the raw editor
+  text (comments are dropped from the displayed text when it contains a
+  secret; they were already dropped on save), the settings bundle and the
+  `config_updated` event. Saving the editor text, the settings bundle or the
+  setup wizard puts the stored secret back where `********` was sent. Before,
+  the setup wizard after `--reset-auth` saved the mask over the real
+  notification secrets.
+- A stored secret is no longer sent to an endpoint chosen by the request.
+  The notification test endpoint and the settings bundle restored a masked
+  secret by target name and type even when the URL, host, port, topic or chat
+  changed, so a caller could send a saved Gotify, webhook, ntfy or SMTP
+  credential to their own server (and the bundle saved that). A masked secret
+  is now only restored when the endpoint is unchanged; otherwise the request
+  fails with `400 NOTIFICATION_SECRET_REQUIRED` (or
+  `INTEGRATION_SECRET_REQUIRED` for a Radarr/Sonarr URL) and asks for the
+  secret. A masked secret with no saved counterpart, such as a target renamed
+  in the same save, is refused the same way instead of saving `********` as
+  the secret.
+- A failed notification test no longer echoes the secret in its error. HTTP
+  errors ended in `for url (...)`, which carried a Telegram bot token or a
+  whole Discord webhook URL; request URLs are now dropped from notification
+  errors and the message is redacted.
 
 ### Fixed (analysis)
 
