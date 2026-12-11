@@ -23,6 +23,10 @@ All notable changes to this project will be documented in this file.
   Startup rebuilds them from the database for that run. Setup mode starts as
   before, with the setup wizard prefilled with them, and finishing setup saves
   them. `alchemist --wizard` keeps them as well.
+- Renaming config.toml away (or an editor briefly replacing it) while
+  Alchemist runs no longer reloads the defaults and erases those settings
+  from the database. The running configuration is kept until the file is
+  back.
 
 ## [1.0.0-rc.1] - 2026-12-11
 

@@ -421,13 +421,13 @@ cancel channel still returns `Cancelled`.
 **Status: RESOLVED (2026-12-11).**
 
 **Files:**
-- `src/main.rs:497–520` — startup called `project_config_to_db` right after opening the database; now calls `settings::adopt_and_project`.
-- `src/main.rs:135–170` — `apply_reloaded_config`, the config-file reload, which projected the same way.
+- `src/main.rs:514–528` — startup called `project_config_to_db` right after opening the database; now calls `settings::adopt_and_project`.
+- `src/main.rs:135–190` — `apply_reloaded_config`, the config-file reload, which projected the same way, including the defaults a missing file loads as.
 - `src/db/config.rs:885–920` — `replace_config_projection` replaces `watch_dirs`, `notification_targets`, `schedule_windows`, `file_settings` and the `active_theme_id` preference with config.toml.
 - `src/db/config.rs:33–58` — `flag_legacy_settings_database` (fix), called from `Db::new` before migrations (`src/db/mod.rs:117`).
 - `src/db/config.rs:955–1067` — the marker accessors and `get_database_settings` (fix).
 - `src/settings.rs:115–466` — `adopt_and_project`, `merge_database_settings`, `notification_target_from_row`, `save_adopted_config` (fix).
-- `src/wizard.rs:148–159` — the CLI wizard (`alchemist --wizard`) wrote empty sections (fix).
+- `src/wizard.rs:148–186` — the CLI wizard (`alchemist --wizard`) wrote empty sections (fix).
 
 **Severity:** P1
 
@@ -500,7 +500,12 @@ alchemist::settings::project_config_to_db(db.as_ref(), &config).await?; // repla
    The `extensions` column and rows with `enabled = 0` are reported but not carried
    over. config.toml has no field for either, and no release ever wrote them.
 9. `alchemist --wizard` starts the sections it does not ask about from the database, so
-   recreating a lost config no longer empties them.
+   recreating a lost config no longer empties them. After writing, it marks a pending
+   database `done`.
+10. A config reload refuses a missing config.toml and keeps the running config.
+    Renaming the file away sends `Modify(Name(From))` for its path, which reloads, and
+    `Config::load` then returned the defaults, which the projection wrote over the
+    database. This path predates 1.0.0-rc.1.
 
 Tests:
 
@@ -518,6 +523,13 @@ Tests:
 - Unit tests in `src/settings.rs` cover the row mapping, and
   `db::config::tests::legacy_settings_flag_follows_the_pre_migration_schema_version`
   covers the marker.
+- `tests::config_reload_of_a_missing_file_keeps_settings` in `src/main.rs` covers the
+  reload. It fails without the guard.
+- Checked live with the built binary on fixture copies:
+  - a 0.2.x config, over two starts;
+  - no config, then a real `POST /api/setup/complete` with the bundle: config.toml got
+    the real webhook URL and every row survived;
+  - `alchemist --wizard` under a pseudo-terminal.
 
 ---
 
@@ -4663,7 +4675,8 @@ change was not worth the surface.
 
 1. **[P1-18] 0.2.x upgrade wipes database-held settings.** Before the projection,
    startup adopts what a 0.2.x database holds into config.toml, once. With a missing
-   config file it rebuilds the config from the database without writing it. Five
-   integration tests run the real startup path on the v0.2.5 fixture, and all five fail
-   against the old projection-only behaviour. `cargo fmt`, clippy with
+   config file it rebuilds the config from the database without writing it. A reload
+   that finds config.toml missing keeps the running config. Five integration tests run
+   the real startup path on the v0.2.5 fixture, and all five fail against the old
+   projection-only behaviour. `cargo fmt`, clippy with
    `-D clippy::unwrap_used -D clippy::expect_used`, and the full `cargo test` pass.
