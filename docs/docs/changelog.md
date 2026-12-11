@@ -3,7 +3,7 @@ title: Changelog
 description: Release history for Alchemist.
 ---
 
-## [1.0.0-rc.1] - 2026-12-10
+## [1.0.0-rc.1] - 2026-12-11
 
 First release candidate for Alchemist 1.0.
 
