@@ -26,6 +26,8 @@ All notable changes to this project will be documented in this file.
   recorded by sqlx 0.8 open and migrate without checksum errors. Database
   backups now pass the target path to SQLite as a bound parameter instead of
   splicing it into the statement.
+- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
+  they animate out; layout and drag code loads on demand).
 
 ### Security
 
