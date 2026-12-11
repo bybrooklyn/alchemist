@@ -173,6 +173,19 @@ impl ConfigWizard {
         // Write to file
         Self::write_config(config_path, &config)?;
 
+        // config.toml now holds everything a 0.2.x database held, so startup
+        // must not adopt it again: a row removed from the file before the
+        // next start stays removed (P1-18). If this fails, the next start
+        // finds nothing new to adopt and finishes it instead.
+        if let Some(db) = db
+            && db.legacy_settings_adoption_pending().await?
+            && let Err(err) = db.finish_legacy_settings_adoption().await
+        {
+            println!(
+                "Note: could not record that the database's settings are in config.toml: {err}"
+            );
+        }
+
         // Create user if requested
         if let Some((username, password)) = admin_user
             && let Some(db) = db
