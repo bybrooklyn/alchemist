@@ -17,8 +17,10 @@ Machine-readable contract: [OpenAPI spec](/docs/openapi.yaml)
 Maintainers should run `just api-contract` after changing API routes. The
 release checklist runs the same contract check.
 
-The stdio Model Context Protocol server is documented separately in
-[MCP Server](/docs/mcp). It is read-only and does not expose HTTP mutation routes.
+The Model Context Protocol endpoint (`POST /api/v1/mcp`) and the stdio MCP
+server are documented in [MCP Server](/docs/mcp). MCP tools call the same
+handlers as the routes here and follow the same token rules; tools that change
+state also need `[mcp] allow_writes = true`.
 
 API errors use `application/problem+json`, include an `X-Request-Id` response
 header, and retain the legacy `error.code` / `error.message` object for older

@@ -879,17 +879,7 @@ async fn run() -> Result<()> {
     );
 
     if args.mcp {
-        let library_scanner = Arc::new(alchemist::system::scanner::LibraryScanner::new(
-            db.clone(),
-            config.clone(),
-        ));
-        let mcp_server = McpServer::new(
-            db,
-            agent,
-            Some(library_scanner),
-            config.clone(),
-            hardware_state.clone(),
-        );
+        let mcp_server = McpServer::new(db, config.clone(), hardware_state.clone());
         return mcp_server.run().await;
     }
 

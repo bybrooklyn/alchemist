@@ -151,6 +151,12 @@ requires at least one day in every window.
 | `trusted_proxies` | list | `[]` | Explicit reverse proxy IPs whose forwarded headers are trusted. Empty preserves private-range proxy compatibility |
 | `arr_path_translations` | list | `[]` | Optional path prefix mappings for ARR webhook ingestion, each entry `{ from, to }`; longest matching `from` prefix wins |
 
+## `[mcp]`
+
+| Field | Type | Default | Description |
+|------|------|---------|-------------|
+| `allow_writes` | bool | `false` | Offer MCP tools that change state (queue files, cancel or retry jobs, engine control, scans, transcode settings) to full-access API tokens. See [MCP Server](/docs/mcp) |
+
 ## Example
 
 ```toml

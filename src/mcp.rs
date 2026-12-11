@@ -1,11 +1,21 @@
-use crate::Agent;
+//! Model Context Protocol (MCP) support.
+//!
+//! The JSON-RPC handling here is shared by two transports:
+//!
+//! - **stdio** (`alchemist --mcp`): a separate process that reads the shared
+//!   database. It is read-only and cannot see the running server's engine or
+//!   scanner, so it offers only tools that read the database or plan files.
+//! - **HTTP** (`POST /api/mcp`, see `server::mcp`): served by the running
+//!   server, so tools act on the real engine and queue. Tools that change
+//!   state are offered only with `[mcp] allow_writes = true`.
+
 use crate::config::Config;
 use crate::db::Db;
 use crate::error::Result;
 use crate::system::hardware::{HardwareInfo, HardwareState};
-use crate::system::scanner::LibraryScanner;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,15 +24,15 @@ use tokio::sync::RwLock;
 use tracing::{error, info};
 
 const JSONRPC_VERSION: &str = "2.0";
-const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+pub(crate) const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 
-const PARSE_ERROR: i32 = -32700;
-const INVALID_REQUEST: i32 = -32600;
+pub(crate) const PARSE_ERROR: i32 = -32700;
+pub(crate) const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 
 #[derive(Debug, Serialize)]
-struct McpResponse {
+pub(crate) struct McpResponse {
     jsonrpc: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     result: Option<Value>,
@@ -37,26 +47,117 @@ struct McpError {
     message: String,
 }
 
+/// The result of calling a tool by name.
+pub(crate) enum ToolOutcome {
+    Ok(Value),
+    /// The tool ran (or was refused) and the caller should see why.
+    Err(String),
+    /// No tool has this name.
+    Unknown,
+}
+
+/// A set of tools behind the shared JSON-RPC handling.
+pub(crate) trait ToolHost: Sync {
+    fn instructions(&self) -> impl Future<Output = String> + Send;
+    fn tools(&self) -> impl Future<Output = Vec<Value>> + Send;
+    fn call_tool(&self, name: &str, arguments: Value) -> impl Future<Output = ToolOutcome> + Send;
+}
+
+/// Handles one JSON-RPC message. `None` means no response is due (a
+/// notification).
+pub(crate) async fn handle_value<H: ToolHost>(host: &H, value: Value) -> Option<McpResponse> {
+    let id = value.get("id").cloned();
+    let response_id = id.clone().unwrap_or(Value::Null);
+
+    if value
+        .get("jsonrpc")
+        .and_then(Value::as_str)
+        .is_some_and(|version| version != JSONRPC_VERSION)
+    {
+        return Some(error_response(
+            INVALID_REQUEST,
+            "Invalid JSON-RPC version",
+            response_id,
+        ));
+    }
+
+    let Some(method) = value.get("method").and_then(Value::as_str) else {
+        // A response or error from the client (we never send requests), or
+        // a malformed message.
+        if id.is_some() && (value.get("result").is_some() || value.get("error").is_some()) {
+            return None;
+        }
+        return Some(error_response(
+            INVALID_REQUEST,
+            "Request is missing method",
+            response_id,
+        ));
+    };
+
+    if id.is_none() {
+        return match method {
+            _ if method.starts_with("notifications/") => None,
+            _ => Some(error_response(
+                INVALID_REQUEST,
+                "Requests must include an id",
+                Value::Null,
+            )),
+        };
+    }
+
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    let response = match method {
+        "initialize" => ok_response(initialize_result(host.instructions().await), response_id),
+        "ping" => ok_response(json!({}), response_id),
+        "tools/list" => ok_response(json!({ "tools": host.tools().await }), response_id),
+        "tools/call" => handle_tool_call(host, params, response_id).await,
+        _ => error_response(METHOD_NOT_FOUND, "Method not found", response_id),
+    };
+    Some(response)
+}
+
+pub(crate) async fn handle_json_line<H: ToolHost>(host: &H, line: &str) -> Option<McpResponse> {
+    let value: Value = match serde_json::from_str(line) {
+        Ok(value) => value,
+        Err(err) => {
+            error!("Failed to parse MCP request: {err}");
+            return Some(parse_error_response());
+        }
+    };
+    handle_value(host, value).await
+}
+
+pub(crate) fn parse_error_response() -> McpResponse {
+    error_response(PARSE_ERROR, "Parse error", Value::Null)
+}
+
+async fn handle_tool_call<H: ToolHost>(host: &H, params: Value, id: Value) -> McpResponse {
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return error_response(INVALID_PARAMS, "tools/call requires params.name", id);
+    };
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .filter(|arguments| !arguments.is_null())
+        .unwrap_or_else(|| json!({}));
+    match host.call_tool(name, arguments).await {
+        ToolOutcome::Ok(value) => ok_response(tool_result(value), id),
+        ToolOutcome::Err(message) => ok_response(tool_error_result(message), id),
+        ToolOutcome::Unknown => error_response(INVALID_PARAMS, format!("Unknown tool: {name}"), id),
+    }
+}
+
+/// The stdio MCP server (`alchemist --mcp`). Read-only.
 pub struct McpServer {
     db: Arc<Db>,
-    agent: Arc<Agent>,
-    library_scanner: Option<Arc<LibraryScanner>>,
     config: Arc<RwLock<Config>>,
     hardware_state: HardwareState,
 }
 
 impl McpServer {
-    pub fn new(
-        db: Arc<Db>,
-        agent: Arc<Agent>,
-        library_scanner: Option<Arc<LibraryScanner>>,
-        config: Arc<RwLock<Config>>,
-        hardware_state: HardwareState,
-    ) -> Self {
+    pub fn new(db: Arc<Db>, config: Arc<RwLock<Config>>, hardware_state: HardwareState) -> Self {
         Self {
             db,
-            agent,
-            library_scanner,
             config,
             hardware_state,
         }
@@ -73,7 +174,10 @@ impl McpServer {
             .await
             .map_err(crate::error::AlchemistError::Io)?
         {
-            let Some(response) = self.handle_json_line(&line).await else {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Some(response) = handle_json_line(self, &line).await else {
                 continue;
             };
             let response_json = match serde_json::to_string(&response) {
@@ -100,101 +204,14 @@ impl McpServer {
         Ok(())
     }
 
-    async fn handle_json_line(&self, line: &str) -> Option<McpResponse> {
-        let value: Value = match serde_json::from_str(line) {
-            Ok(value) => value,
-            Err(err) => {
-                error!("Failed to parse MCP request: {err}");
-                return Some(error_response(PARSE_ERROR, "Parse error", Value::Null));
-            }
-        };
-        self.handle_value(value).await
-    }
-
+    #[cfg(test)]
     async fn handle_value(&self, value: Value) -> Option<McpResponse> {
-        let id = value.get("id").cloned();
-        let response_id = id.clone().unwrap_or(Value::Null);
-
-        if value
-            .get("jsonrpc")
-            .and_then(Value::as_str)
-            .is_some_and(|version| version != JSONRPC_VERSION)
-        {
-            return Some(error_response(
-                INVALID_REQUEST,
-                "Invalid JSON-RPC version",
-                response_id,
-            ));
-        }
-
-        let Some(method) = value.get("method").and_then(Value::as_str) else {
-            return Some(error_response(
-                INVALID_REQUEST,
-                "Request is missing method",
-                response_id,
-            ));
-        };
-
-        if id.is_none() {
-            return match method {
-                "notifications/initialized" => None,
-                _ if method.starts_with("notifications/") => None,
-                _ => Some(error_response(
-                    INVALID_REQUEST,
-                    "Requests must include an id",
-                    Value::Null,
-                )),
-            };
-        }
-
-        let params = value.get("params").cloned().unwrap_or(Value::Null);
-        let response = match method {
-            "initialize" => ok_response(initialize_result(), response_id),
-            "ping" => ok_response(json!({}), response_id),
-            "tools/list" => ok_response(json!({ "tools": tool_definitions() }), response_id),
-            "tools/call" => self.handle_tool_call(params, response_id).await,
-            _ => error_response(METHOD_NOT_FOUND, "Method not found", response_id),
-        };
-
-        Some(response)
+        handle_value(self, value).await
     }
 
-    async fn handle_tool_call(&self, params: Value, id: Value) -> McpResponse {
-        let Some(name) = params.get("name").and_then(Value::as_str) else {
-            return error_response(INVALID_PARAMS, "tools/call requires params.name", id);
-        };
-        let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-        let result = match name {
-            "alchemist_engine_status" => self.tool_engine_status().await,
-            "alchemist_job_summary" => self.tool_job_summary().await,
-            "alchemist_recent_jobs" => self.tool_recent_jobs(arguments).await,
-            "alchemist_savings_summary" => self.tool_savings_summary().await,
-            "alchemist_scan_status" => self.tool_scan_status().await,
-            "alchemist_system_health" => self.tool_system_health().await,
-            "alchemist_plan_file" => {
-                plan_file_tool(&self.db, &self.config, &self.hardware_state, &arguments).await
-            }
-            _ => {
-                return error_response(INVALID_PARAMS, format!("Unknown tool: {name}"), id);
-            }
-        };
-
-        match result {
-            Ok(value) => ok_response(tool_result(value, false), id),
-            Err(message) => ok_response(tool_error_result(message), id),
-        }
-    }
-
-    async fn tool_engine_status(&self) -> std::result::Result<Value, String> {
-        let mode = self.agent.current_mode().await;
-        Ok(json!({
-            "engine_mode": mode.as_str(),
-            "is_paused": self.agent.is_paused(),
-            "is_manual_paused": self.agent.is_manual_paused(),
-            "is_scheduler_paused": self.agent.is_scheduler_paused(),
-            "is_draining": self.agent.is_draining(),
-            "concurrent_jobs_limit": self.agent.concurrent_jobs_limit()
-        }))
+    #[cfg(test)]
+    async fn handle_json_line(&self, line: &str) -> Option<McpResponse> {
+        handle_json_line(self, line).await
     }
 
     async fn tool_job_summary(&self) -> std::result::Result<Value, String> {
@@ -206,8 +223,8 @@ impl McpServer {
         Ok(json!(stats))
     }
 
-    async fn tool_recent_jobs(&self, arguments: Value) -> std::result::Result<Value, String> {
-        let limit = parse_bounded(&arguments, "limit", 10, 50)?;
+    async fn tool_recent_jobs(&self, arguments: &Value) -> std::result::Result<Value, String> {
+        let limit = parse_bounded(arguments, "limit", 10, 50)?;
         // Bounded in SQL. This used to load every non-archived job — each with two
         // correlated subqueries — and then `take(limit)` in Rust, so asking for 10
         // recent jobs materialized the entire jobs table on a large library.
@@ -257,38 +274,43 @@ impl McpServer {
         Ok(json!(summary))
     }
 
-    async fn tool_scan_status(&self) -> std::result::Result<Value, String> {
-        let Some(scanner) = &self.library_scanner else {
-            return Ok(json!({
-                "available": false,
-                "is_running": false,
-                "files_found": 0,
-                "files_added": 0,
-                "current_folder": null
-            }));
-        };
-        let status = scanner.get_status().await;
-        Ok(json!({
-            "available": true,
-            "is_running": status.is_running,
-            "files_found": status.files_found,
-            "files_added": status.files_added,
-            "current_folder": status.current_folder
-        }))
-    }
-
     async fn tool_system_health(&self) -> std::result::Result<Value, String> {
         let db_ready = self.db.get_stats().await.is_ok();
         Ok(json!({
             "version": crate::version::current(),
             "database_ready": db_ready,
+            "transport": "stdio",
             "mcp_mode": "read_only",
             "protocol_version": MCP_PROTOCOL_VERSION,
-            "tools": tool_definitions()
-                .into_iter()
-                .filter_map(|tool| tool.get("name").cloned())
-                .collect::<Vec<_>>()
+            "tools": tool_names(&stdio_tool_definitions()),
         }))
+    }
+}
+
+impl ToolHost for McpServer {
+    async fn instructions(&self) -> String {
+        "Read-only Alchemist access over stdio, from a separate process that reads Alchemist's database. Tools read job counts, recent jobs, savings and health, and plan files (a dry run). They cannot see or control the running server's engine or scanner; for that, and for actions such as queueing files, connect to the server's HTTP endpoint at /api/mcp with an API token.".to_string()
+    }
+
+    async fn tools(&self) -> Vec<Value> {
+        stdio_tool_definitions()
+    }
+
+    async fn call_tool(&self, name: &str, arguments: Value) -> ToolOutcome {
+        let result = match name {
+            "alchemist_job_summary" => self.tool_job_summary().await,
+            "alchemist_recent_jobs" => self.tool_recent_jobs(&arguments).await,
+            "alchemist_savings_summary" => self.tool_savings_summary().await,
+            "alchemist_system_health" => self.tool_system_health().await,
+            "alchemist_plan_file" => {
+                plan_file_tool(&self.db, &self.config, &self.hardware_state, &arguments).await
+            }
+            _ => return ToolOutcome::Unknown,
+        };
+        match result {
+            Ok(value) => ToolOutcome::Ok(value),
+            Err(message) => ToolOutcome::Err(message),
+        }
     }
 }
 
@@ -352,6 +374,46 @@ pub(crate) async fn plan_file_tool(
     }))
 }
 
+/// Whether a tool only reads, or changes state (and how).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolEffect {
+    Read,
+    Write,
+    /// Changes state in a way that discards work or overwrites settings.
+    Destructive,
+}
+
+pub(crate) fn tool_definition(
+    name: &str,
+    title: &str,
+    description: &str,
+    input_schema: Value,
+    effect: ToolEffect,
+) -> Value {
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": input_schema,
+        "annotations": {
+            "readOnlyHint": effect == ToolEffect::Read,
+            "destructiveHint": effect == ToolEffect::Destructive,
+            "openWorldHint": false
+        }
+    })
+}
+
+pub(crate) fn no_arguments() -> Value {
+    json!({ "type": "object", "properties": {}, "additionalProperties": false })
+}
+
+pub(crate) fn tool_names(tools: &[Value]) -> Vec<Value> {
+    tools
+        .iter()
+        .filter_map(|tool| tool.get("name").cloned())
+        .collect()
+}
+
 pub(crate) fn plan_file_tool_definition() -> Value {
     tool_definition(
         "alchemist_plan_file",
@@ -375,39 +437,18 @@ pub(crate) fn plan_file_tool_definition() -> Value {
             "required": ["path"],
             "additionalProperties": false
         }),
+        ToolEffect::Read,
     )
 }
 
-fn initialize_result() -> Value {
-    json!({
-        "protocolVersion": MCP_PROTOCOL_VERSION,
-        "capabilities": {
-            "tools": {
-                "listChanged": false
-            }
-        },
-        "serverInfo": {
-            "name": "alchemist",
-            "title": "Alchemist MCP Server",
-            "version": crate::version::current()
-        },
-        "instructions": "Read-only Alchemist server. Tools may inspect status, jobs, scan state, savings, and health, but do not mutate queue, engine, or configuration state."
-    })
-}
-
-fn tool_definitions() -> Vec<Value> {
+fn stdio_tool_definitions() -> Vec<Value> {
     vec![
-        tool_definition(
-            "alchemist_engine_status",
-            "Engine Status",
-            "Read Alchemist engine mode, pause/drain state, and concurrency limit.",
-            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
-        ),
         tool_definition(
             "alchemist_job_summary",
             "Job Summary",
             "Read aggregate counts for active, queued, completed, and failed jobs.",
-            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+            no_arguments(),
+            ToolEffect::Read,
         ),
         tool_definition(
             "alchemist_recent_jobs",
@@ -425,39 +466,40 @@ fn tool_definitions() -> Vec<Value> {
                 },
                 "additionalProperties": false
             }),
+            ToolEffect::Read,
         ),
         tool_definition(
             "alchemist_savings_summary",
             "Savings Summary",
             "Read storage savings and codec savings metrics.",
-            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
-        ),
-        tool_definition(
-            "alchemist_scan_status",
-            "Scan Status",
-            "Read current library scan progress.",
-            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+            no_arguments(),
+            ToolEffect::Read,
         ),
         tool_definition(
             "alchemist_system_health",
             "System Health",
             "Read Alchemist version, MCP mode, and database readiness.",
-            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+            no_arguments(),
+            ToolEffect::Read,
         ),
         plan_file_tool_definition(),
     ]
 }
 
-fn tool_definition(name: &str, title: &str, description: &str, input_schema: Value) -> Value {
+fn initialize_result(instructions: String) -> Value {
     json!({
-        "name": name,
-        "title": title,
-        "description": description,
-        "inputSchema": input_schema,
-        "annotations": {
-            "readOnlyHint": true,
-            "destructiveHint": false
-        }
+        "protocolVersion": MCP_PROTOCOL_VERSION,
+        "capabilities": {
+            "tools": {
+                "listChanged": false
+            }
+        },
+        "serverInfo": {
+            "name": "alchemist",
+            "title": "Alchemist MCP Server",
+            "version": crate::version::current()
+        },
+        "instructions": instructions
     })
 }
 
@@ -479,13 +521,19 @@ pub(crate) fn parse_bounded(
     usize::try_from(value).map_err(|err| err.to_string())
 }
 
-fn tool_result(structured: Value, is_error: bool) -> Value {
+fn tool_result(structured: Value) -> Value {
     let text = serde_json::to_string_pretty(&structured).unwrap_or_else(|err| {
         format!(
             "{{\"error\":\"failed to serialize structured content\",\"message\":\"{}\"}}",
             err
         )
     });
+    // MCP requires structuredContent to be an object.
+    let structured = if structured.is_object() {
+        structured
+    } else {
+        json!({ "result": structured })
+    };
     json!({
         "content": [
             {
@@ -494,7 +542,7 @@ fn tool_result(structured: Value, is_error: bool) -> Value {
             }
         ],
         "structuredContent": structured,
-        "isError": is_error
+        "isError": false
     })
 }
 
@@ -519,7 +567,7 @@ fn ok_response(result: Value, id: Value) -> McpResponse {
     }
 }
 
-fn error_response(code: i32, message: impl Into<String>, id: Value) -> McpResponse {
+pub(crate) fn error_response(code: i32, message: impl Into<String>, id: Value) -> McpResponse {
     McpResponse {
         jsonrpc: JSONRPC_VERSION,
         result: None,
@@ -534,14 +582,9 @@ fn error_response(code: i32, message: impl Into<String>, id: Value) -> McpRespon
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Transcoder;
-    use crate::config::Config;
-    use crate::db::{EventChannels, Job, JobState};
-    use crate::system::hardware::HardwareState;
+    use crate::db::{Job, JobState};
     use chrono::Utc;
-    use std::path::PathBuf;
     use std::sync::OnceLock;
-    use tokio::sync::RwLock;
     use tokio::sync::{Mutex, OwnedMutexGuard};
 
     static TEST_DB_LOCK: OnceLock<Arc<Mutex<()>>> = OnceLock::new();
@@ -574,26 +617,8 @@ mod tests {
         let db_path = temp_db_path();
         let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
         let config = Arc::new(RwLock::new(Config::default()));
-        let agent = Arc::new(
-            Agent::new(
-                db.clone(),
-                Arc::new(Transcoder::new()),
-                config.clone(),
-                HardwareState::new(None),
-                Arc::new(EventChannels::default()),
-                false,
-            )
-            .await,
-        );
-        let scanner = Arc::new(LibraryScanner::new(db.clone(), config.clone()));
         Ok(TestFixture {
-            server: McpServer::new(
-                db,
-                agent,
-                Some(scanner),
-                config,
-                HardwareState::new(Some(cpu_hardware())),
-            ),
+            server: McpServer::new(db, config, HardwareState::new(Some(cpu_hardware()))),
             path: db_path,
             _guard: guard,
         })
@@ -792,9 +817,17 @@ mod tests {
             .iter()
             .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_string))
             .collect();
-        assert!(names.contains(&"alchemist_engine_status".to_string()));
-        assert!(!names.iter().any(|name| name.contains("trigger")));
+        assert!(names.contains(&"alchemist_job_summary".to_string()));
+        assert!(names.contains(&"alchemist_plan_file".to_string()));
+        // The stdio process cannot see the server's engine or scanner.
+        assert!(!names.iter().any(|name| name.contains("engine")));
+        assert!(!names.iter().any(|name| name.contains("scan")));
         assert!(!names.iter().any(|name| name.contains("enqueue")));
+        assert!(
+            tools
+                .iter()
+                .all(|tool| { tool.pointer("/annotations/readOnlyHint") == Some(&json!(true)) })
+        );
         fixture.cleanup();
         Ok(())
     }
@@ -824,7 +857,7 @@ mod tests {
                 "tools/call",
                 5,
                 json!({
-                    "name": "alchemist_engine_status",
+                    "name": "alchemist_system_health",
                     "arguments": {}
                 }),
             ),
@@ -842,8 +875,8 @@ mod tests {
                 .result
                 .as_ref()
                 .and_then(|result| result.get("structuredContent"))
-                .and_then(|content| content.get("engine_mode"))
-                .is_some()
+                .and_then(|content| content.get("transport"))
+                == Some(&json!("stdio"))
         );
         fixture.cleanup();
         Ok(())

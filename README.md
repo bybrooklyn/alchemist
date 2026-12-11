@@ -29,7 +29,7 @@ Everything is visible in the web dashboard. You can see what is running, what wa
 - Create named API tokens for automation, with `read_only`, `arr_webhook`, `jellyfin`, and `full_access` access classes.
 - Accept Sonarr/Radarr download webhooks through a narrowed `arr_webhook` token and optional container path translations.
 - Connect Jellyfin with a narrowed plugin token for enqueue, completion events, job details, and library refresh.
-- Expose read-only operational context to local assistants through the MCP server.
+- Let AI agents check the queue, plan files track by track before encoding, and (if you allow it) queue files and control the engine through the MCP endpoint.
 - Keep heavy jobs out of the way with a scheduler for off-peak hours.
 - Push urgent files to the front with the priority queue.
 - Switch the engine between background, balanced, and throughput modes without restarting the app.
@@ -193,7 +193,7 @@ alchemist plan /path/to/media --json
 - Read-only tokens are limited to observability and monitoring routes.
 - ARR webhooks should use the dedicated `arr_webhook` token class, not a full-access token.
 - Jellyfin plugins should use the dedicated `jellyfin` token class, not a full-access token.
-- MCP clients can launch `alchemist --mcp` for read-only engine, job, scan, savings, and system-health tools.
+- MCP clients connect to `/api/mcp` with an API token; tools that change anything need a full-access token and `[mcp] allow_writes = true`. `alchemist --mcp` offers a read-only stdio server.
 
 ## Open Source
 

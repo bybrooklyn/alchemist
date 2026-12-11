@@ -69,6 +69,13 @@ All notable changes to this project will be documented in this file.
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
 
+### Changed
+
+- The stdio MCP server (`alchemist --mcp`) no longer offers
+  `alchemist_engine_status` or `alchemist_scan_status`. It runs as its own
+  process, so they described that process's idle engine and scanner, not the
+  server's. Use the HTTP endpoint for live engine and scan state.
+
 ### Removed
 
 - Opt-in anonymous usage reporting is gone: the setting, the setup-wizard
@@ -84,6 +91,20 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- MCP over HTTP: the running server answers the Model Context Protocol at
+  `POST /api/mcp` (and `/api/v1/mcp`), so agents see the live engine, queue and
+  scanner. API tokens only (`Authorization: Bearer`; the session cookie and
+  cross-site `Origin`s are refused), and each tool follows the access rules of
+  the REST route it stands for. Read tools: engine status, job summary, job
+  list, job detail (last 50 log lines), savings, scan status, transcode
+  settings, system health and the plan dry run. With `[mcp] allow_writes =
+  true` (off by default, read live), full-access tokens also get tools to queue
+  a file, cancel, retry or reprioritise jobs, retry all failed jobs, pause,
+  resume or drain the engine, start a scan, and change transcode settings
+  (partial changes merged into the saved settings; unknown fields refused).
+  Write tools answer with the state after the action. There are no tools that
+  delete jobs, clear history or logs, or touch tokens, notifications or
+  integrations.
 - MCP tool `alchemist_plan_file`: a dry run of what Alchemist would do with a
   file or folder (decision and reason, encoder, and for every audio and
   subtitle track whether it is copied, converted, written as a sidecar, burned
