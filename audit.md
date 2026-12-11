@@ -1465,7 +1465,9 @@ replaced the new tab's rows until the next poll. `onRefresh` now goes through
 `latestFetchJobsRef`. Test: "a priority change that finishes after a tab switch refreshes the
 tab now showing" in the same spec. Batch actions, clear-completed and enqueue still call
 `fetchJobs` directly: they wait for their request while a `ConfirmDialog` or the Add file
-dialog keeps the page inert, so the view cannot change underneath them.
+dialog keeps the page inert, so the user cannot change the view underneath them. The view can
+still change without user input in that window, through a search debounce that fires late or
+the empty-page step-back after a poll; neither path was reproduced or changed.
 
 **Files:**
 - `web/src/components/JobManager.tsx:368–411` — `fetchJobs` closes over tab/sort/page/search at call time and unconditionally `setJobs(data)`; there is no sequence token or AbortController.
