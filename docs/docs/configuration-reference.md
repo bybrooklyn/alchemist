@@ -58,6 +58,8 @@ manual update guidance instead.
 | `strip_audio_by_title` | list | `[]` | Remove audio tracks whose title contains any configured case-insensitive substring |
 | `keep_audio_languages` | list | `[]` | Keep only audio tracks with matching ISO 639-2 language tags; untagged tracks are kept |
 | `keep_only_default_audio` | bool | `false` | Keep only the default audio track after other filters run |
+| `keep_subtitle_languages` | list | `[]` | When subtitles are copied, keep only subtitle tracks with matching ISO 639-2 language tags; untagged tracks are kept. Empty keeps every track |
+| `keep_forced_subtitles` | bool | `true` | With `keep_subtitle_languages` set, also keep forced subtitle tracks whatever their language |
 
 ## `[hardware]`
 
