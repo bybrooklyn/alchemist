@@ -4,7 +4,7 @@ use super::middleware::{allow_login_attempt, get_cookie_value, resolved_client_i
 use super::{AppState, api_error_response};
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordVerifier},
+    password_hash::{PasswordVerifier, phc::PasswordHash},
 };
 use axum::{
     extract::{ConnectInfo, Request, State},

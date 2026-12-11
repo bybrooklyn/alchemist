@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
   symlinked library root is followed, symlinked folders inside it are not).
 - dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
   not use; default config and data paths are unchanged).
+- argon2 0.6. Existing password hashes keep working (a test verifies a hash
+  made by 0.5), and new hashes use the same argon2id parameters.
 
 ### Security
 
