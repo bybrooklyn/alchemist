@@ -4,9 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-rc.2] - 2026-12-11
 
-Second release candidate for Alchemist 1.0. It fixes three problems found
-while smoke-testing 1.0.0-rc.1; everything in the 1.0.0-rc.1 notes below
-also applies.
+Second release candidate for Alchemist 1.0. It fixes the problems found
+while smoke-testing 1.0.0-rc.1, most importantly settings lost when upgrading
+from 0.2.x. Everything in the 1.0.0-rc.1 notes below also applies.
 
 ### Fixed
 
