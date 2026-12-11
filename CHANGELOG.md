@@ -16,6 +16,12 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `alchemist --mcp` no longer writes its startup logs to stdout. The MCP stdio
+  transport allows only protocol messages there, and the banner and startup
+  lines (about 37 of them, with colour codes) came before the first reply.
+  Terminal logs go to stderr in `--mcp` and `plan --json` modes, so
+  `plan --json` output is clean JSON too, and the "Press Enter to exit" prompt
+  after an error only appears in an interactive terminal.
 - Subtitle mode `extract` no longer drops subtitle tracks it cannot turn into
   sidecar files. Image subtitles (DVD, PGS) and other codecs with no sidecar
   format were silently removed (a file with 8 DVD subtitle tracks came out

@@ -130,8 +130,14 @@ async fn main() -> Result<()> {
         Ok(_) => Ok(()),
         Err(e) => {
             error!("Application error: {}", e);
-            // On error, if we are in a terminal that might close, pause
-            if std::env::var("ALCHEMIST_NO_PAUSE").is_err() {
+            // On error, if we are in a terminal that might close, pause. Not
+            // when stdin/stdout are pipes (MCP over stdio, `plan --json`):
+            // the prompt would corrupt the output and swallow the next input.
+            use std::io::IsTerminal;
+            if std::env::var("ALCHEMIST_NO_PAUSE").is_err()
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal()
+            {
                 println!("\nPress Enter to exit...");
                 let mut input = String::new();
                 let _ = std::io::stdin().read_line(&mut input);
@@ -384,7 +390,7 @@ async fn run() -> Result<()> {
     let args = Args::parse();
     // Held for the lifetime of `run()` so the non-blocking file writer keeps
     // flushing; dropped on shutdown.
-    let _log_guard = init_logging(args.debug_flags);
+    let _log_guard = init_logging(args.debug_flags, terminal_logs_to_stderr(&args));
 
     if args.install {
         return install_binary(args.install_directory).await;
@@ -1543,12 +1549,30 @@ where
     }
 }
 
+/// Whether terminal logs must go to stderr because stdout carries machine
+/// output: JSON-RPC for `--mcp` (the MCP stdio transport allows nothing else on
+/// stdout) and the JSON document of `plan --json`.
+fn terminal_logs_to_stderr(args: &Args) -> bool {
+    args.mcp || matches!(args.command, Some(Commands::Plan { json: true, .. }))
+}
+
+fn terminal_log_writer(to_stderr: bool) -> tracing_subscriber::fmt::writer::BoxMakeWriter {
+    if to_stderr {
+        tracing_subscriber::fmt::writer::BoxMakeWriter::new(std::io::stderr)
+    } else {
+        tracing_subscriber::fmt::writer::BoxMakeWriter::new(std::io::stdout)
+    }
+}
+
 /// Initialise logging. Returns a `WorkerGuard` that must be kept alive for the
 /// duration of the program — dropping it flushes the non-blocking file writer.
 /// `None` is returned only when the log directory could not be created, in which
 /// case logging still works on stdout.
 #[must_use]
-fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+fn init_logging(
+    debug_flags: bool,
+    logs_to_stderr: bool,
+) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
@@ -1588,7 +1612,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
             registry
                 .with(
                     tracing_subscriber::fmt::layer()
-                        .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                        .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                            logs_to_stderr,
+                        )))
                         .with_target(true)
                         .with_thread_ids(debug_flags)
                         .with_thread_names(debug_flags)
@@ -1605,7 +1631,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
                 registry
                     .with(
                         tracing_subscriber::fmt::layer()
-                            .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                            .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                                logs_to_stderr,
+                            )))
                             .with_target(true)
                             .with_thread_ids(true)
                             .with_thread_names(true)
@@ -1616,7 +1644,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
                 registry
                     .with(
                         tracing_subscriber::fmt::layer()
-                            .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                            .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                                logs_to_stderr,
+                            )))
                             .without_time()
                             .with_target(false)
                             .compact(),
@@ -1633,6 +1663,27 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
 mod logging_tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn machine_output_modes_log_to_stderr() {
+        let parse = |argv: &[&str]| {
+            Args::try_parse_from(argv)
+                .unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"))
+        };
+        assert!(terminal_logs_to_stderr(&parse(&["alchemist", "--mcp"])));
+        assert!(terminal_logs_to_stderr(&parse(&[
+            "alchemist",
+            "plan",
+            "--json",
+            "/tmp/media"
+        ])));
+        assert!(!terminal_logs_to_stderr(&parse(&[
+            "alchemist",
+            "plan",
+            "/tmp/media"
+        ])));
+        assert!(!terminal_logs_to_stderr(&parse(&["alchemist"])));
+    }
 
     #[test]
     fn debug_flags_arg_parses() {
