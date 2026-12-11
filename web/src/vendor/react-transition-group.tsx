@@ -1,9 +1,9 @@
 import { Children, useEffect } from "react";
-import type { ReactNode } from "react";
+import type { ElementType, ReactNode } from "react";
 
 interface TransitionGroupProps {
     children?: ReactNode;
-    component?: keyof JSX.IntrinsicElements | ((props: { children?: ReactNode }) => JSX.Element);
+    component?: ElementType<{ children?: ReactNode }>;
 }
 
 interface TransitionProps {
