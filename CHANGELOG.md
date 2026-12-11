@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
   not use; default config and data paths are unchanged).
 - argon2 0.6. Existing password hashes keep working (a test verifies a hash
   made by 0.5), and new hashes use the same argon2id parameters.
+- notify 9 for the folder watcher (Linux inotify gets rename and large
+  recursive-watch fixes; the events Alchemist reacts to are unchanged).
 
 ### Security
 
