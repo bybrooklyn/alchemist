@@ -26,9 +26,8 @@ Everything is visible in the web dashboard. You can see what is running, what wa
 - See exactly how much storage you have recovered in the savings dashboard.
 - Understand every skipped file immediately with plain-English explanations.
 - Get a ping when work finishes through Discord, Gotify, ntfy, Telegram, email, or a webhook, with quiet hours for non-critical events.
-- Create named API tokens for automation, with `read_only`, `arr_webhook`, `jellyfin`, and `full_access` access classes.
+- Create named API tokens for automation, with `read_only`, `arr_webhook`, and `full_access` access classes.
 - Accept Sonarr/Radarr download webhooks through a narrowed `arr_webhook` token and optional container path translations.
-- Connect Jellyfin with a narrowed plugin token for enqueue, completion events, job details, and library refresh.
 - Let AI agents check the queue, plan files track by track before encoding, and (if you allow it) queue files and control the engine through the MCP endpoint.
 - Keep heavy jobs out of the way with a scheduler for off-peak hours.
 - Push urgent files to the front with the priority queue.
@@ -192,7 +191,6 @@ alchemist plan /path/to/media --json
 - API automation can use bearer tokens created in **Settings → API Tokens**.
 - Read-only tokens are limited to observability and monitoring routes.
 - ARR webhooks should use the dedicated `arr_webhook` token class, not a full-access token.
-- Jellyfin plugins should use the dedicated `jellyfin` token class, not a full-access token.
 - MCP clients connect to `/api/mcp` with an API token; tools that change anything need a full-access token and `[mcp] allow_writes = true`. `alchemist --mcp` offers a read-only stdio server.
 
 ## Open Source

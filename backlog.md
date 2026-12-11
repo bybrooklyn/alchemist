@@ -54,7 +54,6 @@ documentation, or iteration.
 - Release workflow renders package metadata from release assets/checksums
 - Windows in-app update check against GitHub Releases
 - Changelog-backed GitHub release notes and post-publication native/Docker smoke
-- Jellyfin plugin zip, MD5, SHA-256, and stable catalog-feed publishing
 
 ### Expanded Library Intelligence
 - Duplicate groups remain
@@ -83,7 +82,7 @@ documentation, or iteration.
 ### Integration Surfaces
 - ARR webhook ingress accepts Sonarr/Radarr download/import events and reuses the standard enqueue-by-path rules
 - MCP v1 is read-only and exposes status, jobs, savings, scan state, and system health over stdio
-- Jellyfin plugin scaffold builds and listens for library add/update events, with dry-run and path translation controls
+- The Jellyfin plugin was discontinued in 1.0 (source removed; legacy `jellyfin` tokens are refused)
 
 ---
 
@@ -165,12 +164,9 @@ documentation, or iteration.
 - Only promote these if they become strategically important
 
 ### Jellyfin / Plex Refresh Hook (INT-2)
-- Jellyfin plugin path and release packaging are implemented: completed
-  Alchemist jobs can trigger a containing-directory refresh through Jellyfin's
-  library monitor
-- Complete stable install-from-feed validation against Jellyfin `10.11.10`
-  before calling the integration release-ready
-- Keep Plex as future work after the Jellyfin pattern is proven
+- The Jellyfin plugin was discontinued in 1.0. A refresh hook, if it comes
+  back, should call the media server's API from Alchemist instead of shipping
+  a plugin for it
 
 ### Prometheus Metrics (OBS-1)
 - Expose a `GET /metrics` endpoint behind a config flag (`metrics.enabled`, `metrics.bind`)

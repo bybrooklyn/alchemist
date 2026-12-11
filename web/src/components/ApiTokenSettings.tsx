@@ -105,7 +105,7 @@ export default function ApiTokenSettings() {
                     <h3 className="text-sm font-semibold text-helios-ink">New token</h3>
                     <p className="text-[13px] text-helios-slate">
                         Read only: view status. Webhook: only <span className="font-mono">POST /api/webhooks/arr</span>.
-                        Jellyfin: queue media and read job details. Full access: everything a signed-in user can do.
+                        Full access: everything a signed-in user can do.
                     </p>
                 </div>
 
@@ -144,7 +144,6 @@ export default function ApiTokenSettings() {
                         >
                             <option value="read_only">Read only</option>
                             <option value="arr_webhook">Arr webhook only</option>
-                            <option value="jellyfin">Jellyfin plugin</option>
                             <option value="full_access">Full access</option>
                         </select>
                     </div>
@@ -221,6 +220,7 @@ export default function ApiTokenSettings() {
 const ACCESS_LABELS: Record<ApiTokenAccessLevel, string> = {
     read_only: "Read only",
     arr_webhook: "Arr webhook",
-    jellyfin: "Jellyfin plugin",
+    // Discontinued in 1.0: only tokens made by earlier versions show it.
+    jellyfin: "Jellyfin plugin (discontinued)",
     full_access: "Full access",
 };

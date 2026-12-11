@@ -11,6 +11,14 @@ All notable changes to this project will be documented in this file.
   another part of the page had already fetched instead of what the page was
   built with (UX-21).
 
+### Removed
+
+- The Jellyfin plugin is discontinued. It is no longer built, tested or
+  published, and releases no longer attach its zip and checksums. API tokens
+  with the `jellyfin` access level made by earlier versions are refused
+  (`403 API_TOKEN_DISCONTINUED`) and can no longer be created; they still
+  appear under Settings → API Tokens so they can be revoked.
+
 ## [1.0.0-rc.2] - 2026-12-11
 
 Second release candidate for Alchemist 1.0. It fixes the problems found

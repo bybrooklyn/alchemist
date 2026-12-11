@@ -1076,6 +1076,13 @@ pub(crate) async fn create_api_token_handler(
             "token name must not be empty",
         );
     }
+    if payload.access_level == ApiTokenAccessLevel::Jellyfin {
+        return api_error_response(
+            StatusCode::BAD_REQUEST,
+            "API_TOKEN_ACCESS_LEVEL_DISCONTINUED",
+            "the Jellyfin plugin was discontinued in Alchemist 1.0, so jellyfin tokens can no longer be created",
+        );
+    }
 
     let plaintext_token = format!(
         "alc_tok_{}",

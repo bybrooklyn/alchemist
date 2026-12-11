@@ -76,9 +76,7 @@ pub(crate) fn principal_allows(principal: &AuthPrincipal, method: &Method, path:
         PrincipalKind::ApiToken(ApiTokenAccessLevel::ArrWebhook) => {
             arr_webhook_api_token_allows(method, path)
         }
-        PrincipalKind::ApiToken(ApiTokenAccessLevel::Jellyfin) => {
-            jellyfin_api_token_allows(method, path)
-        }
+        PrincipalKind::ApiToken(ApiTokenAccessLevel::Jellyfin) => false,
     }
 }
 
@@ -369,13 +367,11 @@ pub(crate) async fn auth_middleware(
                             );
                         }
                         ApiTokenAccessLevel::Jellyfin => {
-                            if jellyfin_api_token_allows(&method, normalized_path.as_str()) {
-                                return next.run(req).await;
-                            }
                             return api_error_response(
                                 StatusCode::FORBIDDEN,
-                                "API_TOKEN_FORBIDDEN",
-                                "Forbidden",
+                                "API_TOKEN_DISCONTINUED",
+                                "Jellyfin plugin tokens were discontinued in Alchemist 1.0. \
+                                 Revoke this token in Settings → API Tokens.",
                             );
                         }
                     }
@@ -508,21 +504,6 @@ fn read_only_api_token_allows(method: &Method, path: &str) -> bool {
 
 fn arr_webhook_api_token_allows(method: &Method, path: &str) -> bool {
     *method == Method::POST && path == "/api/webhooks/arr"
-}
-
-fn jellyfin_api_token_allows(method: &Method, path: &str) -> bool {
-    if *method == Method::POST && path == "/api/jobs/enqueue" {
-        return true;
-    }
-
-    if *method != Method::GET && *method != Method::HEAD {
-        return false;
-    }
-
-    path == "/api/system/info"
-        || path == "/api/ready"
-        || path == "/api/events"
-        || path.starts_with("/api/jobs/") && path.ends_with("/details")
 }
 
 pub(crate) async fn rate_limit_middleware(

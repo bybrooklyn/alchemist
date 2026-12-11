@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-11
 
+> 2026-12-11: the Jellyfin plugin was discontinued for 1.0 and its source removed.
+> Findings that refer to `integrations/jellyfin` are history; `jellyfin` API tokens
+> from earlier versions are now refused (`API_TOKEN_DISCONTINUED`).
+>
 > 2026-12-11, 1.0.0-rc.2 smoke: UX-21. The sidebar, header and dashboard islands sometimes failed
 > hydration (React error #418) when another island's fetch landed first. Present since at
 > least 0.3.5; not P1/P2. Resolved on `fix/hydration-store-race`.

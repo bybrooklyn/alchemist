@@ -1282,23 +1282,90 @@ async fn arr_webhook_api_token_scope_is_limited_to_arr_webhook_route()
     Ok(())
 }
 
+/// The Jellyfin plugin was discontinued in 1.0. A `jellyfin` token made by an
+/// earlier version still loads and is listed, so it can be revoked, but every
+/// request made with it is refused, and new ones cannot be created.
 #[tokio::test]
-async fn jellyfin_api_token_scope_allows_enqueue_events_and_job_details_only()
+async fn discontinued_jellyfin_token_is_refused_listed_revocable_and_not_creatable()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let media_root = temp_path("alchemist_jellyfin_token_root", "dir");
-    std::fs::create_dir_all(&media_root)?;
-    let input_path = media_root.join("movie.mkv");
-    std::fs::write(&input_path, b"not a real movie")?;
-
-    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
-        config.scanner.directories = vec![media_root.to_string_lossy().to_string()];
-    })
-    .await?;
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
     let token =
         create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::Jellyfin).await?;
 
-    let info_response = app
+    // Every route the plugin used, plus ones it never could.
+    for (method, uri) in [
+        (Method::GET, "/api/v1/system/info"),
+        (Method::GET, "/api/v1/events"),
+        (Method::GET, "/api/v1/jobs/1/details"),
+        (Method::POST, "/api/v1/jobs/enqueue"),
+        (Method::GET, "/api/v1/settings/config"),
+        (Method::POST, "/api/v1/engine/resume"),
+        (Method::POST, "/api/v1/mcp"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(bearer_request(method.clone(), uri, &token, Body::empty()))
+            .await?;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+        let body = body_text(response).await;
+        assert!(
+            body.contains("API_TOKEN_DISCONTINUED"),
+            "{method} {uri}: {body}"
+        );
+    }
+
+    let session = create_session(state.db.as_ref()).await?;
+    let list_response = app
         .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/v1/settings/api-tokens",
+            &session,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(list_response.status(), StatusCode::OK);
+    let tokens: serde_json::Value =
+        serde_json::from_slice(&to_bytes(list_response.into_body(), usize::MAX).await?)?;
+    let listed = tokens
+        .as_array()
+        .and_then(|tokens| {
+            tokens
+                .iter()
+                .find(|token| token["access_level"] == "jellyfin")
+        })
+        .cloned()
+        .ok_or("the jellyfin token must still be listed")?;
+    let id = listed["id"].as_i64().ok_or("token id")?;
+
+    let create_response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/v1/settings/api-tokens",
+            &session,
+            json!({ "name": "jellyfin", "access_level": "jellyfin" }),
+        ))
+        .await?;
+    assert_eq!(create_response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(create_response)
+            .await
+            .contains("API_TOKEN_ACCESS_LEVEL_DISCONTINUED")
+    );
+    assert_eq!(state.db.list_api_tokens().await?.len(), 1);
+
+    let revoke_response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::DELETE,
+            &format!("/api/v1/settings/api-tokens/{id}"),
+            &session,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(revoke_response.status(), StatusCode::OK);
+    let after_revoke = app
         .oneshot(bearer_request(
             Method::GET,
             "/api/v1/system/info",
@@ -1306,78 +1373,9 @@ async fn jellyfin_api_token_scope_allows_enqueue_events_and_job_details_only()
             Body::empty(),
         ))
         .await?;
-    assert_eq!(info_response.status(), StatusCode::OK);
+    assert_eq!(after_revoke.status(), StatusCode::UNAUTHORIZED);
 
-    let events_response = app
-        .clone()
-        .oneshot(bearer_request(
-            Method::GET,
-            "/api/v1/events",
-            &token,
-            Body::empty(),
-        ))
-        .await?;
-    assert_eq!(events_response.status(), StatusCode::OK);
-
-    let enqueue_response = app
-        .clone()
-        .oneshot(bearer_json_request(
-            Method::POST,
-            "/api/v1/jobs/enqueue",
-            &token,
-            json!({
-                "path": input_path.to_string_lossy()
-            }),
-        ))
-        .await?;
-    assert_eq!(enqueue_response.status(), StatusCode::OK);
-
-    let details_response = app
-        .clone()
-        .oneshot(bearer_request(
-            Method::GET,
-            "/api/v1/jobs/999999/details",
-            &token,
-            Body::empty(),
-        ))
-        .await?;
-    assert_eq!(details_response.status(), StatusCode::NOT_FOUND);
-
-    let settings_response = app
-        .clone()
-        .oneshot(bearer_request(
-            Method::GET,
-            "/api/v1/settings/config",
-            &token,
-            Body::empty(),
-        ))
-        .await?;
-    assert_eq!(settings_response.status(), StatusCode::FORBIDDEN);
-
-    let engine_response = app
-        .clone()
-        .oneshot(bearer_request(
-            Method::POST,
-            "/api/v1/engine/resume",
-            &token,
-            Body::empty(),
-        ))
-        .await?;
-    assert_eq!(engine_response.status(), StatusCode::FORBIDDEN);
-
-    let arr_response = app
-        .oneshot(bearer_json_request(
-            Method::POST,
-            "/api/v1/webhooks/arr",
-            &token,
-            json!({
-                "eventType": "Test"
-            }),
-        ))
-        .await?;
-    assert_eq!(arr_response.status(), StatusCode::FORBIDDEN);
-
-    cleanup_paths(&[input_path, media_root, config_path, db_path]);
+    cleanup_paths(&[config_path, db_path]);
     Ok(())
 }
 
