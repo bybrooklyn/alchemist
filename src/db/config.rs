@@ -8,6 +8,55 @@ use super::Db;
 use super::types::*;
 use super::{NotificationTargetSchemaFlags, WatchDirSchemaFlags};
 
+/// `schema_info` key recording whether this database still holds settings
+/// from Alchemist 0.2.x that config.toml may not have (P1-18). Absent: the
+/// database never belonged to 0.2.x, so config.toml is the source of truth.
+/// `pending`: a 0.2.x database whose settings startup has not yet written to
+/// config.toml. `done`: config.toml holds them.
+const LEGACY_SETTINGS_KEY: &str = "legacy_settings_adoption";
+const LEGACY_SETTINGS_PENDING: &str = "pending";
+const LEGACY_SETTINGS_DONE: &str = "done";
+
+/// The `schema_version` that Alchemist 0.2.x leaves (its last migration,
+/// `20260112000000_db_stability`). The next version, 3, comes from
+/// `20260320090000_jobs_archived`, which shipped with 0.3.0 together with
+/// the config.toml projection (the projection commit is an ancestor of the
+/// one that added that migration), so a database at 3 or later has been
+/// projected from a config.toml at least once.
+const LAST_SCHEMA_VERSION_BEFORE_PROJECTION: i64 = 2;
+
+/// Mark a database last written by Alchemist 0.2.x as holding settings that
+/// config.toml may not have. Runs before migrations (see `Db::new`). A fresh
+/// database has no `schema_info` yet and is left alone. A version that is
+/// missing or does not parse counts as 0.2.x: adopting nothing is harmless,
+/// missing a 0.2.x database loses its settings.
+pub(super) async fn flag_legacy_settings_database(pool: &sqlx::SqlitePool) -> Result<()> {
+    let has_schema_info: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_info'",
+    )
+    .fetch_optional(pool)
+    .await?;
+    if has_schema_info.is_none() {
+        return Ok(());
+    }
+    let schema_version: Option<String> =
+        sqlx::query_scalar("SELECT value FROM schema_info WHERE key = 'schema_version'")
+            .fetch_optional(pool)
+            .await?;
+    let written_by_0_2 = match schema_version.as_deref().map(|v| v.trim().parse::<i64>()) {
+        Some(Ok(version)) => version <= LAST_SCHEMA_VERSION_BEFORE_PROJECTION,
+        Some(Err(_)) | None => true,
+    };
+    if written_by_0_2 {
+        sqlx::query("INSERT OR IGNORE INTO schema_info (key, value) VALUES (?, ?)")
+            .bind(LEGACY_SETTINGS_KEY)
+            .bind(LEGACY_SETTINGS_PENDING)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 fn notification_config_string(config_json: &str, key: &str) -> Option<String> {
     serde_json::from_str::<JsonValue>(config_json)
         .ok()
@@ -900,6 +949,122 @@ impl Db {
             .await?;
         Ok(())
     }
+
+    /// Whether this is a 0.2.x database whose settings config.toml may not
+    /// hold yet (P1-18). See [`LEGACY_SETTINGS_KEY`].
+    pub async fn legacy_settings_adoption_pending(&self) -> Result<bool> {
+        let value: Option<String> =
+            sqlx::query_scalar("SELECT value FROM schema_info WHERE key = ?")
+                .bind(LEGACY_SETTINGS_KEY)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(value.as_deref() == Some(LEGACY_SETTINGS_PENDING))
+    }
+
+    /// Record that config.toml now holds every setting this database held, so
+    /// startup never adopts them again and a later removal from config.toml
+    /// stays removed.
+    pub async fn finish_legacy_settings_adoption(&self) -> Result<()> {
+        sqlx::query("INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, ?)")
+            .bind(LEGACY_SETTINGS_KEY)
+            .bind(LEGACY_SETTINGS_DONE)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Every setting the startup projection replaces, read as the database
+    /// holds it (P1-18). Unlike the runtime getters this keeps disabled
+    /// watch folders and the 0.2.x `extensions` column, and tolerates NULLs
+    /// in nullable 0.2.x columns, so an odd legacy row cannot stop startup.
+    pub async fn get_database_settings(&self) -> Result<DatabaseSettings> {
+        let flags = &self.watch_dir_flags;
+        let recursive_expr = if flags.has_is_recursive {
+            "COALESCE(is_recursive, 1)"
+        } else if flags.has_recursive {
+            "COALESCE(recursive, 1)"
+        } else {
+            "1"
+        };
+        let enabled_expr = if flags.has_enabled {
+            "COALESCE(enabled, 1)"
+        } else {
+            "1"
+        };
+        let extensions_expr = if flags.has_extensions {
+            "extensions"
+        } else {
+            "NULL"
+        };
+        let watch_dir_query = format!(
+            "SELECT path, {recursive_expr} AS is_recursive, {enabled_expr} AS enabled,
+                    {extensions_expr} AS extensions
+             FROM watch_dirs ORDER BY id ASC"
+        );
+        // Audited: every interpolated fragment above is a fixed literal chosen
+        // by schema introspection; no caller data reaches the SQL text.
+        let watch_dirs = sqlx::query_as::<_, (String, bool, bool, Option<String>)>(
+            sqlx::AssertSqlSafe(watch_dir_query),
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|(path, is_recursive, enabled, extensions)| StoredWatchDir {
+            path,
+            is_recursive,
+            enabled,
+            extensions,
+        })
+        .collect();
+
+        // Migration 20260407110000 adds `target_type_v2` and `config_json` and
+        // fills them from the 0.2.x columns, so both exist here. The fallback
+        // expressions match `get_notification_targets`.
+        let notification_targets =
+            sqlx::query_as::<_, (String, String, String, String, bool)>(
+                "SELECT
+                    name,
+                    COALESCE(
+                        NULLIF(target_type_v2, ''),
+                        CASE target_type
+                            WHEN 'discord' THEN 'discord_webhook'
+                            WHEN 'gotify' THEN 'gotify'
+                            ELSE 'webhook'
+                        END
+                    ) AS target_type,
+                    CASE
+                        WHEN trim(COALESCE(config_json, '')) != '' THEN config_json
+                        WHEN target_type = 'discord' THEN json_object('webhook_url', endpoint_url)
+                        WHEN target_type = 'gotify' THEN json_object('server_url', endpoint_url, 'app_token', COALESCE(auth_token, ''))
+                        ELSE json_object('url', endpoint_url, 'auth_token', auth_token)
+                    END AS config_json,
+                    COALESCE(events, '[]') AS events,
+                    COALESCE(enabled, 1) AS enabled
+                 FROM notification_targets
+                 ORDER BY id ASC",
+            )
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(
+                |(name, target_type, config_json, events, enabled)| StoredNotificationTarget {
+                    name,
+                    target_type,
+                    config_json,
+                    events,
+                    enabled,
+                },
+            )
+            .collect();
+
+        Ok(DatabaseSettings {
+            watch_dirs,
+            notification_targets,
+            schedule_windows: self.get_schedule_windows().await?,
+            file_settings: self.get_file_settings().await?,
+            active_theme_id: self.get_preference("active_theme_id").await?,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -995,6 +1160,60 @@ mod tests {
         );
 
         db.pool.close().await;
+        let _ = std::fs::remove_file(db_path);
+        Ok(())
+    }
+
+    /// P1-18: a database is flagged as holding 0.2.x settings from the
+    /// schema version it had before `Db::new` migrated it.
+    #[tokio::test]
+    async fn legacy_settings_flag_follows_the_pre_migration_schema_version() -> anyhow::Result<()> {
+        for (version, expected) in [
+            (Some("2"), true),
+            (Some("not-a-number"), true),
+            (None, true),
+            (Some("3"), false),
+            (Some("18"), false),
+        ] {
+            let db_path = temp_db_path("alchemist_legacy_settings_flag");
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    sqlx::sqlite::SqliteConnectOptions::new()
+                        .filename(&db_path)
+                        .create_if_missing(true),
+                )
+                .await?;
+            sqlx::query(
+                "CREATE TABLE schema_info (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)",
+            )
+            .execute(&pool)
+            .await?;
+            if let Some(version) = version {
+                sqlx::query("INSERT INTO schema_info (key, value) VALUES ('schema_version', ?)")
+                    .bind(version)
+                    .execute(&pool)
+                    .await?;
+            }
+            pool.close().await;
+
+            let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+            assert_eq!(
+                db.legacy_settings_adoption_pending().await?,
+                expected,
+                "schema_version {version:?}"
+            );
+            db.pool.close().await;
+            let _ = std::fs::remove_file(db_path);
+        }
+
+        // A fresh database is not flagged, before or after migrating.
+        let db_path = temp_db_path("alchemist_legacy_settings_flag_fresh");
+        for _ in 0..2 {
+            let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+            assert!(!db.legacy_settings_adoption_pending().await?);
+            db.pool.close().await;
+        }
         let _ = std::fs::remove_file(db_path);
         Ok(())
     }

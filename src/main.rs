@@ -141,11 +141,24 @@ async fn apply_reloaded_config(
     hardware_probe_log: &Arc<RwLock<hardware::HardwareProbeLog>>,
     event_channels: &Arc<EventChannels>,
 ) -> Result<hardware::HardwareInfo> {
-    let new_config = config::Config::load(config_path)
+    let mut new_config = config::Config::load(config_path)
         .map_err(|err| alchemist::error::AlchemistError::Config(err.to_string()))?;
     let (detected_hardware, probe_log) = hardware::detect_hardware_with_log(&new_config).await?;
     let new_limit = new_config.transcode.concurrent_jobs;
-    alchemist::settings::project_config_to_db(db.as_ref(), &new_config).await?;
+    // Same adoption as at startup: while settings from a 0.2.x database are
+    // not yet in config.toml (read-only config, or a failed save), projecting
+    // the reloaded file alone would delete them (P1-18).
+    alchemist::settings::adopt_and_project(
+        db.as_ref(),
+        &mut new_config,
+        alchemist::settings::ConfigSource {
+            path: config_path,
+            exists: true,
+            mutable: runtime::config_mutable(),
+        },
+        &config::CliOverrides::default(),
+    )
+    .await?;
     persist_hardware_detection_cache(db.as_ref(), &new_config, &detected_hardware, &probe_log)
         .await;
 
@@ -463,12 +476,13 @@ async fn run() -> Result<()> {
         (config, false, true)
     };
 
-    config.apply_cli_overrides(&config::CliOverrides {
+    // Applied after settings adoption below, so CLI flags never reach config.toml.
+    let cli_overrides = config::CliOverrides {
         codec: args.codec,
         append: args.append,
         allow_cpu_encoding: args.allow_cpu_encoding,
         output_directory: args.output_directory,
-    });
+    };
     info!(
         target: "startup",
         "Config loaded (path={:?}, exists={}, mutable={}, setup_mode={}) in {} ms",
@@ -488,7 +502,20 @@ async fn run() -> Result<()> {
         std::fs::create_dir_all(parent).map_err(alchemist::error::AlchemistError::Io)?;
     }
     let db = Arc::new(db::Db::new(db_path.to_string_lossy().as_ref()).await?);
-    alchemist::settings::project_config_to_db(db.as_ref(), &config).await?;
+    // Copy settings that only the database holds (Alchemist 0.2.x, or a lost
+    // config file) into the config before the projection replaces those
+    // tables with it (P1-18).
+    alchemist::settings::adopt_and_project(
+        db.as_ref(),
+        &mut config,
+        alchemist::settings::ConfigSource {
+            path: config_path.as_path(),
+            exists: config_exists,
+            mutable: config_mutable,
+        },
+        &cli_overrides,
+    )
+    .await?;
     info!(
         target: "startup",
         "Database initialized at {:?} in {} ms",

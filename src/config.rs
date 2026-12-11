@@ -844,6 +844,24 @@ pub struct ScheduleWindowConfig {
     pub enabled: bool,
 }
 
+impl ScheduleWindowConfig {
+    pub fn validate(&self) -> Result<()> {
+        validate_schedule_time(&self.start_time)?;
+        validate_schedule_time(&self.end_time)?;
+        let window_start = schedule_time_minutes(&self.start_time)?;
+        let window_end = schedule_time_minutes(&self.end_time)?;
+        if window_start == window_end {
+            anyhow::bail!("schedule window start and end must differ");
+        }
+        if self.days_of_week.is_empty()
+            || self.days_of_week.iter().any(|day| !(0..=6).contains(day))
+        {
+            anyhow::bail!("schedule.windows days_of_week must contain values 0-6");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct QualityConfig {
     pub enable_vmaf: bool,
@@ -1238,18 +1256,7 @@ impl Config {
         }
 
         for window in &self.schedule.windows {
-            validate_schedule_time(&window.start_time)?;
-            validate_schedule_time(&window.end_time)?;
-            let window_start = schedule_time_minutes(&window.start_time)?;
-            let window_end = schedule_time_minutes(&window.end_time)?;
-            if window_start == window_end {
-                anyhow::bail!("schedule window start and end must differ");
-            }
-            if window.days_of_week.is_empty()
-                || window.days_of_week.iter().any(|day| !(0..=6).contains(day))
-            {
-                anyhow::bail!("schedule.windows days_of_week must contain values 0-6");
-            }
+            window.validate()?;
         }
 
         validate_schedule_time(&self.notifications.daily_summary_time_local)?;

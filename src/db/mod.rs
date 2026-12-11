@@ -44,6 +44,7 @@ pub(crate) struct WatchDirSchemaFlags {
     has_recursive: bool,
     has_enabled: bool,
     has_profile_id: bool,
+    has_extensions: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +109,13 @@ impl Db {
             start.elapsed().as_millis()
         );
 
+        // Before migrating, flag a database that Alchemist 0.2.x wrote last, so
+        // startup can adopt its settings into config.toml before the projection
+        // replaces them (P1-18). This has to come first: each migration commits
+        // on its own, so after an interrupted run the schema version no longer
+        // tells a 0.2.x database apart.
+        config::flag_legacy_settings_database(&pool).await?;
+
         // Run migrations
         let migrate_start = std::time::Instant::now();
         sqlx::migrate!("./migrations")
@@ -139,6 +147,7 @@ impl Db {
             has_recursive: check("recursive").await,
             has_enabled: check("enabled").await,
             has_profile_id: check("profile_id").await,
+            has_extensions: check("extensions").await,
         };
 
         let notification_check = |column: &str| {

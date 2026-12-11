@@ -357,6 +357,39 @@ pub struct FileSettings {
     pub output_root: Option<String>,
 }
 
+/// A `watch_dirs` row as stored, including the 0.2.x columns that
+/// config.toml has no field for (`enabled`, `extensions`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredWatchDir {
+    pub path: String,
+    pub is_recursive: bool,
+    pub enabled: bool,
+    pub extensions: Option<String>,
+}
+
+/// A `notification_targets` row in the current shape (`target_type_v2` and
+/// `config_json`, derived from the 0.2.x columns when those are all a row
+/// has). `events` is the stored JSON list, unnormalized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredNotificationTarget {
+    pub name: String,
+    pub target_type: String,
+    pub config_json: String,
+    pub events: String,
+    pub enabled: bool,
+}
+
+/// Every setting the startup projection replaces, as the database holds it
+/// (P1-18). Alchemist 0.2.x kept these only in the database.
+#[derive(Debug, Clone)]
+pub struct DatabaseSettings {
+    pub watch_dirs: Vec<StoredWatchDir>,
+    pub notification_targets: Vec<StoredNotificationTarget>,
+    pub schedule_windows: Vec<ScheduleWindow>,
+    pub file_settings: FileSettings,
+    pub active_theme_id: Option<String>,
+}
+
 impl FileSettings {
     pub fn output_path_for(&self, input_path: &Path) -> PathBuf {
         self.output_path_for_source(input_path, None)
