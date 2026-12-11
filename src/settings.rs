@@ -65,7 +65,8 @@ impl SettingsAdoption {
             || self.theme
     }
 
-    fn summary(&self) -> String {
+    /// The adopted settings as a short list, for logs.
+    pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if self.watch_dirs > 0 {
             parts.push(format!("{} watch folder(s)", self.watch_dirs));

@@ -97,7 +97,7 @@ impl ConfigWizard {
         let directories = Self::prompt_directories()?;
 
         // Build config
-        let config = Config {
+        let mut config = Config {
             appearance: crate::config::AppearanceConfig::default(),
             updates: crate::config::UpdatesConfig::default(),
             transcode: crate::config::TranscodeConfig {
@@ -143,6 +143,20 @@ impl ConfigWizard {
             integrations: crate::config::IntegrationsConfig::default(),
             mcp: crate::config::McpConfig::default(),
         };
+
+        // The wizard does not ask about watch folders, notifications,
+        // schedules, file settings or the theme. Keep what the database holds
+        // for them (a lost config, or a 0.2.x install), or the next start
+        // would project this file's empty sections over them (P1-18).
+        if let Some(db) = db {
+            let adoption = crate::settings::adopt_database_settings(db, &mut config).await?;
+            if adoption.changed_config() {
+                println!("\nKept from the database: {}.", adoption.summary());
+            }
+            for note in &adoption.notes {
+                println!("  Note: {}", note);
+            }
+        }
 
         // Show summary
         Self::show_summary(&config);
