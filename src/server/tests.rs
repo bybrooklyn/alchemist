@@ -5035,18 +5035,31 @@ async fn notification_target_endpoints_add_list_and_delete_every_target_type()
     Ok(())
 }
 
-/// The `Strict-Transport-Security` value of a page and an API response.
+/// The `Strict-Transport-Security` values of a logged-out page load (the
+/// response a new browser first sees), a public API call and a logged-in
+/// API call. The page's status depends on whether `web/dist` is built, so
+/// only its header is checked.
 async fn hsts_headers(
     app: &Router,
     token: &str,
 ) -> std::result::Result<Vec<Option<String>>, Box<dyn std::error::Error>> {
     let mut values = Vec::new();
-    for request in [
-        remote_request(Method::GET, "/api/setup/status", Body::empty()),
-        auth_request(Method::GET, "/api/settings/bundle", token, Body::empty()),
+    for (request, expect_ok) in [
+        (remote_request(Method::GET, "/", Body::empty()), false),
+        (
+            remote_request(Method::GET, "/api/setup/status", Body::empty()),
+            true,
+        ),
+        (
+            auth_request(Method::GET, "/api/settings/bundle", token, Body::empty()),
+            true,
+        ),
     ] {
         let response = app.clone().oneshot(request).await?;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_ne!(response.status(), StatusCode::UNAUTHORIZED);
+        if expect_ok {
+            assert_eq!(response.status(), StatusCode::OK);
+        }
         values.push(
             response
                 .headers()
@@ -5064,20 +5077,19 @@ async fn hsts_header_is_sent_only_when_https_only_is_enabled()
     // P2-70: `system.https_only` is documented to add HSTS, but nothing read
     // it. Off by default: HSTS seen over HTTPS makes browsers refuse plain
     // HTTP to the host for a year.
+    let enabled = vec![Some("max-age=31536000".to_string()); 3];
+    let disabled: Vec<Option<String>> = vec![None; 3];
+
     let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
     let token = create_session(state.db.as_ref()).await?;
-    assert_eq!(hsts_headers(&app, &token).await?, vec![None, None]);
+    assert_eq!(hsts_headers(&app, &token).await?, disabled);
 
     // The setting is read per request, so a saved change applies at once.
     state.config.write().await.system.https_only = true;
-    let enabled = Some("max-age=31536000".to_string());
-    assert_eq!(
-        hsts_headers(&app, &token).await?,
-        vec![enabled.clone(), enabled]
-    );
+    assert_eq!(hsts_headers(&app, &token).await?, enabled);
 
     state.config.write().await.system.https_only = false;
-    assert_eq!(hsts_headers(&app, &token).await?, vec![None, None]);
+    assert_eq!(hsts_headers(&app, &token).await?, disabled);
     cleanup_paths(&[config_path, db_path]);
 
     let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
@@ -5085,11 +5097,7 @@ async fn hsts_header_is_sent_only_when_https_only_is_enabled()
     })
     .await?;
     let token = create_session(state.db.as_ref()).await?;
-    let enabled = Some("max-age=31536000".to_string());
-    assert_eq!(
-        hsts_headers(&app, &token).await?,
-        vec![enabled.clone(), enabled]
-    );
+    assert_eq!(hsts_headers(&app, &token).await?, enabled);
 
     cleanup_paths(&[config_path, db_path]);
     Ok(())
