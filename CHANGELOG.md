@@ -4,6 +4,33 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (build)
+
+- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
+  stable), so dependencies can move to releases that need newer Rust.
+- walkdir 3: library scans open each directory relative to its parent's
+  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
+  make the scan fail or follow the link. Symlink handling is unchanged (a
+  symlinked library root is followed, symlinked folders inside it are not).
+- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
+  not use; default config and data paths are unchanged).
+- argon2 0.6. Existing password hashes keep working (a test verifies a hash
+  made by 0.5), and new hashes use the same argon2id parameters.
+- notify 9 for the folder watcher (Linux inotify gets rename and large
+  recursive-watch fixes; the events Alchemist reacts to are unchanged).
+- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
+  reports an error instead of failing later on a platform sysinfo cannot read;
+  the free-space check treats that case as "unknown", as it already does for
+  other failures.
+- sqlx 0.9. Existing databases keep working: databases whose migrations were
+  recorded by sqlx 0.8 open and migrate without checksum errors. Database
+  backups now pass the target path to SQLite as a bound parameter instead of
+  splicing it into the statement.
+- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
+  they animate out; layout and drag code loads on demand).
+- The frontend typecheck runs on TypeScript 7 (the native compiler).
+  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
+
 ### Security
 
 - Rust dependencies updated within their semver ranges (204 crates). This
@@ -71,32 +98,11 @@ All notable changes to this project will be documented in this file.
   cannot be checked three times in a row (database errors) ends too. Clients
   reconnect and authenticate again, as the web UI already does.
 
-### Changed (build)
+### Changed (Docker)
 
-- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
-  stable), so dependencies can move to releases that need newer Rust.
-- walkdir 3: library scans open each directory relative to its parent's
-  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
-  make the scan fail or follow the link. Symlink handling is unchanged (a
-  symlinked library root is followed, symlinked folders inside it are not).
-- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
-  not use; default config and data paths are unchanged).
-- argon2 0.6. Existing password hashes keep working (a test verifies a hash
-  made by 0.5), and new hashes use the same argon2id parameters.
-- notify 9 for the folder watcher (Linux inotify gets rename and large
-  recursive-watch fixes; the events Alchemist reacts to are unchanged).
-- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
-  reports an error instead of failing later on a platform sysinfo cannot read;
-  the free-space check treats that case as "unknown", as it already does for
-  other failures.
-- sqlx 0.9. Existing databases keep working: databases whose migrations were
-  recorded by sqlx 0.8 open and migrate without checksum errors. Database
-  backups now pass the target path to SQLite as a bound parameter instead of
-  splicing it into the statement.
-- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
-  they animate out; layout and drag code loads on demand).
-- The frontend typecheck runs on TypeScript 7 (the native compiler).
-  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
+- The Docker image ships jellyfin-ffmpeg 8.1.3-2 (FFmpeg 8.1) instead of
+  7.1.4-3, still pinned and checksum-verified. The build now fails if the
+  installed `ffmpeg` or `ffprobe` does not run.
 
 ### Fixed (analysis)
 
