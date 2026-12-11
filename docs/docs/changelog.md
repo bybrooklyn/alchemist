@@ -80,6 +80,10 @@ First release candidate for Alchemist 1.0.
 
 ### Security
 
+- css-what, used by svgo while the web UI is built, is forced to 8.1 (from
+  7.0) to pick up fixes for three selector-parsing advisories
+  (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff). svgo 4.1
+  still asks for css-what 7; its style inlining works unchanged on 8.1.
 - The bundled SQLite is now 3.54.1 (libsqlite3-sys 0.39.1). Earlier versions
   could return uninitialised memory when opening a database together with a
   crafted `-wal` file of a different page size (CVE-2026-119375,

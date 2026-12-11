@@ -36,22 +36,6 @@
     "typescript7": "npm:typescript@7.0.2"
   },
   "overrides": {
-    "baseline-browser-mapping": "^2.11.25",
-    "browserslist": "^4.29.0",
-    "defu": "^6.1.6",
-    "devalue": "^5.9.2",
-    "fast-uri": "^3.1.6",
-    "h3": "^1.15.6",
-    "js-yaml": "^4.3.2",
-    "lodash": "^4.18.1",
-    "nanoid": "^3.3.17",
-    "picomatch": "^4.0.4",
-    "postcss": "^8.5.10",
-    "rollup": "^4.60.1",
-    "sharp": "^0.35.4",
-    "smol-toml": "^1.8.0",
-    "svgo": "^4.1.0",
-    "unstorage": "^1.17.5",
-    "yaml": "^2.8.3"
+    "css-what": "^8.1.0"
   }
 }
