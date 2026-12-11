@@ -1497,6 +1497,20 @@ Changing tab/sort/page/search fires a new `fetchJobs` immediately (the `useEffec
 
 ### [P2-47] Row selection is keyboard-dead and leaks across filter changes — batch actions can target rows the user cannot see
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Selection is cleared by an effect
+keyed on the query shape (tab, sort, page, search, reason/failure code); row checkboxes toggle
+in `onChange` (`onClick` only records Shift for range selection) and every checkbox has an
+`aria-label`. Regression tests (2026-12-10) in `web-e2e/tests/jobs-success.spec.ts`: "row
+selection works from the keyboard and never carries over to another tab" toggles rows and
+select-all with Space, switches to Failed while that tab's rows are still loading and asserts
+the selection is already gone, then checks a batch delete sends only the visible row's id. It
+fails without the clear effect, even with the later P2-59 prune in place. "shift-click selects a
+range of rows" guards the Shift capture. Correction to defect 1: the keyboard half did not
+reproduce. Keyboard activation of a native checkbox fires `click`, so the old
+`onClick` toggle already worked with Space (the test passes with the old handlers in Chromium).
+What keyboard and screen-reader users actually lacked was an accessible name on each checkbox,
+which the fix added.
+
 **Files:**
 - `web/src/components/jobs/JobsTable.tsx:115–123` — checkbox toggles in `onClick` with `onChange={() => {}}`.
 - `web/src/components/jobs/JobsTable.tsx:64–69` — header select-all `checked={jobs.every(j => selected.has(j.id))}` counts cross-page selections.
