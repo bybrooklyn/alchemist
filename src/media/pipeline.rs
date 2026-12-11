@@ -456,6 +456,11 @@ pub enum SubtitleStreamPlan {
     },
     Extract {
         outputs: Vec<SidecarOutputPlan>,
+        /// Tracks that cannot become sidecars (image subtitles such as DVD
+        /// and PGS, and codecs with no sidecar format), copied into the
+        /// output instead of being dropped (subtitle-relative, `0:s:N`).
+        #[serde(default)]
+        keep_indices: Vec<usize>,
     },
 }
 
@@ -470,7 +475,7 @@ pub struct SidecarOutputPlan {
 impl SubtitleStreamPlan {
     pub fn sidecar_outputs(&self) -> &[SidecarOutputPlan] {
         match self {
-            SubtitleStreamPlan::Extract { outputs } => outputs.as_slice(),
+            SubtitleStreamPlan::Extract { outputs, .. } => outputs.as_slice(),
             _ => &[],
         }
     }
@@ -959,10 +964,12 @@ fn output_replaces_source_problem(
             Some(metadata.subtitle_streams.len())
         }
         SubtitleStreamPlan::CopyAllCompatible => None,
-        SubtitleStreamPlan::CopySelected { indices } => Some(indices.len()),
-        SubtitleStreamPlan::Drop
-        | SubtitleStreamPlan::Burn { .. }
-        | SubtitleStreamPlan::Extract { .. } => Some(0),
+        SubtitleStreamPlan::CopySelected { indices }
+        | SubtitleStreamPlan::Extract {
+            keep_indices: indices,
+            ..
+        } => Some(indices.len()),
+        SubtitleStreamPlan::Drop | SubtitleStreamPlan::Burn { .. } => Some(0),
     };
     if let Some(expected) = expected_subtitles
         && actual.subtitle != expected
@@ -1985,6 +1992,9 @@ fn plan_hash_for_resume(
     Ok(out)
 }
 
+/// Extract plans stay on the single-pass path: the resume runner does not
+/// write sidecars. (Extract mode with nothing to extract is planned as
+/// `CopySelected`, which does resume.)
 fn resumable_plan_supported(plan: &TranscodePlan, metadata: &MediaMetadata) -> bool {
     matches!(plan.decision, TranscodeDecision::Transcode { .. })
         && !plan.is_remux
@@ -3915,6 +3925,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn replace_check_expects_the_tracks_extract_mode_keeps() {
+        let (mut plan, metadata) = replace_check_fixture();
+        plan.subtitles = SubtitleStreamPlan::Extract {
+            outputs: vec![SidecarOutputPlan {
+                stream_index: 0,
+                codec: "srt".to_string(),
+                final_path: PathBuf::from("/tmp/out.eng.srt"),
+                temp_path: PathBuf::from("/tmp/out.eng.srt.alchemist-part"),
+            }],
+            keep_indices: vec![1, 2],
+        };
+        let kept = crate::media::analyzer::StreamCounts {
+            video: 1,
+            audio: 8,
+            subtitle: 2,
+            duration_secs: Some(7200.0),
+        };
+        assert_eq!(
+            output_replaces_source_problem(&plan, &metadata, &kept),
+            None
+        );
+        let dropped = crate::media::analyzer::StreamCounts {
+            subtitle: 0,
+            ..kept
+        };
+        assert!(output_replaces_source_problem(&plan, &metadata, &dropped).is_some());
+    }
+
     fn set_test_resume_segment_length(value: Option<i64>) {
         let lock = RESUME_SEGMENT_LENGTH_OVERRIDE.get_or_init(|| std::sync::Mutex::new(None));
         if let Ok(mut guard) = lock.lock() {
@@ -4177,6 +4216,7 @@ mod tests {
                     final_path: temp_root.join("movie.eng.srt"),
                     temp_path: temp_sidecar.clone(),
                 }],
+                keep_indices: Vec::new(),
             },
             filters: Vec::new(),
             allow_fallback: true,

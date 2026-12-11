@@ -16,6 +16,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Subtitle mode `extract` no longer drops subtitle tracks it cannot turn into
+  sidecar files. Image subtitles (DVD, PGS) and other codecs with no sidecar
+  format were silently removed (a file with 8 DVD subtitle tracks came out
+  with none); they are now kept inside the output file, and only text tracks
+  (SRT, ASS, VTT) are written as sidecars. Output verification expects the kept
+  tracks. An MP4 output, which cannot hold them, is skipped instead of losing
+  them.
 - A hung encode is now killed after its progress stands still for 10 minutes.
   The watchdog only caught FFmpeg going silent (no output for 120 s); a wedged
   VAAPI encoder kept FFmpeg printing the same progress tick, so one job sat at

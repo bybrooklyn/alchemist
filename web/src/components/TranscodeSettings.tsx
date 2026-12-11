@@ -273,7 +273,7 @@ export default function TranscodeSettings() {
                     </select>
                     {settings.subtitle_mode === "extract" && (
                         <p className="text-[13px] leading-relaxed text-helios-slate">
-                            Text subtitles (SRT, ASS, VTT) are saved as separate files. Image subtitles (PGS, DVD) can't be extracted and are dropped.
+                            Text subtitles (SRT, ASS, VTT) are saved as separate files. Image subtitles (PGS, DVD) can't become text, so they stay inside the video file. MP4 files can't hold them, so those files are skipped.
                         </p>
                     )}
                 </div>

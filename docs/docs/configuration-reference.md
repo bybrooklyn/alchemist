@@ -49,7 +49,7 @@ manual update guidance instead.
 | `tonemap_algorithm` | string | `"hable"` | HDR tonemapping algorithm |
 | `tonemap_peak` | float | `1000.0` | Tonemap peak luminance target |
 | `tonemap_desat` | float | `0.2` | Tonemap desaturation factor |
-| `subtitle_mode` | string | `"copy"` | Subtitle handling: `copy`, `burn`, `extract`, or `none` |
+| `subtitle_mode` | string | `"copy"` | Subtitle handling: `copy`, `burn`, `extract`, or `none`. `extract` writes text tracks (SRT, ASS, VTT) as sidecar files and keeps image tracks (DVD, PGS) inside the output; an MP4 output that cannot hold them is skipped |
 
 ## `[transcode.stream_rules]`
 
