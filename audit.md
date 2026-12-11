@@ -2,6 +2,8 @@
 
 Last updated: 2026-12-10
 
+> 2026-12-10, separately: P2-72 (`video_ends_early` false positives from subtitle tracks), found while testing the extract-mode subtitle fix.
+>
 > 2026-12-10 round: focused networking sweep covering inbound HTTP (`server/mod.rs`,
 > `auth.rs`, `middleware.rs`, `sse.rs`, `webhooks.rs`, `metrics.rs`, `wizard.rs`, the
 > settings/test-notification handlers), outbound HTTP (`notifications.rs`,
@@ -2186,6 +2188,30 @@ The UI makes this more likely. When the install takes longer than 30 s (a large-
 2. Make the install independent of the request. Validate, return `202 {"install_state":"staging"}`, and run backup, stage and spawn in a `tokio::spawn` task that owns `install_guard`; client disconnects don't cancel spawned tasks. Report progress through the update status, or as a new `SystemEvent` on the existing system channel.
 3. Let `apiJson` and `apiAction` accept `ApiFetchOptions`, so long calls (install, self-test) can pass `timeoutMs`.
 4. Test: with the engine running, make `stage_update_asset` fail, run one loop tick, and assert `!agent.is_paused() && !agent.is_draining()`.
+
+---
+
+### [P2-72] `video_ends_early` measures against the container duration, which subtitle tracks can stretch
+
+**Files:**
+- `src/media/analyzer.rs:133–135` — `video_end_gap` subtracts the last video packet's end from the container duration
+- `src/media/analyzer.rs:160–190` — `probe_video_end_gap` is called with `format.duration`
+- `src/media/planner.rs:249`, `:306–312` — any gap over `MAX_VIDEO_END_GAP_SECS` (2 s) skips the file
+
+**Severity:** P2
+
+**Problem:**
+
+The unreleased `video_ends_early` skip compares the end of the video stream with the container duration. In Matroska, the container duration is the end of the longest track, subtitle tracks included. A file whose last caption runs more than 2 s past the end of the video, which is common when an external SRT was muxed in or a credits subtitle lingers, is skipped as "video ends early" although its video and audio are complete.
+
+Seen in practice: a test MKV whose DVD subtitle packets had the "until next" duration FFmpeg gives PGS→dvdsub conversions (2³² ms) planned as `video_ends_early|gap_secs=4294959.3`; the same file with 2 s captions planned normally. The resume planner divides the same container duration into segments, so the protection the skip gives (no zero-video tail segment) is real, but it also catches healthy files.
+
+**Fix:**
+
+1. Measure the gap against the end of the audio streams (the case the check exists for: video truncated while audio carries on), or against the longest non-subtitle stream, instead of `format.duration`. The tail probe can read `-select_streams a` packets the same way it reads video.
+2. Plan resume segments from the video stream's end rather than the container duration, so a subtitle tail never produces a segment without video, independent of the skip.
+3. Bump the probe cache schema so cached gaps are re-measured.
+4. Test: an MKV with video and audio of 20 s and a subtitle cue from 19 s to 30 s plans as `transcode`; an MKV whose video stops at 10 s while audio runs to 20 s still skips.
 
 ---
 
