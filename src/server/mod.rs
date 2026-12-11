@@ -748,7 +748,8 @@ fn app_router(state: Arc<AppState>) -> Router {
         // Static Asset Routes
         .route("/", get(index_handler))
         .route("/{*file}", get(static_handler))
-        .layer(axum_middleware::from_fn(
+        .layer(axum_middleware::from_fn_with_state(
+            state.clone(),
             middleware::security_headers_middleware,
         ))
         .layer(axum_middleware::from_fn_with_state(

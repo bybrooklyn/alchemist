@@ -82,6 +82,14 @@ All notable changes to this project will be documented in this file.
   checks the certificate against the host name. HTTP targets
   already connected only to a checked address; at send time they now get the
   same any-private-address rule.
+- `[system] https_only = true` now sends the HSTS header it was documented to
+  send (`Strict-Transport-Security: max-age=31536000`, without
+  `includeSubDomains`). Nothing read the setting before, so a site served over
+  HTTPS with it on got no HSTS, and a first visit or a typed `http://` address
+  could be downgraded. It is still off by default: once a browser has seen the
+  header over HTTPS it refuses plain HTTP to that host name for a year. A saved
+  change applies from the next request. The setting does not mark the session
+  cookie `Secure`; `ALCHEMIST_COOKIE_SECURE=true` still does that.
 
 ### Changed (build)
 

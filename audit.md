@@ -2229,6 +2229,20 @@ SEC-4 claims "Outbound notification secrets are now write-only", but three read 
 
 ### [P2-70] `system.https_only` is documented to add HSTS, but nothing reads it
 
+**Status: RESOLVED (2026-12-10).** `security_headers_middleware` takes `AppState`
+(`from_fn_with_state`), reads `config.system.https_only` per request, and when it
+is true inserts `Strict-Transport-Security: max-age=31536000` (no
+`includeSubDomains`). Off by default. Fix step 2 (making `https_only` also set
+`Secure` on the session cookie) was not done: whether one setting should drive
+both is a product decision, and `Secure` cookies broke plain-HTTP/LAN login once
+before (see the changelog entry that made them opt-in). The config comment and
+configuration reference now say the setting does not touch the cookie and point
+to `ALCHEMIST_COOKIE_SECURE`. The security-headers layer sits inside the auth and
+rate-limit layers, so a request they refuse (401, 429) gets none of the security
+headers, HSTS included, as before; pages, assets, API answers and 404s carry it.
+Test: `hsts_header_is_sent_only_when_https_only_is_enabled` (default off, on at
+startup, and toggled at runtime; failed before the fix).
+
 **Files:**
 - `src/config.rs:879–881` — `/// Enable HSTS header (only enable if running behind HTTPS)` / `pub https_only: bool`.
 - `docs/docs/configuration-reference.md:150` — "Add HSTS when Alchemist is served behind HTTPS."
