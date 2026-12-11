@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Upgrading from 0.2.x no longer deletes settings on the first start. 0.2.x
+  kept notification targets, schedule windows, extra watch folders, file
+  settings (output extension, suffix, replace strategy, delete source) and
+  the theme only in the database. Since 0.3.0 every start replaced those
+  with config.toml, which held none of them.
+  - The first start now copies them into config.toml, keeping the old file
+    as `config.toml.before-db-settings.bak`, and keeps them in the database.
+  - This happens once, so removing one from config.toml later stays removed.
+  - With `ALCHEMIST_CONFIG_MUTABLE=false` they are used and kept in the
+    database but not written. A warning on each start says so until
+    config.toml holds them.
+  - A few rows cannot be carried over, for example a Gotify target saved
+    without a token, which could never send. Each one is named in the log.
+- A missing config.toml no longer erases those settings from the database.
+  Startup rebuilds them from the database for that run. Setup mode starts as
+  before, with the setup wizard prefilled with them, and finishing setup saves
+  them. `alchemist --wizard` keeps them as well.
+
 ## [1.0.0-rc.1] - 2026-12-11
 
 First release candidate for Alchemist 1.0.
