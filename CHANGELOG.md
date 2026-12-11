@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed (Docker)
+
+- The Docker image ships jellyfin-ffmpeg 8.1.3-2 (FFmpeg 8.1) instead of
+  7.1.4-3, still pinned and checksum-verified. The build now fails if the
+  installed `ffmpeg` or `ffprobe` does not run.
+
 ### Fixed (analysis)
 
 - Files whose video stream ends well before the container (truncated video,
