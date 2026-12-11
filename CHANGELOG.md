@@ -52,6 +52,11 @@ All notable changes to this project will be documented in this file.
   failed and deleted jobs, plus `alchemist-resume-<id>` folders in the scratch
   dir that no session owns. Only folders named the way Alchemist names resume
   folders are ever deleted; queued and running jobs keep theirs.
+- Discarding a resume session now deletes its segment rows too. They were
+  left behind, and the next session for the same job picked them up; when the
+  old plan had more segments (for example after the source was replaced by a
+  shorter file), the join listed segment files that no longer existed and
+  failed on every retry.
 - Restarting Alchemist no longer cancels running encodes. Shutdown kills every
   FFmpeg process, and that was recorded exactly like a user pressing Cancel,
   so the jobs ended up `cancelled` and never resumed. Encodes interrupted by
