@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
   reports an error instead of failing later on a platform sysinfo cannot read;
   the free-space check treats that case as "unknown", as it already does for
   other failures.
+- sqlx 0.9. Existing databases keep working: databases whose migrations were
+  recorded by sqlx 0.8 open and migrate without checksum errors. Database
+  backups now pass the target path to SQLite as a bound parameter instead of
+  splicing it into the statement.
 
 ### Security
 
