@@ -34,7 +34,11 @@ from anything outside the local network with `403 METRICS_LAN_ONLY`.
 
 If Prometheus runs behind a reverse proxy, list the proxy IP in
 `[system].trusted_proxies` so the resolved `X-Forwarded-For` address — not the
-proxy itself — is what the LAN check evaluates.
+proxy itself — is what the LAN check evaluates. Until the proxy is listed,
+requests that arrive with forwarding headers (`X-Forwarded-For`, `X-Real-IP`,
+`Forwarded`) from an unlisted peer get `403 METRICS_LAN_ONLY`, because the real
+client behind the proxy is unknown. A scraper that connects to Alchemist
+directly is unaffected.
 
 ### Exposed metrics
 

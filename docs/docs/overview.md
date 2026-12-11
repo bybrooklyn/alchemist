@@ -33,7 +33,7 @@ private "pro" build, no license key, and no phone-home check.
 - Validates output quality (optional VMAF scoring) before promoting the result
 - Tells you exactly why every skipped file was skipped
 - Supports named API tokens for observability, full automation, and Sonarr/Radarr webhook ingress
-- Exposes a read-only MCP server for local assistant integrations
+- Exposes an MCP endpoint for AI agents: read tools, a per-track dry run, and opt-in tools to queue files and control the engine
 - Can be served under a path prefix such as `/alchemist`
 - Includes an experimental single-file Conversion / Remux utility with command preview and source/output estimates
 - Expands Library Intelligence beyond duplicate detection into storage-focused recommendations

@@ -141,6 +141,7 @@ impl ConfigWizard {
             quality: crate::config::QualityConfig::default(),
             system: crate::config::SystemConfig::default(),
             integrations: crate::config::IntegrationsConfig::default(),
+            mcp: crate::config::McpConfig::default(),
         };
 
         // Show summary

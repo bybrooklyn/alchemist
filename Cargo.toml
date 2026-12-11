@@ -38,7 +38,7 @@ chrono = { version = "0.4", features = ["serde"] }
 num_cpus = "1.17"
 inquire = { version = "0.9" }
 futures = { version = "0.3" }
-toml = "1.1"
+toml = { version = "1.1", features = ["preserve_order"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 rayon = "1.12"
 thiserror = "2.0.19"

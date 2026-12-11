@@ -73,6 +73,19 @@ struct EmailConfig {
     security: Option<String>,
 }
 
+/// Drop the request URL from an HTTP error. reqwest's `Display` appends
+/// `for url (...)`, and a target's URL can be its secret (a Discord webhook)
+/// or carry one (a Telegram bot token in the path), so it must not reach
+/// logs or the test endpoint's response (P2-68).
+fn strip_request_url(
+    err: Box<dyn std::error::Error + Send + Sync>,
+) -> Box<dyn std::error::Error + Send + Sync> {
+    match err.downcast::<reqwest::Error>() {
+        Ok(http_err) => Box::new(http_err.without_url()),
+        Err(other) => other,
+    }
+}
+
 fn parse_target_config<T: for<'de> Deserialize<'de>>(
     target: &NotificationTarget,
 ) -> NotificationResult<T> {
@@ -524,6 +537,16 @@ impl NotificationManager {
         target: &NotificationTarget,
         event: &NotifiableEvent,
     ) -> NotificationResult<()> {
+        self.send_unstripped(target, event)
+            .await
+            .map_err(strip_request_url)
+    }
+
+    async fn send_unstripped(
+        &self,
+        target: &NotificationTarget,
+        event: &NotifiableEvent,
+    ) -> NotificationResult<()> {
         let event_key = event_key(event).unwrap_or("unknown");
         let client = self.build_safe_client(target).await?;
 
@@ -956,6 +979,16 @@ impl NotificationManager {
     }
 
     async fn send_daily_summary_target(
+        &self,
+        target: &NotificationTarget,
+        summary: &crate::db::DailySummaryStats,
+    ) -> NotificationResult<()> {
+        self.send_daily_summary_target_unstripped(target, summary)
+            .await
+            .map_err(strip_request_url)
+    }
+
+    async fn send_daily_summary_target_unstripped(
         &self,
         target: &NotificationTarget,
         summary: &crate::db::DailySummaryStats,

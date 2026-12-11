@@ -364,13 +364,17 @@ impl<'a> FFmpegCommandBuilder<'a> {
                 args.push("-map".to_string());
                 args.push("0:s?".to_string());
             }
-            SubtitleStreamPlan::CopySelected { indices } => {
+            SubtitleStreamPlan::CopySelected { indices }
+            | SubtitleStreamPlan::Extract {
+                keep_indices: indices,
+                ..
+            } => {
                 for index in indices {
                     args.push("-map".to_string());
                     args.push(format!("0:s:{index}"));
                 }
             }
-            _ => {}
+            SubtitleStreamPlan::Drop | SubtitleStreamPlan::Burn { .. } => {}
         }
 
         if self.plan.copy_video {
@@ -467,7 +471,7 @@ impl<'a> FFmpegCommandBuilder<'a> {
     }
 
     pub fn build_subtitle_extract_args(&self) -> Result<Option<Vec<String>>> {
-        let SubtitleStreamPlan::Extract { outputs } = &self.plan.subtitles else {
+        let SubtitleStreamPlan::Extract { outputs, .. } = &self.plan.subtitles else {
             return Ok(None);
         };
         if outputs.is_empty() {
@@ -499,7 +503,7 @@ impl<'a> FFmpegCommandBuilder<'a> {
     /// non-UTF-8 input/sidecar filenames survive. Mirrors the operand order of
     /// [`Self::build_subtitle_extract_args`], which is retained for unit tests.
     pub fn build_subtitle_extract(&self) -> Result<Option<tokio::process::Command>> {
-        let SubtitleStreamPlan::Extract { outputs } = &self.plan.subtitles else {
+        let SubtitleStreamPlan::Extract { outputs, .. } = &self.plan.subtitles else {
             return Ok(None);
         };
         if outputs.is_empty() {
@@ -653,7 +657,11 @@ fn apply_subtitle_plan(
             args.extend(["-c:s".to_string(), "copy".to_string()]);
             convert(args, &mut streams.iter().map(|stream| stream.stream_index));
         }
-        SubtitleStreamPlan::CopySelected { indices } => {
+        SubtitleStreamPlan::CopySelected { indices }
+        | SubtitleStreamPlan::Extract {
+            keep_indices: indices,
+            ..
+        } => {
             if indices.is_empty() {
                 args.push("-sn".to_string());
             } else {
@@ -661,9 +669,7 @@ fn apply_subtitle_plan(
                 convert(args, &mut indices.iter().copied());
             }
         }
-        SubtitleStreamPlan::Drop
-        | SubtitleStreamPlan::Burn { .. }
-        | SubtitleStreamPlan::Extract { .. } => {
+        SubtitleStreamPlan::Drop | SubtitleStreamPlan::Burn { .. } => {
             args.push("-sn".to_string());
         }
     }
@@ -1164,6 +1170,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         }
     }
 
@@ -1861,6 +1868,54 @@ mod tests {
     }
 
     #[test]
+    fn extract_plan_copies_kept_image_tracks_into_the_output() {
+        let mut metadata = metadata();
+        metadata.subtitle_streams = vec![
+            SubtitleStreamMetadata {
+                stream_index: 0,
+                codec_name: "subrip".to_string(),
+                language: Some("eng".to_string()),
+                title: None,
+                default: true,
+                forced: false,
+                burnable: true,
+            },
+            SubtitleStreamMetadata {
+                stream_index: 1,
+                codec_name: "dvd_subtitle".to_string(),
+                language: Some("eng".to_string()),
+                title: None,
+                default: false,
+                forced: false,
+                burnable: false,
+            },
+        ];
+        let mut plan = plan_for(Encoder::Av1Svt);
+        plan.subtitles = SubtitleStreamPlan::Extract {
+            outputs: vec![SidecarOutputPlan {
+                stream_index: 0,
+                codec: "srt".to_string(),
+                final_path: Path::new("/tmp/out.eng.srt").to_path_buf(),
+                temp_path: Path::new("/tmp/out.eng.srt.alchemist-part").to_path_buf(),
+            }],
+            keep_indices: vec![1],
+        };
+        let args = FFmpegCommandBuilder::new(
+            Path::new("/tmp/in.mkv"),
+            Path::new("/tmp/out.mkv"),
+            &metadata,
+            &plan,
+        )
+        .build_args()
+        .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+        let has = |pair: [&str; 2]| args.windows(2).any(|window| window == pair);
+        assert!(has(["-map", "0:s:1"]), "{args:?}");
+        assert!(!has(["-map", "0:s:0"]), "{args:?}");
+        assert!(has(["-c:s", "copy"]), "{args:?}");
+        assert!(!args.iter().any(|arg| arg == "-sn"), "{args:?}");
+    }
+
+    #[test]
     fn subtitle_extract_command_maps_all_selected_streams() {
         let mut metadata = metadata();
         metadata.subtitle_streams = vec![
@@ -1899,6 +1954,7 @@ mod tests {
                     temp_path: Path::new("/tmp/out.jpn.ass.alchemist-part").to_path_buf(),
                 },
             ],
+            keep_indices: Vec::new(),
         };
         let builder = FFmpegCommandBuilder::new(
             Path::new("/tmp/in.mkv"),

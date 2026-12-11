@@ -2,6 +2,7 @@
 
 use crate::db::{ConfigEvent, JobEvent, SystemEvent};
 use axum::{
+    Extension,
     extract::State,
     response::{
         IntoResponse,
@@ -11,10 +12,12 @@ use axum::{
 use futures::stream::{self, Stream, StreamExt};
 use std::convert::Infallible;
 use std::sync::Arc;
-use tokio::sync::broadcast;
-use tracing::warn;
+use std::time::Duration;
+use tokio::sync::{broadcast, watch};
+use tracing::{debug, warn};
 
 use super::AppState;
+use super::middleware::AuthCredential;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SseMessage {
@@ -92,7 +95,7 @@ pub(crate) fn sse_message_for_config_event(event: &ConfigEvent) -> SseMessage {
             // GETs (full-access only) echo a masked sentinel. Serialize a
             // redacted clone: same shape, secrets stripped (SEC-4).
             let mut redacted = config.clone();
-            crate::settings::mask_config_notification_targets(&mut redacted);
+            crate::settings::mask_config_secrets(&mut redacted);
             SseMessage {
                 event_name: "config_updated",
                 data: serde_json::to_string(&redacted).unwrap_or_else(|_| "{}".to_string()),
@@ -195,6 +198,72 @@ pub(crate) fn sse_unified_stream(
 /// Maximum concurrent SSE connections to prevent resource exhaustion.
 const MAX_SSE_CONNECTIONS: usize = 50;
 
+/// How often an open event stream re-checks the credential it was opened
+/// with. A logout or token revocation is noticed at once (see
+/// [`recheck_open_event_streams`]); this bounds everything else, such as a
+/// session expiring. One small indexed query per stream per interval, never
+/// per event.
+const CREDENTIAL_RECHECK_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Failed checks in a row (database errors) after which a stream ends
+/// because its credential can no longer be confirmed. One transient
+/// `database is locked` does not drop every open stream.
+const MAX_CREDENTIAL_CHECK_FAILURES: u32 = 3;
+
+/// Tell open event streams to re-check their credential now. Called after a
+/// logout deleted a session and after an API token was revoked.
+pub(crate) fn recheck_open_event_streams(state: &AppState) {
+    state
+        .credential_changes
+        .send_modify(|generation| *generation = generation.wrapping_add(1));
+}
+
+/// Resolves once `credential` stops being valid (P2-64): it is checked every
+/// `interval`, and at once when `changes` moves. Also resolves after
+/// [`MAX_CREDENTIAL_CHECK_FAILURES`] failed checks in a row, or when the
+/// server drops the change channel on shutdown. An event stream ends when
+/// this resolves; clients reconnect through the normal auth check.
+pub(crate) async fn credential_ended(
+    db: Arc<crate::db::Db>,
+    credential: AuthCredential,
+    mut changes: watch::Receiver<u64>,
+    interval: Duration,
+) {
+    let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut failures = 0u32;
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {}
+            changed = changes.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
+        }
+        match credential.is_valid(&db).await {
+            Ok(true) => failures = 0,
+            Ok(false) => {
+                debug!(
+                    ?credential,
+                    "Credential no longer valid; ending event stream"
+                );
+                return;
+            }
+            Err(err) => {
+                failures += 1;
+                warn!(
+                    ?credential,
+                    failures, "Could not re-check an event stream's credential: {err}"
+                );
+                if failures >= MAX_CREDENTIAL_CHECK_FAILURES {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// RAII guard that decrements the SSE connection counter on drop.
 struct SseConnectionGuard(Arc<std::sync::atomic::AtomicUsize>);
 
@@ -204,7 +273,10 @@ impl Drop for SseConnectionGuard {
     }
 }
 
-pub(crate) async fn sse_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+pub(crate) async fn sse_handler(
+    State(state): State<Arc<AppState>>,
+    Extension(credential): Extension<AuthCredential>,
+) -> impl IntoResponse {
     use crate::server::api_error_response;
     use std::sync::atomic::Ordering;
 
@@ -234,13 +306,24 @@ pub(crate) async fn sse_handler(State(state): State<Arc<AppState>>) -> impl Into
     // Create unified stream from new typed channels
     let unified_stream = sse_unified_stream(job_rx, config_rx, system_rx);
 
-    let stream = unified_stream.map(move |message| {
-        let _guard = guard.clone(); // keep the guard alive as long as the stream lives
-        match message {
-            Ok(message) => Ok::<AxumEvent, Infallible>(message.into()),
-            Err(never) => match never {},
-        }
-    });
+    // End the stream once the credential it was opened with stops being
+    // valid, instead of streaming for as long as the connection lives.
+    let credential_ended = credential_ended(
+        state.db.clone(),
+        credential,
+        state.credential_changes.subscribe(),
+        CREDENTIAL_RECHECK_INTERVAL,
+    );
+
+    let stream = unified_stream
+        .map(move |message| {
+            let _guard = guard.clone(); // keep the guard alive as long as the stream lives
+            match message {
+                Ok(message) => Ok::<AxumEvent, Infallible>(message.into()),
+                Err(never) => match never {},
+            }
+        })
+        .take_until(credential_ended);
 
     Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())

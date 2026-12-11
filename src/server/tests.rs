@@ -48,6 +48,13 @@ where
     let mut config_value = crate::config::Config::default();
     configure(&mut config_value);
     config_value.save(&config_path)?;
+    // Parsed the way `run_server` parses them.
+    let trusted_proxies: Vec<IpAddr> = config_value
+        .system
+        .trusted_proxies
+        .iter()
+        .filter_map(|entry| entry.parse().ok())
+        .collect();
 
     let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
     let config = Arc::new(RwLock::new(config_value));
@@ -124,7 +131,9 @@ where
         login_rate_limiter: Mutex::new(HashMap::new()),
         global_rate_limiter: Mutex::new(HashMap::new()),
         sse_connections: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        trusted_proxies: Vec::new(),
+        credential_changes: tokio::sync::watch::Sender::new(0),
+        trusted_proxies,
+        ignored_forwarding_warned: AtomicBool::new(false),
         setup_token: None,
         metrics: Arc::new(match crate::server::metrics::AlchemistMetrics::new() {
             Ok(metrics) => metrics,
@@ -386,6 +395,7 @@ fn sample_media_analysis(path: &Path) -> crate::media::pipeline::MediaAnalysis {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         },
         warnings: Vec::new(),
         confidence: crate::media::pipeline::AnalysisConfidence::High,
@@ -862,6 +872,118 @@ async fn processor_status_endpoint_reports_blocking_reason_precedence()
     assert_eq!(payload["blocked_reason"], "manual_paused");
 
     cleanup_paths(&[input_path, output_path, config_path, db_path]);
+    Ok(())
+}
+
+fn test_update_asset() -> crate::update::UpdateAssetStatus {
+    crate::update::UpdateAssetStatus {
+        filename: "alchemist-9.9.9.tar.gz".to_string(),
+        url: "http://127.0.0.1:9/alchemist-9.9.9.tar.gz".to_string(),
+        sha256: "0".repeat(64),
+        size: 1024,
+        os: "linux".to_string(),
+        arch: "x86_64".to_string(),
+    }
+}
+
+/// Run the install steps after the update checks, with a stage step that
+/// waits `delay` and then fails like a broken download.
+async fn run_failing_update_install(
+    state: &Arc<AppState>,
+    backup_dir: &Path,
+    delay: std::time::Duration,
+) -> axum::response::Response {
+    state
+        .update_install_in_progress
+        .store(true, Ordering::SeqCst);
+    super::system::apply_update_install(
+        state.clone(),
+        super::system::InstallGuard(state.update_install_in_progress.clone()),
+        test_update_status(),
+        test_update_asset(),
+        "9.9.9".to_string(),
+        backup_dir.to_path_buf(),
+        move |_asset, _version| async move {
+            tokio::time::sleep(delay).await;
+            Err::<crate::update::StagedUpdate, _>(anyhow::anyhow!("download failed"))
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn failed_update_install_leaves_a_running_engine_running()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-71: the install drained the engine before its backup and download.
+    // With nothing in flight the run loop turned the drain into a pause
+    // within about 2 s, and no error path undid it, so a failed install left
+    // the engine paused with no word in the error.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.resume();
+    let engine_loop = tokio::spawn(state.agent.clone().run_loop());
+    let backup_dir = temp_path("alchemist_update_backup", "dir");
+
+    // A slow download, so the engine loop ticks while the install runs.
+    let response =
+        run_failing_update_install(&state, &backup_dir, std::time::Duration::from_millis(2500))
+            .await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert!(body_text(response).await.contains("UPDATE_STAGE_FAILED"));
+
+    // And one more loop tick after the failure.
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert!(
+        !state.agent.is_paused(),
+        "a failed install must leave a running engine running"
+    );
+    assert!(!state.agent.is_draining());
+    assert!(
+        !state.update_install_in_progress.load(Ordering::SeqCst),
+        "the install lock must be released"
+    );
+    // The pre-update backup was taken in the given directory.
+    assert!(std::fs::read_dir(&backup_dir)?.next().is_some());
+
+    engine_loop.abort();
+    cleanup_paths(&[backup_dir, config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_update_install_keeps_a_user_pause()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.pause();
+    let backup_dir = temp_path("alchemist_update_backup", "dir");
+
+    let response = run_failing_update_install(&state, &backup_dir, std::time::Duration::ZERO).await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert!(
+        state.agent.is_manual_paused(),
+        "a pause the user set must survive a failed install"
+    );
+
+    cleanup_paths(&[backup_dir, config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropped_update_hold_resumes_the_engine()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // A panic or a cancelled install task drops the hold without reaching an
+    // error return; the engine must still come back.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.resume();
+
+    let hold = super::system::EngineUpdateHold::engage(state.agent.clone());
+    assert!(
+        state.agent.is_paused(),
+        "the hold keeps new jobs from starting"
+    );
+    drop(hold);
+    assert!(!state.agent.is_paused());
+
+    cleanup_paths(&[config_path, db_path]);
     Ok(())
 }
 
@@ -1861,6 +1983,240 @@ async fn setup_html_routes_reject_public_clients()
     assert!(body.contains("only available from the local network"));
 
     cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+/// A request whose TCP peer is `peer`, carrying `headers` (e.g. the
+/// forwarding headers a reverse proxy adds).
+fn request_from_peer(
+    peer: [u8; 4],
+    method: Method,
+    uri: &str,
+    headers: &[(&'static str, &str)],
+) -> Request<Body> {
+    let mut request = match Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(Body::empty())
+    {
+        Ok(request) => request,
+        Err(err) => panic!("failed to build peer request: {err}"),
+    };
+    for (name, value) in headers {
+        let value = match header::HeaderValue::from_str(value) {
+            Ok(value) => value,
+            Err(err) => panic!("invalid test header value: {err}"),
+        };
+        request.headers_mut().append(*name, value);
+    }
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 3000))));
+    request
+}
+
+// P2-66: with the default empty `trusted_proxies`, forwarded headers are
+// ignored and the TCP peer counts as the client. Behind a Docker reverse
+// proxy every request then comes from the proxy's private address, so the
+// LAN gates must refuse requests that evidently came through a proxy rather
+// than wave the whole internet through as "LAN".
+const DOCKER_PROXY_PEER: [u8; 4] = [172, 18, 0, 2];
+
+#[tokio::test]
+async fn setup_gate_refuses_requests_forwarded_by_an_unlisted_proxy()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(true, 8, |_| {}).await?;
+
+    for forwarded in [
+        ("X-Forwarded-For", "203.0.113.9"),
+        ("X-Real-IP", "203.0.113.9"),
+        ("Forwarded", "for=203.0.113.9"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request_from_peer(
+                DOCKER_PROXY_PEER,
+                Method::GET,
+                "/api/setup/status",
+                &[forwarded],
+            ))
+            .await?;
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "{} from an unlisted private peer must not pass the setup gate",
+            forwarded.0
+        );
+        let body = body_text(response).await;
+        assert!(body.contains("SETUP_ACCESS_FORBIDDEN"));
+        assert!(
+            body.contains("trusted_proxies") && body.contains("ALCHEMIST_SETUP_TOKEN"),
+            "the refusal must name the ways out: {body}"
+        );
+    }
+
+    // A proxy on the same host (loopback peer) is not trusted either while
+    // the list is empty.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            [127, 0, 0, 1],
+            Method::GET,
+            "/setup",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Control: the same LAN peer without forwarding headers is a LAN client.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        config.system.metrics_enabled = true;
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/metrics",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(body_text(response).await.contains("METRICS_LAN_ONLY"));
+
+    // Control: a scraper on the Docker network, connecting directly.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/metrics",
+            &[],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn logged_in_requests_through_an_unlisted_proxy_still_work()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // No lockout: only the setup and /metrics LAN gates change. A logged-in
+    // user behind an unlisted reverse proxy keeps working.
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let cookie = format!("alchemist_session={token}");
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/settings/bundle",
+            &[
+                ("X-Forwarded-For", "203.0.113.9"),
+                ("X-Real-IP", "203.0.113.9"),
+                ("Cookie", cookie.as_str()),
+            ],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn listed_proxy_forwards_the_real_client_to_the_setup_gate()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(true, 8, |config| {
+        config.system.trusted_proxies = vec!["172.18.0.2".to_string()];
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[("X-Forwarded-For", "192.168.1.40")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn ignored_forwarding_headers_are_warned_about_once()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let peer = IpAddr::from(DOCKER_PROXY_PEER);
+
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    assert!(
+        middleware::warn_ignored_forwarding_once(&state, peer),
+        "the first ignored forwarding header must log the warning"
+    );
+    assert!(
+        !middleware::warn_ignored_forwarding_once(&state, peer),
+        "the warning is logged once per process, not per request"
+    );
+
+    // Any proxied /api request (not only setup or /metrics) reaches the
+    // warning, so operators who never open setup still see it.
+    let (proxied_state, proxied_app, proxied_config, proxied_db) =
+        build_test_app(false, 8, |_| {}).await?;
+    let response = proxied_app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/health",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        !middleware::warn_ignored_forwarding_once(&proxied_state, peer),
+        "the proxied request should already have logged the warning"
+    );
+
+    cleanup_paths(&[config_path, db_path, proxied_config, proxied_db]);
     Ok(())
 }
 
@@ -3133,6 +3489,199 @@ async fn sse_route_emits_lagged_event_and_recovers()
     Ok(())
 }
 
+/// Read an event-stream body until it ends. True when it ended within
+/// `limit`, false when it was still open.
+async fn sse_body_ends_within(body: &mut Body, limit: std::time::Duration) -> bool {
+    tokio::time::timeout(limit, async {
+        while let Some(frame) = body.frame().await {
+            if frame.is_err() {
+                break;
+            }
+        }
+    })
+    .await
+    .is_ok()
+}
+
+// P2-64: `/api/events` authenticated once, at connect. A revoked token, a
+// logged-out session or an expired one kept its open stream, with every
+// log, path and progress event, for as long as the connection lived.
+
+#[tokio::test]
+async fn revoking_a_token_ends_its_open_event_stream()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let admin = create_session(state.db.as_ref()).await?;
+    let dashboard_token = format!("api-token-{}", rand::random::<u64>());
+    let stored = state
+        .db
+        .create_api_token(
+            "dashboard",
+            &dashboard_token,
+            crate::db::ApiTokenAccessLevel::ReadOnly,
+        )
+        .await?;
+
+    let response = app
+        .clone()
+        .oneshot(bearer_request(
+            Method::GET,
+            "/api/v1/events",
+            &dashboard_token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    assert!(
+        !sse_body_ends_within(&mut body, std::time::Duration::from_millis(500)).await,
+        "a valid token's stream stays open"
+    );
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::DELETE,
+            &format!("/api/settings/api-tokens/{}", stored.id),
+            &admin,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        sse_body_ends_within(&mut body, std::time::Duration::from_secs(5)).await,
+        "the revoked token's stream must end"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn logging_out_ends_only_that_sessions_event_stream()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let leaving = create_session(state.db.as_ref()).await?;
+    let staying_user = state.db.create_user("second-user", "hash").await?;
+    let staying = format!("test-session-{}", rand::random::<u64>());
+    state
+        .db
+        .create_session(
+            staying_user,
+            &staying,
+            Utc::now() + chrono::Duration::days(1),
+        )
+        .await?;
+
+    let mut leaving_body = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/events",
+            &leaving,
+            Body::empty(),
+        ))
+        .await?
+        .into_body();
+    let mut staying_body = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/events",
+            &staying,
+            Body::empty(),
+        ))
+        .await?
+        .into_body();
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::POST,
+            "/api/auth/logout",
+            &leaving,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    assert!(
+        sse_body_ends_within(&mut leaving_body, std::time::Duration::from_secs(5)).await,
+        "the logged-out session's stream must end"
+    );
+    assert!(
+        !sse_body_ends_within(&mut staying_body, std::time::Duration::from_millis(500)).await,
+        "another session's stream is not affected"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn credential_watch_ends_once_the_session_is_gone()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Expiry, or a session removed without a logout request, is caught by
+    // the periodic re-check rather than by a notification.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let interval = std::time::Duration::from_millis(100);
+    let (_changes, changes_rx) = tokio::sync::watch::channel(0u64);
+
+    let mut ended = Box::pin(super::sse::credential_ended(
+        state.db.clone(),
+        middleware::AuthCredential::Session(token.clone()),
+        changes_rx,
+        interval,
+    ));
+    assert!(
+        tokio::time::timeout(interval * 4, &mut ended)
+            .await
+            .is_err(),
+        "the watch stays pending across several checks while the session is valid"
+    );
+
+    state.db.delete_session(&token).await?;
+    assert!(
+        tokio::time::timeout(interval * 5, &mut ended).await.is_ok(),
+        "the watch must resolve within a check interval or two"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn credential_watch_survives_one_failed_check_but_not_repeated_ones()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let interval = std::time::Duration::from_millis(200);
+    let (_changes, changes_rx) = tokio::sync::watch::channel(0u64);
+
+    let mut ended = Box::pin(super::sse::credential_ended(
+        state.db.clone(),
+        middleware::AuthCredential::Session(token),
+        changes_rx,
+        interval,
+    ));
+    // Every check fails from now on.
+    state.db.pool.close().await;
+    assert!(
+        tokio::time::timeout(interval * 3 / 2, &mut ended)
+            .await
+            .is_err(),
+        "a single failed check must not end the stream"
+    );
+    assert!(
+        tokio::time::timeout(interval * 5, &mut ended).await.is_ok(),
+        "repeated failed checks must end the stream"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn job_detail_route_includes_logs_and_failure_summary()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -4196,6 +4745,521 @@ async fn settings_bundle_round_trip_preserves_masked_secrets()
     Ok(())
 }
 
+type RecordedRequests = Arc<Mutex<Vec<String>>>;
+
+/// A loopback HTTP server that answers every request with `status_line`
+/// and records each request's head (request line and headers). `None` where
+/// the sandbox denies loopback sockets (the caller skips its test, as the
+/// notification tests do).
+async fn spawn_http_recorder(
+    status_line: &'static str,
+) -> std::result::Result<Option<(SocketAddr, RecordedRequests)>, Box<dyn std::error::Error>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+        Ok(listener) => listener,
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let addr = listener.local_addr()?;
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let recorded = recorded.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                recorded
+                    .lock()
+                    .await
+                    .push(String::from_utf8_lossy(&head).into_owned());
+                let response = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    Ok(Some((addr, requests)))
+}
+
+fn telegram_and_arr_config(config: &mut crate::config::Config) {
+    config.notifications.targets = vec![
+        crate::config::NotificationTargetConfig {
+            name: "Telegram".to_string(),
+            target_type: "telegram".to_string(),
+            config_json: json!({ "bot_token": "123456:TELEGRAMSECRET", "chat_id": "42" }),
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        },
+        crate::config::NotificationTargetConfig {
+            name: "Gotify".to_string(),
+            target_type: "gotify".to_string(),
+            config_json: json!({
+                "server_url": "https://gotify.example.com",
+                "app_token": "GOTIFYSECRET"
+            }),
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        },
+    ];
+    config.integrations.radarr = Some(crate::config::ArrConnection {
+        url: "http://radarr:7878".to_string(),
+        api_key: "RADARRKEY".to_string(),
+        remote_root: None,
+        local_root: None,
+    });
+}
+
+const RAW_CONFIG_SECRETS: [&str; 3] = ["TELEGRAMSECRET", "GOTIFYSECRET", "RADARRKEY"];
+
+#[tokio::test]
+async fn raw_config_get_masks_secrets_and_put_round_trip_keeps_them()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-69: the raw config editor GET returned the TOML file verbatim and
+    // the unmasked normalized config.
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/config",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "config GET leaked {secret}: {body}");
+    }
+    let payload: serde_json::Value = serde_json::from_str(&body)?;
+    let raw_toml = payload["raw_toml"].as_str().unwrap_or_default().to_string();
+    assert!(raw_toml.contains(crate::settings::MASKED_SECRET));
+    assert_eq!(
+        payload["normalized"]["integrations"]["radarr"]["api_key"],
+        crate::settings::MASKED_SECRET
+    );
+
+    // Save the text unchanged, as the editor does.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/config",
+            &token,
+            json!({ "raw_toml": raw_toml }),
+        ))
+        .await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "config PUT echoed {secret}: {body}");
+    }
+
+    // The real secrets survive in memory and on disk.
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "PUT lost {secret}: {on_disk}");
+    }
+    assert!(!on_disk.contains(crate::settings::MASKED_SECRET));
+    let stored = state.config.read().await;
+    assert_eq!(
+        stored
+            .integrations
+            .radarr
+            .as_ref()
+            .map(|radarr| radarr.api_key.as_str()),
+        Some("RADARRKEY")
+    );
+    drop(stored);
+
+    // The validate endpoint accepts the masked text.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/config/validate",
+            &token,
+            json!({ "raw_toml": raw_toml }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn raw_config_put_refuses_a_masked_key_for_a_changed_url()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/config",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    let payload: serde_json::Value = serde_json::from_str(&body_text(response).await)?;
+    let redirected = payload["raw_toml"]
+        .as_str()
+        .unwrap_or_default()
+        .replace("http://radarr:7878", "http://attacker.example");
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/config",
+            &token,
+            json!({ "raw_toml": redirected }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("INTEGRATION_SECRET_REQUIRED")
+    );
+    let stored = state.config.read().await;
+    assert_eq!(
+        stored
+            .integrations
+            .radarr
+            .as_ref()
+            .map(|radarr| (radarr.url.as_str(), radarr.api_key.as_str())),
+        Some(("http://radarr:7878", "RADARRKEY"))
+    );
+    drop(stored);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn settings_bundle_masks_arr_keys_and_refuses_renamed_masked_targets()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, telegram_and_arr_config).await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/bundle",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    let body = body_text(response).await;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(!body.contains(secret), "bundle GET leaked {secret}");
+    }
+    let bundle: serde_json::Value = serde_json::from_str(&body)?;
+
+    // Renaming a target while its secret is still masked would save the
+    // literal mask as the secret.
+    let mut renamed = bundle["settings"].clone();
+    renamed["notifications"]["targets"][0]["name"] = json!("Telegram (renamed)");
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            renamed,
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("NOTIFICATION_SECRET_REQUIRED")
+    );
+
+    // An unchanged round trip keeps every secret.
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            bundle["settings"].clone(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "bundle PUT lost {secret}");
+    }
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn setup_complete_restores_secrets_masked_by_the_bundle()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // After `--reset-auth` the wizard starts from the masked bundle and
+    // posts it back with setup completion.
+    let watch_dir = temp_path("alchemist_setup_secrets_watch", "dir");
+    std::fs::create_dir_all(&watch_dir)?;
+    let (state, app, config_path, db_path) = build_test_app(true, 8, |config| {
+        telegram_and_arr_config(config);
+        config.hardware.preferred_vendor = Some("cpu".to_string());
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(localhost_request(
+            Method::GET,
+            "/api/settings/bundle",
+            Body::empty(),
+        ))
+        .await?;
+    let bundle: serde_json::Value = serde_json::from_str(&body_text(response).await)?;
+    let mut settings = bundle["settings"].clone();
+    settings["scanner"]["directories"] = json!([watch_dir.to_string_lossy()]);
+    settings["hardware"]["allow_cpu_encoding"] = json!(true);
+
+    let mut request = localhost_request(
+        Method::POST,
+        "/api/setup/complete",
+        Body::from(
+            json!({
+                "username": "admin",
+                "password": "password123",
+                "settings": settings
+            })
+            .to_string(),
+        ),
+    );
+    request.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    let response = app.clone().oneshot(request).await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let on_disk = std::fs::read_to_string(&config_path)?;
+    for secret in RAW_CONFIG_SECRETS {
+        assert!(on_disk.contains(secret), "setup lost {secret}: {on_disk}");
+    }
+    assert!(!on_disk.contains(crate::settings::MASKED_SECRET));
+    drop(state);
+
+    cleanup_paths(&[watch_dir, config_path, db_path]);
+    Ok(())
+}
+
+fn local_target_config(config: &mut crate::config::Config, targets: Vec<serde_json::Value>) {
+    config.notifications.allow_local_notifications = true;
+    config.notifications.targets = targets
+        .into_iter()
+        .filter_map(|target| serde_json::from_value(target).ok())
+        .collect();
+}
+
+#[tokio::test]
+async fn notification_test_refuses_a_masked_secret_for_a_changed_endpoint()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-68: the test endpoint restored a stored secret by name and type
+    // and sent it to whatever endpoint the request named.
+    let Some((attacker_addr, attacker_requests)) = spawn_http_recorder("200 OK").await? else {
+        return Ok(());
+    };
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Gotify",
+                "target_type": "gotify",
+                "config_json": {
+                    "server_url": "https://gotify.example.com",
+                    "app_token": "GOTIFYSECRET"
+                },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Gotify",
+                "target_type": "gotify",
+                "config_json": {
+                    "server_url": format!("http://{attacker_addr}"),
+                    "app_token": crate::settings::MASKED_SECRET
+                },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        body_text(response)
+            .await
+            .contains("NOTIFICATION_SECRET_REQUIRED")
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(
+        attacker_requests.lock().await.is_empty(),
+        "nothing may be sent to the new endpoint"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_test_with_an_unchanged_masked_target_uses_the_stored_secret()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Control for the rule above: testing a saved target as the UI does
+    // (echoing the masked GET) still works.
+    let Some((addr, requests)) = spawn_http_recorder("200 OK").await? else {
+        return Ok(());
+    };
+    let url = format!("http://{addr}/hook");
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Hook",
+                "target_type": "webhook",
+                "config_json": { "url": url, "auth_token": "HOOKSECRET" },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Hook",
+                "target_type": "webhook",
+                "config_json": { "url": url, "auth_token": crate::settings::MASKED_SECRET },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let recorded = requests.lock().await;
+    assert_eq!(recorded.len(), 1);
+    assert!(
+        recorded[0]
+            .to_ascii_lowercase()
+            .contains("authorization: bearer hooksecret"),
+        "{}",
+        recorded[0]
+    );
+    drop(recorded);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_test_failure_does_not_echo_a_secret_url()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // reqwest's error text ends in `for url (...)`. A Discord webhook URL is
+    // the secret itself, so a failed test echoed it back.
+    let Some((addr, _requests)) = spawn_http_recorder("400 Bad Request").await? else {
+        return Ok(());
+    };
+    let webhook_url = format!("http://{addr}/api/webhooks/1/DISCORDSECRET");
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        local_target_config(
+            config,
+            vec![json!({
+                "name": "Discord",
+                "target_type": "discord_webhook",
+                "config_json": { "webhook_url": webhook_url },
+                "events": ["encode.completed"],
+                "enabled": true
+            })],
+        );
+    })
+    .await?;
+    let token = create_session(state.db.as_ref()).await?;
+
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::POST,
+            "/api/settings/notifications/test",
+            &token,
+            json!({
+                "name": "Discord",
+                "target_type": "discord_webhook",
+                "config_json": { "webhook_url": crate::settings::MASKED_SECRET },
+                "events": ["encode.completed"],
+                "enabled": true
+            }),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = body_text(response).await;
+    assert!(body.contains("NOTIFICATION_TEST_FAILED"), "{body}");
+    assert!(!body.contains("DISCORDSECRET"), "{body}");
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[test]
+fn notification_test_failure_message_redacts_a_telegram_token() {
+    let message = super::settings::notification_test_failure_message(
+        "HTTP status client error (400 Bad Request) for url \
+         (https://api.telegram.org/bot123456:AA-TELEGRAMSECRET/sendMessage)",
+    );
+    assert!(!message.contains("TELEGRAMSECRET"), "{message}");
+    assert!(message.starts_with("Test notification failed: "));
+}
+
 #[tokio::test]
 async fn sse_config_updated_event_redacts_secrets()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -4321,5 +5385,395 @@ async fn served_html_carries_matching_csp_nonce()
     );
 
     cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+fn mcp_call(id: i64, method: &str, params: serde_json::Value) -> serde_json::Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+async fn mcp_post(
+    app: &Router,
+    token: &str,
+    message: serde_json::Value,
+) -> std::result::Result<(StatusCode, serde_json::Value), Box<dyn std::error::Error>> {
+    let response = app
+        .clone()
+        .oneshot(bearer_json_request(
+            Method::POST,
+            "/api/mcp",
+            token,
+            message,
+        ))
+        .await?;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await?;
+    let body = if bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&bytes)?
+    };
+    Ok((status, body))
+}
+
+async fn mcp_tool_names(
+    app: &Router,
+    token: &str,
+) -> std::result::Result<Vec<String>, Box<dyn std::error::Error>> {
+    let (status, body) = mcp_post(app, token, mcp_call(1, "tools/list", json!({}))).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    Ok(body["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+async fn mcp_tool(
+    app: &Router,
+    token: &str,
+    name: &str,
+    arguments: serde_json::Value,
+) -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let (status, body) = mcp_post(
+        app,
+        token,
+        mcp_call(
+            2,
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        ),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    Ok(body["result"].clone())
+}
+
+#[tokio::test]
+async fn mcp_write_tools_are_off_by_default() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+
+    let (status, init) = mcp_post(
+        &app,
+        &token,
+        mcp_call(1, "initialize", json!({ "protocolVersion": "2025-06-18" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(init["result"]["serverInfo"]["name"], "alchemist");
+
+    let names = mcp_tool_names(&app, &token).await?;
+    assert!(names.contains(&"alchemist_engine_status".to_string()));
+    assert!(names.contains(&"alchemist_plan_file".to_string()));
+    assert!(!names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!names.contains(&"alchemist_cancel_job".to_string()));
+
+    let result = mcp_tool(
+        &app,
+        &token,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(result["isError"], true);
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("allow_writes")),
+        "{result}"
+    );
+    assert!(!state.agent.is_draining());
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_write_tools_act_on_the_running_engine_for_full_access_tokens()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, |config| config.mcp.allow_writes = true).await?;
+    let full = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let read_only =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+
+    // A read-only token sees only the tools its REST rules allow.
+    let read_only_names = mcp_tool_names(&app, &read_only).await?;
+    assert!(read_only_names.contains(&"alchemist_engine_status".to_string()));
+    assert!(read_only_names.contains(&"alchemist_job_detail".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_plan_file".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_transcode_settings".to_string()));
+    let refused = mcp_tool(
+        &app,
+        &read_only,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(refused["isError"], true);
+    assert!(!state.agent.is_draining());
+
+    // A full-access token drains the server's own engine, and gets the
+    // engine status read back after the action.
+    let full_names = mcp_tool_names(&app, &full).await?;
+    assert!(full_names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!full_names.iter().any(|name| name.contains("delete")));
+    let drained = mcp_tool(
+        &app,
+        &full,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(drained["isError"], false, "{drained}");
+    assert!(state.agent.is_draining());
+    assert_eq!(drained["structuredContent"]["status"], "draining");
+
+    let response = app
+        .clone()
+        .oneshot(bearer_request(
+            Method::GET,
+            "/api/engine/status",
+            &full,
+            Body::empty(),
+        ))
+        .await?;
+    let status: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?)?;
+    assert_eq!(status["status"], "draining");
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_settings_update_merges_into_the_saved_settings()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        config.mcp.allow_writes = true;
+        config.transcode.subtitle_mode = crate::config::SubtitleMode::Extract;
+        config.transcode.stream_rules.keep_original_language = true;
+    })
+    .await?;
+    let token = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+
+    let result = mcp_tool(
+        &app,
+        &token,
+        "alchemist_update_transcode_settings",
+        json!({ "changes": { "stream_rules": { "keep_subtitle_languages": ["eng"] } } }),
+    )
+    .await?;
+    assert_eq!(result["isError"], false, "{result}");
+    {
+        let config = state.config.read().await;
+        assert_eq!(
+            config.transcode.stream_rules.keep_subtitle_languages,
+            vec!["eng".to_string()]
+        );
+        // Fields not in `changes` keep their values.
+        assert_eq!(
+            config.transcode.subtitle_mode,
+            crate::config::SubtitleMode::Extract
+        );
+        assert!(config.transcode.stream_rules.keep_original_language);
+    }
+    let saved = crate::config::Config::load(&config_path)?;
+    assert_eq!(
+        saved.transcode.stream_rules.keep_subtitle_languages,
+        vec!["eng".to_string()]
+    );
+
+    let typo = mcp_tool(
+        &app,
+        &token,
+        "alchemist_update_transcode_settings",
+        json!({ "changes": { "subtitle_mod": "copy" } }),
+    )
+    .await?;
+    assert_eq!(typo["isError"], true);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_endpoint_requires_a_bearer_token_json_and_same_origin()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let session = create_session(state.db.as_ref()).await?;
+    let token =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+    let list = serde_json::to_vec(&mcp_call(1, "tools/list", json!({})))?;
+
+    let send = |request: Request<Body>| {
+        let app = app.clone();
+        async move { app.oneshot(request).await.map(|response| response.status()) }
+    };
+
+    // The browser session cookie is not accepted.
+    let cookie_request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::COOKIE, format!("alchemist_session={session}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(cookie_request).await?, StatusCode::UNAUTHORIZED);
+
+    // A page on another site cannot drive it.
+    let foreign_origin = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::HOST, "nas:3000")
+        .header(header::ORIGIN, "http://evil.example")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(foreign_origin).await?, StatusCode::FORBIDDEN);
+
+    let not_json = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(not_json).await?, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let get = bearer_request(Method::GET, "/api/mcp", &token, Body::empty());
+    assert_eq!(send(get).await?, StatusCode::METHOD_NOT_ALLOWED);
+
+    // Notifications get 202 with no body; the versioned path works too.
+    let (status, _) = mcp_post(
+        &app,
+        &token,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let v1 = app
+        .clone()
+        .oneshot(bearer_json_request(
+            Method::POST,
+            "/api/v1/mcp",
+            &token,
+            mcp_call(3, "ping", json!({})),
+        ))
+        .await?;
+    assert_eq!(v1.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_job_tools_run_against_the_queue() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let library = temp_path("alchemist_mcp_library", "dir");
+    std::fs::create_dir_all(&library)?;
+    let movie = library.join("movie.mkv");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_h264_with_subtitles.mkv"),
+        &movie,
+    )?;
+    let library_root = library.display().to_string();
+    let (state, app, config_path, db_path) = build_test_app(false, 8, move |config| {
+        config.mcp.allow_writes = true;
+        config.scanner.directories = vec![library_root];
+    })
+    .await?;
+    let full = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let read_only =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+    let ok = |result: &serde_json::Value| {
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"].clone()
+    };
+
+    let enqueued = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_enqueue_file",
+        json!({ "path": movie.display().to_string() }),
+    )
+    .await?);
+    assert_eq!(enqueued["enqueued"], true, "{enqueued}");
+
+    // Both token kinds can list jobs and read a job's detail.
+    let mut job_id = None;
+    for token in [&full, &read_only] {
+        let listed = ok(&mcp_tool(
+            &app,
+            token,
+            "alchemist_list_jobs",
+            json!({ "status": "queued" }),
+        )
+        .await?);
+        let jobs = listed
+            .get("result")
+            .or_else(|| listed.get("jobs"))
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(jobs.len(), 1, "{listed}");
+        job_id = jobs[0]["id"].as_i64();
+    }
+    let Some(id) = job_id else {
+        panic!("queued job has no id");
+    };
+    let detail = ok(&mcp_tool(
+        &app,
+        &read_only,
+        "alchemist_job_detail",
+        json!({ "id": id }),
+    )
+    .await?);
+    assert_eq!(detail["job"]["id"], id, "{detail}");
+
+    let priority = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_set_job_priority",
+        json!({ "id": id, "priority": 5 }),
+    )
+    .await?);
+    assert_eq!(priority["priority"], 5, "{priority}");
+
+    let cancelled = ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
+    let restarted = ok(&mcp_tool(&app, &full, "alchemist_restart_job", json!({ "id": id })).await?);
+    assert_eq!(restarted["status"], "queued", "{restarted}");
+
+    ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    ok(&mcp_tool(&app, &full, "alchemist_retry_failed_jobs", json!({})).await?);
+    let job = state.db.get_job_by_id(id).await?;
+    assert_eq!(job.map(|job| job.status), Some(JobState::Queued));
+
+    let scan = ok(&mcp_tool(&app, &full, "alchemist_start_scan", json!({})).await?);
+    assert!(scan.get("is_running").is_some(), "{scan}");
+
+    cleanup_paths(&[config_path, db_path, library]);
     Ok(())
 }

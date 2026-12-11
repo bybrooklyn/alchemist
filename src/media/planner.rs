@@ -243,9 +243,10 @@ impl Planner for BasicPlanner {
     }
 }
 
-/// A video stream ending more than this long before the container is treated
-/// as truncated/damaged. Resume segments past the last frame make hardware
-/// encoders crash on flush, so such files are skipped.
+/// A video stream ending more than this long before the audio is treated as
+/// truncated/damaged, and the file is skipped. (Resume segments are planned
+/// up to the last video frame either way, so none of them is left without
+/// video for a hardware encoder to crash on.)
 pub const MAX_VIDEO_END_GAP_SECS: f64 = 2.0;
 
 fn skip_plan(
@@ -1138,14 +1139,47 @@ fn plan_subtitles(
             .ok_or_else(|| "No burnable text subtitle stream available".to_string()),
         SubtitleMode::Extract => {
             if subtitle_streams.is_empty() {
-                Ok(SubtitleStreamPlan::Drop)
+                return Ok(SubtitleStreamPlan::Drop);
+            }
+            // Text tracks become sidecars. Every other track (DVD/PGS image
+            // subtitles, codecs with no sidecar format) stays in the output:
+            // extract mode never drops a subtitle track.
+            let outputs = sidecar_outputs_for(output_path, subtitle_streams);
+            let kept: Vec<SubtitleStreamMetadata> = subtitle_streams
+                .iter()
+                .filter(|stream| {
+                    !outputs
+                        .iter()
+                        .any(|output| output.stream_index == stream.stream_index)
+                })
+                .cloned()
+                .collect();
+            if !subtitle_copy_supported(container, &kept) {
+                return Err(format!(
+                    "Container {} cannot hold subtitle codecs {:?}, which cannot be extracted to sidecar files",
+                    container,
+                    kept.iter()
+                        .map(|stream| stream.codec_name.clone())
+                        .collect::<Vec<_>>()
+                ));
+            }
+            for stream in &kept {
+                tracing::info!(
+                    "Subtitle stream {} ({}) has no sidecar format; keeping it in the output",
+                    stream.stream_index,
+                    stream.codec_name
+                );
+            }
+            let keep_indices: Vec<usize> = kept.iter().map(|stream| stream.stream_index).collect();
+            if outputs.is_empty() {
+                Ok(SubtitleStreamPlan::CopySelected {
+                    indices: keep_indices,
+                })
             } else {
-                let outputs = sidecar_outputs_for(output_path, subtitle_streams);
-                if outputs.is_empty() {
-                    Ok(SubtitleStreamPlan::Drop)
-                } else {
-                    Ok(SubtitleStreamPlan::Extract { outputs })
-                }
+                Ok(SubtitleStreamPlan::Extract {
+                    outputs,
+                    keep_indices,
+                })
             }
         }
     }
@@ -1199,22 +1233,6 @@ fn sidecar_outputs_for(
     for stream in subtitle_streams {
         let codec_name = stream.codec_name.to_ascii_lowercase();
         let Some((codec, extension)) = subtitle_sidecar_codec_and_extension(&codec_name) else {
-            if matches!(
-                codec_name.as_str(),
-                "dvd_subtitle" | "dvdsub" | "hdmv_pgs_subtitle"
-            ) {
-                tracing::warn!(
-                    "Skipping subtitle stream {} ({}): bitmap subtitles cannot be extracted to text sidecars",
-                    stream.stream_index,
-                    stream.codec_name
-                );
-            } else {
-                tracing::warn!(
-                    "Skipping subtitle stream {} ({}): unsupported subtitle codec for sidecar extraction",
-                    stream.stream_index,
-                    stream.codec_name
-                );
-            }
             continue;
         };
 
@@ -1672,6 +1690,7 @@ mod tests {
                 chapter_count: 0,
                 original_language: None,
                 video_end_gap_secs: None,
+                video_end_secs: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,
@@ -1828,7 +1847,11 @@ mod tests {
         .unwrap_or_else(|err| panic!("failed to build extract plan: {err}"));
 
         match plan {
-            SubtitleStreamPlan::Extract { outputs } => {
+            SubtitleStreamPlan::Extract {
+                outputs,
+                keep_indices,
+            } => {
+                assert!(keep_indices.is_empty());
                 assert_eq!(outputs.len(), 1);
                 assert_eq!(outputs[0].stream_index, 0);
                 assert_eq!(outputs[0].codec, "srt");
@@ -1875,7 +1898,11 @@ mod tests {
         .unwrap_or_else(|err| panic!("failed to build extract plan: {err}"));
 
         match plan {
-            SubtitleStreamPlan::Extract { outputs } => {
+            SubtitleStreamPlan::Extract {
+                outputs,
+                keep_indices,
+            } => {
+                assert!(keep_indices.is_empty());
                 assert_eq!(outputs.len(), 2);
                 assert_eq!(
                     outputs[0].final_path,
@@ -1888,6 +1915,99 @@ mod tests {
             }
             _ => panic!("expected extract plan"),
         }
+    }
+
+    fn subtitle_stream(stream_index: usize, codec_name: &str) -> SubtitleStreamMetadata {
+        SubtitleStreamMetadata {
+            stream_index,
+            codec_name: codec_name.to_string(),
+            language: Some("eng".to_string()),
+            title: None,
+            default: false,
+            forced: false,
+            burnable: false,
+        }
+    }
+
+    #[test]
+    fn extract_keeps_dvd_subtitles_when_nothing_can_be_extracted() {
+        let streams: Vec<_> = (0..8)
+            .map(|index| subtitle_stream(index, "dvd_subtitle"))
+            .collect();
+        let plan = plan_subtitles(
+            &streams,
+            "mkv",
+            Path::new("/tmp/library/movie-alchemist.mkv"),
+            SubtitleMode::Extract,
+        )
+        .unwrap_or_else(|err| panic!("failed to build extract plan: {err}"));
+        match plan {
+            SubtitleStreamPlan::CopySelected { indices } => {
+                assert_eq!(indices, (0..8).collect::<Vec<_>>());
+            }
+            other => panic!("expected every DVD track to be kept, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn extract_writes_text_sidecars_and_keeps_image_tracks_in_the_file() {
+        let streams = vec![
+            subtitle_stream(0, "subrip"),
+            subtitle_stream(1, "hdmv_pgs_subtitle"),
+            subtitle_stream(2, "dvd_subtitle"),
+            subtitle_stream(3, "mov_text"),
+        ];
+        let plan = plan_subtitles(
+            &streams,
+            "mkv",
+            Path::new("/tmp/library/movie-alchemist.mkv"),
+            SubtitleMode::Extract,
+        )
+        .unwrap_or_else(|err| panic!("failed to build extract plan: {err}"));
+        match plan {
+            SubtitleStreamPlan::Extract {
+                outputs,
+                keep_indices,
+            } => {
+                assert_eq!(
+                    outputs
+                        .iter()
+                        .map(|output| output.stream_index)
+                        .collect::<Vec<_>>(),
+                    vec![0]
+                );
+                assert_eq!(keep_indices, vec![1, 2, 3]);
+            }
+            other => panic!("expected an extract plan, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn extract_skips_mp4_output_that_cannot_hold_image_subtitles() {
+        let streams = vec![
+            subtitle_stream(0, "subrip"),
+            subtitle_stream(1, "dvd_subtitle"),
+        ];
+        let result = plan_subtitles(
+            &streams,
+            "mp4",
+            Path::new("/tmp/library/movie-alchemist.mp4"),
+            SubtitleMode::Extract,
+        );
+        assert!(result.is_err(), "{result:?}");
+
+        // Text-only sources still extract into MP4.
+        let text_only = plan_subtitles(
+            &streams[..1],
+            "mp4",
+            Path::new("/tmp/library/movie-alchemist.mp4"),
+            SubtitleMode::Extract,
+        )
+        .unwrap_or_else(|err| panic!("failed to build extract plan: {err}"));
+        assert!(matches!(
+            text_only,
+            SubtitleStreamPlan::Extract { ref keep_indices, .. } if keep_indices.is_empty()
+        ));
     }
 
     #[test]
