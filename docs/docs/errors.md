@@ -144,6 +144,12 @@ There are three families:
 
 **How to fix:** Run Library Doctor or inspect the file to confirm it is readable.
 
+### path_not_utf8
+
+**What it means:** The file or folder name contains bytes that are not valid UTF-8, usually a name written in an older encoding such as Latin-1 or Shift JIS (common on Linux file systems and network shares). Alchemist stores paths as text, so it cannot process the file. It is listed as a skipped job so it does not go missing; the path shown has the unreadable bytes replaced with `�`. The file itself is never touched. Restarting the job fails because nothing exists at the path shown.
+
+**How to fix:** Rename the file or folder to a UTF-8 name (on Linux, for example `convmv -f latin1 -t utf8 --notest <path>`), then rescan. The renamed file is added as a new job; the old entry can be deleted.
+
 ### planning_failed
 
 **What it means:** An internal error occurred while building the transcode plan.

@@ -1761,7 +1761,24 @@ Narrow `-show_entries` output and unusual inputs omit these fields in practice.
 
 ### [P2-57] Cover art passes the video gate; analysis and encode can pick different streams
 
-**Status: PARTIALLY RESOLVED (2026-09-28).** Partially fixed 2026-09-28: attached_pic streams excluded from selection (with test). Open: carry the analyzed video index into the encode map instead of hard-coded `0:v:0`.
+**Status: RESOLVED (2026-12-10).** 2026-09-28: attached_pic streams excluded
+from selection (with test). 2026-12-10: `select_video_stream` returns the chosen
+stream's position among all video streams (cover art counted, as FFmpeg's `v:N`
+counts it); `MediaMetadata::video_stream_index` (`#[serde(default)]`) carries it,
+and `build_args` maps `0:v:<index>` (`0:V:0` when absent, never a bare `0:v:0`).
+VMAF labels its pads (`[0:v:0][1:v:<index>]`), since unlabeled pads fed the
+source's first video stream. Probe cache schema bumped to v5 so cached analyses
+gain the index. `plan_hash_for_resume` hashes the index unless it is 0, so
+resume sessions that mapped the wrong stream are discarded and all others keep
+resuming. Tests: `cover_art_ahead_of_the_feature_is_not_encoded`
+(`tests/generated_media.rs`: real MKV with a 64x64 PNG still as video stream 0
+and the 160x90 feature as stream 1; asserts the analysis picks index 1, the
+output's only video stream is 160x90 H.264, and VMAF scores it; fails with
+`0:v:0` or with unlabeled VMAF pads), `encode_maps_the_analyzed_video_stream`,
+`vmaf_compares_against_the_analyzed_video_stream`,
+`resume_hash_changes_only_when_the_video_map_does`. FFmpeg writes attached
+pictures after the tracks in MKV and MP4, so the real-file fixture uses a
+plain still-image track; the attached_pic case is the unit test above.
 
 **Files:**
 - `src/media/analyzer.rs:181-217` — `select_video_stream` filters on `codec_type` only.
@@ -1921,6 +1938,30 @@ shows one job's data under another job's identity, including failure explanation
 ---
 
 ### [P2-63] Non-UTF-8 paths can never become jobs
+
+**Status: RESOLVED (2026-12-10)** by making such files visible; lossless
+storage (fix item 1) is deferred, see below. Such files are no longer silently
+absent: `resolve_discovered_for_enqueue` (shared by the library scan, the
+processor scan, the watcher and the enqueue API) turns a non-UTF-8 input or
+output path into a `PreparedEnqueue` with `skip_reason = path_not_utf8` under
+its lossy display path and real mtime. `enqueue_jobs_batch` inserts it as a
+`skipped` job with a `path_not_utf8` decision (`explanations.rs`,
+`JobExplanations.ts`, `docs/docs/errors.md#path_not_utf8`) using
+`ON CONFLICT DO NOTHING`, so a lossy path equal to a real file's row never
+touches that row or fails the batch, and rescans neither duplicate nor requeue
+it. The row is inert: a restart fails at the probe (nothing exists at the lossy
+path) and never writes next to the source. No schema change. Tests:
+`non_utf8_file_names_are_listed_as_skipped_not_dropped` (real scan; valid
+sibling still queued; second scan), `non_utf8_path_is_recorded_skipped_and_restart_never_encodes_it`
+(watcher path; restart fails, no output), and
+`skipped_path_rows_never_touch_existing_jobs_or_fail_the_batch`. Item 2 (probe
+cache key) needs no change today: on Unix the lookup also requires the stored
+`(dev, inode)` to match, so two names sharing a lossy path cannot share an
+entry. **Deferred:** fix item 1, lossless path storage so these files can be
+processed. Every `job.input_path`/`output_path` reader (about 60 call sites,
+the API, the UI, temp/resume/ffconcat path helpers) would need a lossless
+form; judged too risky for 1.0. Library previews still count such a file as
+it would plan, though enqueueing records it as skipped.
 
 **Files:**
 - `src/media/pipeline.rs:1237-1245` — `discovered.path.to_str()` → `Err("Invalid input path")`.

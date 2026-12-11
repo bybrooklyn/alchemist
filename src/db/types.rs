@@ -14,6 +14,11 @@ pub struct PreparedEnqueue {
     pub output_path: String,
     pub mtime_hash: String,
     pub source_device: Option<String>,
+    /// `Some` for a file Alchemist cannot process (its path is not valid
+    /// UTF-8, so `input_path` is only a lossy display form). The row is
+    /// inserted as a skipped job with this decision reason instead of being
+    /// queued, and an existing row with the same path is left as it is.
+    pub skip_reason: Option<String>,
 }
 
 /// Stable string representation of a file mtime (`seconds.nanos`), used as the

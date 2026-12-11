@@ -156,6 +156,17 @@ All notable changes to this project will be documented in this file.
   reason). The probe cache schema is bumped to v4, so
   cached gaps are measured again; jobs already skipped with `video_ends_early`
   stay skipped until they are re-analyzed or the file changes.
+- Files whose first video stream is not the film, such as cover art stored as
+  a still-image video track ahead of it, now encode the film. Analysis picked
+  the right stream (default first, then the largest picture, never an
+  attached picture), but the encode always took the first video stream
+  (`0:v:0`), so the output held the cover instead of the film, and the VMAF
+  check compared the encode against the cover and failed. The analyzed
+  stream's position is now recorded, and the encode and VMAF both use it
+  (`0:v:N`). The probe cache schema is bumped to v5, so files are probed again
+  once. A part-done job whose film is not the first video stream starts its
+  resume segments again instead of joining them with the old ones; other
+  part-done jobs resume as before.
 
 ### Fixed
 
@@ -171,6 +182,10 @@ All notable changes to this project will be documented in this file.
   target, and are what Alchemist reads). Existing rows and older databases
   are unchanged; no migration is needed. Discord, Gotify, webhook and
   Telegram targets were not affected.
+- VMAF checks no longer leave a log file named `-` in Alchemist's working
+  directory. The libvmaf option meant to send the log to standard output wrote
+  a file with that name on every run; the score is read from FFmpeg's output,
+  so the option is gone.
 - A failed self-update no longer leaves the engine paused. The install drained
   the engine before its backup and download; with nothing running, that drain
   became a pause within about 2 seconds, and a failed backup, download, hash
@@ -237,6 +252,17 @@ All notable changes to this project will be documented in this file.
 - Log pruning deletes in small batches, and logs are also capped at 200,000
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
+- Files whose path is not valid UTF-8 (on Linux, typically a name in an older
+  encoding such as Latin-1, like `caf\xe9.mkv`) no longer go missing from the
+  library without a trace. Scans and the folder watcher failed to add them
+  (the library scan's log line, "Invalid input path", did not even name the
+  file), and nothing showed in the UI. They now appear in the job list as skipped with
+  the reason `path_not_utf8` ("File name is not valid UTF-8"), under the path
+  with the unreadable bytes shown as `�`, and a note to rename the file. They
+  still cannot be transcoded: job paths are stored as text, and storing such
+  paths losslessly would change every place a job path is read. The file is
+  never touched; restarting the entry fails because nothing exists at the path
+  shown. A rescan does not add it twice or queue it.
 
 ### Changed
 

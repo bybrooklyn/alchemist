@@ -396,6 +396,7 @@ fn sample_media_analysis(path: &Path) -> crate::media::pipeline::MediaAnalysis {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         },
         warnings: Vec::new(),
         confidence: crate::media::pipeline::AnalysisConfidence::High,

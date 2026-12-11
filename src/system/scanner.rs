@@ -296,19 +296,7 @@ mod tests {
         let config = Arc::new(RwLock::new(config));
 
         let scanner = LibraryScanner::new(db.clone(), config);
-        scanner.start_scan().await?;
-
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-        loop {
-            let status = scanner.get_status().await;
-            if !status.is_running {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                anyhow::bail!("scanner did not finish in time");
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        run_scan_to_completion(&scanner).await?;
 
         let queued = db.get_jobs_by_status(crate::db::JobState::Queued).await?;
         assert_eq!(queued.len(), 1);
@@ -318,6 +306,84 @@ mod tests {
                 .await?
                 .is_none()
         );
+
+        cleanup_paths(&[watch_dir, db_path]);
+        Ok(())
+    }
+
+    async fn run_scan_to_completion(scanner: &LibraryScanner) -> anyhow::Result<()> {
+        scanner.start_scan().await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        while scanner.get_status().await.is_running {
+            if tokio::time::Instant::now() >= deadline {
+                anyhow::bail!("scanner did not finish in time");
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn non_utf8_file_names_are_listed_as_skipped_not_dropped() -> anyhow::Result<()> {
+        // P2-63: such files used to fail enqueue with "Invalid input path"
+        // and were absent from the library with nothing in the UI.
+        use std::os::unix::ffi::OsStrExt;
+
+        let db_path = temp_db_path("alchemist_scanner_non_utf8");
+        let watch_dir = temp_watch_dir("alchemist_scanner_non_utf8_dir");
+        std::fs::create_dir_all(&watch_dir)?;
+
+        // "café.mkv" with the é in Latin-1: a lone 0xE9 byte is not UTF-8.
+        let latin1_path = watch_dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.mkv"));
+        if std::fs::write(&latin1_path, b"source").is_err() {
+            // The filesystem refuses non-UTF-8 names (APFS on macOS does).
+            cleanup_paths(&[watch_dir, db_path]);
+            return Ok(());
+        }
+        let valid_path = watch_dir.join("episode.mkv");
+        std::fs::write(&valid_path, b"source")?;
+
+        let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
+        let mut config = Config::default();
+        config.scanner.directories = vec![watch_dir.to_string_lossy().to_string()];
+        let scanner = LibraryScanner::new(db.clone(), Arc::new(RwLock::new(config)));
+
+        run_scan_to_completion(&scanner).await?;
+
+        let queued = db.get_jobs_by_status(crate::db::JobState::Queued).await?;
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].input_path, valid_path.to_string_lossy());
+
+        let skipped = db.get_jobs_by_status(crate::db::JobState::Skipped).await?;
+        assert_eq!(skipped.len(), 1);
+        let lossy = latin1_path.to_string_lossy();
+        assert!(lossy.ends_with("caf\u{FFFD}.mkv"), "{lossy}");
+        assert_eq!(skipped[0].input_path, lossy);
+        let explanation = db
+            .get_job_decision_explanation(skipped[0].id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("skipped row has no decision"))?;
+        assert_eq!(explanation.code, "path_not_utf8");
+        assert_eq!(explanation.summary, "File name is not valid UTF-8");
+
+        // A second scan neither duplicates the row nor queues it.
+        run_scan_to_completion(&scanner).await?;
+        let skipped_again = db.get_jobs_by_status(crate::db::JobState::Skipped).await?;
+        assert_eq!(skipped_again.len(), 1);
+        assert_eq!(skipped_again[0].id, skipped[0].id);
+        assert_eq!(
+            db.get_jobs_by_status(crate::db::JobState::Queued)
+                .await?
+                .len(),
+            1
+        );
+        let decisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM decisions WHERE job_id = ?")
+            .bind(skipped[0].id)
+            .fetch_one(&db.pool)
+            .await?;
+        assert_eq!(decisions, 1);
+        assert!(latin1_path.exists(), "the source must be left alone");
 
         cleanup_paths(&[watch_dir, db_path]);
         Ok(())

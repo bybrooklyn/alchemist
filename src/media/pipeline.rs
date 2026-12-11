@@ -56,6 +56,12 @@ pub struct MediaMetadata {
     /// up to here, so none of them starts after the video has ended.
     #[serde(default)]
     pub video_end_secs: Option<f64>,
+    /// Position of the analyzed video stream among the file's video streams,
+    /// cover art included: the `N` the encode maps as `0:v:N` (P2-57). None
+    /// for metadata stored before this field existed; the encode then maps
+    /// the first video stream that is not an attached picture (`0:V:0`).
+    #[serde(default)]
+    pub video_stream_index: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1359,7 +1365,8 @@ impl Pipeline {
         }
 
         let mtime_hash = mtime_hash_from_path(Path::new(&job.input_path))?;
-        let plan_hash = plan_hash_for_resume(plan, output_path, &mtime_hash)?;
+        let plan_hash =
+            plan_hash_for_resume(plan, metadata.video_stream_index, output_path, &mtime_hash)?;
         let scratch_dir = self.config.read().await.files.scratch_dir.clone();
         let temp_dir = resume_temp_dir_for(output_path, job.id, scratch_dir.as_deref());
         let concat_manifest_path = concat_manifest_path_for(&temp_dir);
@@ -1803,6 +1810,8 @@ pub async fn enqueue_discovered_with_db(
 /// Resolve a discovered file into a row ready for insertion, or `None` if it
 /// should be skipped (matches a generated-output pattern, already tracked as a
 /// job output, or its output already exists and `replace_strategy = keep`).
+/// A file whose path is not valid UTF-8 resolves to a row with `skip_reason`
+/// set, which is recorded as a skipped job rather than queued.
 ///
 /// Callers fetch `settings` once and reuse it across many files, avoiding the
 /// per-file `get_file_settings` round-trip the old per-file path incurred. The
@@ -1835,25 +1844,42 @@ pub async fn resolve_discovered_for_enqueue(
         ));
     }
 
-    let input_path = discovered
-        .path
-        .to_str()
-        .ok_or_else(|| crate::error::AlchemistError::Config("Invalid input path".into()))?
-        .to_string();
-    let output_path_str = output_path
-        .to_str()
-        .ok_or_else(|| crate::error::AlchemistError::Config("Invalid output path".into()))?
-        .to_string();
-
     let source_device = crate::system::device_id::device_id_for_async(&discovered.path).await;
+    let mtime_hash = crate::db::mtime_hash_string(discovered.mtime);
+
+    // Job paths are stored as text, so a path that is not valid UTF-8 (a
+    // legacy-encoded name on Linux, an unpaired surrogate on Windows) cannot
+    // be stored or processed losslessly. Record it as a skipped job under its
+    // lossy display path instead of dropping it unseen (P2-63). Nothing exists
+    // at that path, so a restart only fails to find the file. (If a real file
+    // has exactly that name, its own row wins: the insert does nothing.)
+    let (Some(input_path), Some(output_path_str)) =
+        (discovered.path.to_str(), output_path.to_str())
+    else {
+        tracing::info!(
+            "Skipping {:?} ({PATH_NOT_UTF8_REASON}: the path is not valid UTF-8)",
+            discovered.path
+        );
+        return Ok(Some(crate::db::PreparedEnqueue {
+            input_path: discovered.path.to_string_lossy().into_owned(),
+            output_path: output_path.to_string_lossy().into_owned(),
+            mtime_hash,
+            source_device,
+            skip_reason: Some(PATH_NOT_UTF8_REASON.to_string()),
+        }));
+    };
 
     Ok(Some(crate::db::PreparedEnqueue {
-        input_path,
-        output_path: output_path_str,
-        mtime_hash: crate::db::mtime_hash_string(discovered.mtime),
+        input_path: input_path.to_string(),
+        output_path: output_path_str.to_string(),
+        mtime_hash,
         source_device,
+        skip_reason: None,
     }))
 }
+
+/// Decision reason for a discovered file whose path is not valid UTF-8.
+pub const PATH_NOT_UTF8_REASON: &str = "path_not_utf8";
 
 pub fn default_file_settings() -> crate::db::FileSettings {
     crate::db::FileSettings {
@@ -1980,15 +2006,22 @@ fn mtime_hash_from_path(path: &Path) -> Result<String> {
 ///    segments had no subtitles).
 const RESUME_SEGMENT_FORMAT: u32 = 3;
 
+/// `video_stream_index` is the source video stream the segments map
+/// (`0:v:N`). Earlier versions always mapped `0:v:0`, so for index 0 the hash
+/// is unchanged and those sessions still resume; anything else changes the
+/// hash, which discards a session whose segments may hold another stream
+/// (P2-57).
 fn plan_hash_for_resume(
     plan: &TranscodePlan,
+    video_stream_index: Option<usize>,
     output_path: &Path,
     mtime_hash: &str,
 ) -> Result<String> {
-    let serialized = serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash))
-        .map_err(|err| {
-            crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}"))
-        })?;
+    let serialized = match video_stream_index {
+        Some(0) => serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash)),
+        other => serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash, other)),
+    }
+    .map_err(|err| crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}")))?;
     let mut hasher = Sha256::new();
     hasher.update(serialized);
     let digest = hasher.finalize();
@@ -3037,8 +3070,13 @@ impl Pipeline {
             tracing::info!("[Job {}] Phase 2: Computing VMAF quality score...", job_id);
             let input_clone = input_path.to_path_buf();
             let output_clone = context.temp_output_path.to_path_buf();
+            let source_video_stream_index = context.metadata.video_stream_index;
             let vmaf_result = tokio::task::spawn_blocking(move || {
-                crate::media::ffmpeg::QualityScore::compute(&input_clone, &output_clone)
+                crate::media::ffmpeg::QualityScore::compute(
+                    &input_clone,
+                    &output_clone,
+                    source_video_stream_index,
+                )
             })
             .await;
 
@@ -3593,6 +3631,38 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn resume_hash_changes_only_when_the_video_map_does() -> Result<()> {
+        // P2-57: sessions from before the video stream index existed mapped
+        // `0:v:0`. They still resume for index 0; any other index (or none)
+        // must not join their segments.
+        let (plan, _) = replace_check_fixture();
+        let output = Path::new("/media/out.mkv");
+        let legacy = {
+            let serialized =
+                serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, &plan, output, "1.000000000"))
+                    .map_err(|err| crate::error::AlchemistError::Unknown(err.to_string()))?;
+            let digest = Sha256::digest(serialized);
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
+        assert_eq!(
+            plan_hash_for_resume(&plan, Some(0), output, "1.000000000")?,
+            legacy
+        );
+        assert_ne!(
+            plan_hash_for_resume(&plan, Some(1), output, "1.000000000")?,
+            legacy
+        );
+        assert_ne!(
+            plan_hash_for_resume(&plan, None, output, "1.000000000")?,
+            legacy
+        );
+        Ok(())
+    }
+
     fn replace_check_fixture() -> (TranscodePlan, MediaMetadata) {
         let audio = |stream_index| AudioStreamMetadata {
             stream_index,
@@ -3663,6 +3733,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         (plan, metadata)
     }
@@ -3728,6 +3799,7 @@ mod tests {
         let metadata = |duration: f64, video_end: Option<f64>| MediaMetadata {
             duration_secs: duration,
             video_end_secs: video_end,
+            video_stream_index: Some(0),
             ..fixture.clone()
         };
 
@@ -3853,6 +3925,7 @@ mod tests {
             path: input.clone(),
             duration_secs: 30.0,
             video_end_secs: Some(20.0),
+            video_stream_index: Some(0),
             ..fixture
         };
         let (_session, segments) = pipeline
@@ -4489,6 +4562,81 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn non_utf8_path_is_recorded_skipped_and_restart_never_encodes_it()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        // P2-63: the watcher path records the file as skipped, and a restart
+        // of that row cannot encode anything under its lossy display path.
+        use std::os::unix::ffi::OsStrExt;
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let temp_root =
+            std::env::temp_dir().join(format!("alchemist_non_utf8_{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&temp_root)?;
+        let staged = temp_root.join("staged.mkv");
+        let status = Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:d=1"])
+            .args(["-c:v", "mpeg4"])
+            .arg(&staged)
+            .status()?;
+        assert!(status.success(), "failed to build test source");
+        let source = temp_root.join(std::ffi::OsStr::from_bytes(b"caf\xe9.mkv"));
+        if std::fs::rename(&staged, &source).is_err() {
+            // The filesystem refuses non-UTF-8 names (APFS on macOS does).
+            let _ = std::fs::remove_dir_all(&temp_root);
+            return Ok(());
+        }
+        let source_len = std::fs::metadata(&source)?.len();
+
+        let db_path = temp_root.join("jobs.db");
+        let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
+        let changed = enqueue_discovered_with_db(
+            &db,
+            DiscoveredMedia {
+                path: source.clone(),
+                mtime: std::fs::metadata(&source)?.modified()?,
+                source_root: None,
+            },
+        )
+        .await?;
+        assert!(changed);
+
+        let lossy = source.to_string_lossy();
+        let job = db
+            .get_job_by_input_path(lossy.as_ref())
+            .await?
+            .ok_or("skipped row missing")?;
+        assert_eq!(job.status, crate::db::JobState::Skipped);
+        let explanation = db
+            .get_job_decision_explanation(job.id)
+            .await?
+            .ok_or("decision missing")?;
+        assert_eq!(explanation.code, PATH_NOT_UTF8_REASON);
+
+        assert_eq!(db.batch_restart_jobs(&[job.id]).await?, 1);
+        let job = db.get_job_by_id(job.id).await?.ok_or("job missing")?;
+        let pipeline = test_pipeline(db.clone(), false);
+        assert!(pipeline.process_job(job.clone()).await.is_err());
+        let job = db.get_job_by_id(job.id).await?.ok_or("job missing")?;
+        assert_eq!(job.status, crate::db::JobState::Failed);
+
+        // Nothing was written next to the source, and the source is intact.
+        assert_eq!(std::fs::metadata(&source)?.len(), source_len);
+        let media_files: Vec<_> = std::fs::read_dir(&temp_root)?
+            .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+            .filter(|name| !name.to_string_lossy().starts_with("jobs.db"))
+            .collect();
+        assert_eq!(media_files, vec![source.file_name().ok_or("no name")?]);
+
+        drop(pipeline);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&temp_root);
+        Ok(())
+    }
+
     #[test]
     fn generated_output_pattern_matches_default_suffix() {
         let settings = default_file_settings();
@@ -4824,6 +4972,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
 
         pipeline
@@ -5317,6 +5466,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -5466,6 +5616,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
 
         pipeline
@@ -5636,6 +5787,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
