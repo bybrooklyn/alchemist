@@ -42,12 +42,14 @@ fn normalize_for_mount_match(path: &Path) -> PathBuf {
 /// error). The mount whose path is the longest prefix of `path` wins, so a
 /// nested mount resolves to the correct filesystem rather than its parent.
 pub fn available_bytes_for_path(path: &Path) -> Option<u64> {
-    let disks = Disks::new_with_refreshed_list();
+    let Ok(disks) = Disks::new_with_refreshed_list() else {
+        return None;
+    };
     // Normalize away Windows verbatim prefixes so a `\\?\C:\...` output path
     // still matches sysinfo's `C:\` mount point (see normalize_for_mount_match).
     let path = normalize_for_mount_match(path);
     let mut best: Option<(usize, u64)> = None;
-    for disk in disks.list() {
+    for disk in disks.iter() {
         let mount = normalize_for_mount_match(disk.mount_point());
         if path.starts_with(&mount) {
             let len = mount.as_os_str().len();

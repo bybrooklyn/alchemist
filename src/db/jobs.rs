@@ -235,7 +235,8 @@ impl Db {
             device_exclusion,
         );
 
-        let job = sqlx::query_as::<_, Job>(&sql)
+        // Audited: `device_exclusion` is built only from fixed literals.
+        let job = sqlx::query_as::<_, Job>(sqlx::AssertSqlSafe(sql))
             .fetch_optional(&self.pool)
             .await?;
 

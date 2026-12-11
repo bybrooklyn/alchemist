@@ -4,7 +4,6 @@ use inquire::{Confirm, Select, Text};
 use std::path::Path;
 
 pub fn hash_password(password: &str) -> Result<String> {
-    use argon2::password_hash::SaltString;
     use argon2::{Argon2, PasswordHasher};
     use rand::TryRng;
     use rand::rngs::SysRng;
@@ -14,12 +13,8 @@ pub fn hash_password(password: &str) -> Result<String> {
         .try_fill_bytes(&mut salt_bytes)
         .map_err(|e| AlchemistError::Unknown(format!("Failed to generate salt: {}", e)))?;
 
-    let salt = SaltString::encode_b64(&salt_bytes)
-        .map_err(|e| AlchemistError::Unknown(format!("Failed to encode salt: {}", e)))?;
-
-    let argon2 = Argon2::default();
-    let password_hash = argon2
-        .hash_password(password.as_bytes(), &salt)
+    let password_hash = Argon2::default()
+        .hash_password_with_salt(password.as_bytes(), &salt_bytes)
         .map_err(|e| AlchemistError::Unknown(format!("Hashing failed: {}", e)))?
         .to_string();
 
@@ -431,5 +426,40 @@ impl ConfigWizard {
 
         std::fs::write(path, toml_content)
             .map_err(|e| AlchemistError::Config(format!("Failed to write config: {}", e)))
+    }
+}
+
+#[cfg(test)]
+mod password_hash_tests {
+    use argon2::password_hash::{PasswordVerifier, phc::PasswordHash};
+
+    /// Made by `hash_password` with argon2 0.5.3, before the move to 0.6.
+    /// Existing users' stored hashes look like this and must keep verifying.
+    const ARGON2_05_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$J2/t4XNmkHd5k6lLyOZRwg$WGwo+jMdfP2CNWYKWpD3zEbLJ+IIbu2hb1lLlH+f5lo";
+
+    fn verifies(hash: &str, password: &str) -> bool {
+        PasswordHash::new(hash).is_ok_and(|parsed| {
+            argon2::Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
+    }
+
+    #[test]
+    fn hashes_from_argon2_0_5_still_verify() {
+        assert!(verifies(ARGON2_05_HASH, "correct horse battery staple"));
+        assert!(!verifies(ARGON2_05_HASH, "correct horse battery stapler"));
+    }
+
+    #[test]
+    fn new_hashes_verify_and_keep_the_argon2id_parameters() {
+        let hash =
+            super::hash_password("hunter2!").unwrap_or_else(|err| panic!("hashing failed: {err}"));
+        assert!(
+            hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+            "unexpected hash parameters: {hash}"
+        );
+        assert!(verifies(&hash, "hunter2!"));
+        assert!(!verifies(&hash, "hunter2"));
     }
 }

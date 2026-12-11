@@ -105,8 +105,8 @@ pub(crate) async fn system_resources_handler(State(state): State<Arc<AppState>>)
             let mut sys = state.sys.blocking_lock();
             sys.refresh_all();
 
-            let cpu_percent = sys.cpus().iter().map(|c| c.cpu_usage()).sum::<f32>()
-                / sys.cpus().len().max(1) as f32;
+            let cpu_percent =
+                sys.cpus().iter().map(|c| c.usage()).sum::<f32>() / sys.cpus().len().max(1) as f32;
             let cpu_count = sys.cpus().len();
             let memory_used_mb = sys.used_memory() / 1024 / 1024;
             let memory_total_mb = sys.total_memory() / 1024 / 1024;
@@ -808,15 +808,12 @@ pub(crate) async fn get_system_info_handler(
 ) -> impl IntoResponse {
     let version = crate::version::current().to_string();
     let os_version = sysinfo::System::long_os_version()
-        .or_else(sysinfo::System::name)
-        .map(|name| {
-            if let Some(ver) = sysinfo::System::os_version() {
-                format!("{} {}", name, ver)
-            } else {
-                name
-            }
+        .or_else(|_| sysinfo::System::name())
+        .map(|name| match sysinfo::System::os_version() {
+            Ok(ver) => format!("{} {}", name, ver),
+            Err(_) => name,
         })
-        .unwrap_or_else(|| std::env::consts::OS.to_string());
+        .unwrap_or_else(|_| std::env::consts::OS.to_string());
     let os_version = format!("{} {}", os_version, std::env::consts::ARCH);
 
     let is_docker = std::path::Path::new("/.dockerenv").exists()
