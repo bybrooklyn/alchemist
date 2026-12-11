@@ -1973,6 +1973,13 @@ Scenario: a read-only dashboard token leaks. The holder runs `curl -N -H 'Author
 
 ### [P2-65] Behind HAProxy, the client IP comes from an attacker-supplied `X-Forwarded-For` line
 
+**Status: RESOLVED (2026-12-10).** `resolved_client_ip` walks every `X-Forwarded-For`
+line, last line first, and stops at a line that is not text or a hop that does not
+parse. `X-Real-IP` is used only when exactly one line is present. Unit tests:
+`xff_chain_spans_every_header_line_and_the_last_line_wins`,
+`xff_walk_stops_at_a_header_line_that_is_not_text`,
+`repeated_x_real_ip_lines_are_ignored`.
+
 **Files:**
 - `src/server/middleware.rs:518–531` — `resolved_client_ip` reads `headers.get("X-Forwarded-For")`, which returns only the **first** header line.
 - `src/server/middleware.rs:535–540` — the same applies to `X-Real-IP`.

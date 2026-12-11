@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Behind a proxy that adds its own `X-Forwarded-For` header line instead of
+  merging into the client's (HAProxy's `option forwardfor`), the client chose
+  its own IP: only the first line was read, and that line is the one the
+  client sent. All lines are now read as one list and the real client is taken
+  from the end of the last line, so a client can no longer get a fresh login
+  rate-limit bucket per request or pass the `/metrics` and setup LAN checks by
+  sending the header itself. `X-Real-IP` is ignored when it appears more than
+  once.
+
 ### Fixed (analysis)
 
 - Files whose video stream ends well before the container (truncated video,

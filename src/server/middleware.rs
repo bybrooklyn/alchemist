@@ -566,12 +566,43 @@ pub(crate) fn resolved_client_ip(
     // trusted proxy is the real client; everything further left is
     // attacker-controlled and must never be trusted. A hop that fails to parse
     // breaks the chain of trust, so we stop walking there.
-    if let Some(xff) = headers.get("X-Forwarded-For")
-        && let Ok(xff_str) = xff.to_str()
+    if let Some(ip) = rightmost_untrusted_forwarded_for(headers, trusted_proxies) {
+        return Some(ip);
+    }
+
+    // No usable XFF entry: fall back to a single `X-Real-IP` value set by the
+    // trusted proxy, then to the peer address. With more than one line there
+    // is no telling which one the proxy wrote (a proxy that appends its own
+    // line leaves the client's first), so none of them is used.
+    let mut real_ip_lines = headers.get_all("X-Real-IP").iter();
+    if let (Some(xri), None) = (real_ip_lines.next(), real_ip_lines.next())
+        && let Ok(xri_str) = xri.to_str()
+        && let Ok(ip) = xri_str.trim().parse()
     {
-        for candidate in xff_str.rsplit(',') {
+        return Some(normalize_ip(ip));
+    }
+
+    Some(peer)
+}
+
+/// The rightmost `X-Forwarded-For` hop that is not a trusted proxy, across
+/// every header line. Repeated lines form one ordered list (RFC 9110 §5.3),
+/// and proxies such as HAProxy (`option forwardfor`) append their own line
+/// instead of merging into the client's, so the real client is at the end
+/// of the LAST line. Walking stops at the first hop that cannot be read or
+/// parsed, because nothing to its left can be trusted.
+fn rightmost_untrusted_forwarded_for(
+    headers: &HeaderMap,
+    trusted_proxies: &[IpAddr],
+) -> Option<IpAddr> {
+    let lines: Vec<&HeaderValue> = headers.get_all("X-Forwarded-For").iter().collect();
+    for line in lines.into_iter().rev() {
+        let Ok(line) = line.to_str() else {
+            return None;
+        };
+        for candidate in line.rsplit(',') {
             let Ok(ip) = candidate.trim().parse::<IpAddr>() else {
-                break;
+                return None;
             };
             let ip = normalize_ip(ip);
             if is_trusted_peer(ip, trusted_proxies) {
@@ -580,17 +611,7 @@ pub(crate) fn resolved_client_ip(
             return Some(ip);
         }
     }
-
-    // No usable XFF entry: fall back to a single `X-Real-IP` value set by the
-    // trusted proxy, then to the peer address.
-    if let Some(xri) = headers.get("X-Real-IP")
-        && let Ok(xri_str) = xri.to_str()
-        && let Ok(ip) = xri_str.trim().parse()
-    {
-        return Some(normalize_ip(ip));
-    }
-
-    Some(peer)
+    None
 }
 
 /// Returns true if the peer IP may be trusted to set forwarded headers.
@@ -707,6 +728,70 @@ mod tests {
         assert_eq!(
             resolved_client_ip(Some(peer), &headers, &[trusted_proxy]),
             Some(IpAddr::from([203, 0, 113, 20]))
+        );
+    }
+
+    #[test]
+    fn xff_chain_spans_every_header_line_and_the_last_line_wins() {
+        // HAProxy's `option forwardfor` (and any proxy that adds its own
+        // header line instead of merging) leaves the client's line first and
+        // appends the real address as a second line. The real client is the
+        // rightmost entry of the LAST line, not of the first one.
+        let mut headers = HeaderMap::new();
+        headers.append("X-Forwarded-For", HeaderValue::from_static("192.168.1.50"));
+        headers.append(
+            "X-Forwarded-For",
+            HeaderValue::from_static("6.6.6.6, 203.0.113.9"),
+        );
+
+        let peer = IpAddr::from([10, 0, 0, 2]);
+        let trusted_proxy = IpAddr::from([10, 0, 0, 2]);
+
+        assert_eq!(
+            resolved_client_ip(Some(peer), &headers, &[trusted_proxy]),
+            Some(IpAddr::from([203, 0, 113, 9]))
+        );
+    }
+
+    #[test]
+    fn xff_walk_stops_at_a_header_line_that_is_not_text() {
+        // An unreadable line breaks the chain of trust like an unparseable
+        // hop. Skipping it would let the client's own line on the far side
+        // of it become the "rightmost" entry.
+        let mut headers = HeaderMap::new();
+        headers.append("X-Forwarded-For", HeaderValue::from_static("192.168.1.50"));
+        let Ok(binary) = HeaderValue::from_bytes(b"\xff\xfe") else {
+            panic!("opaque header bytes should be accepted");
+        };
+        headers.append("X-Forwarded-For", binary);
+
+        let peer = IpAddr::from([10, 0, 0, 2]);
+        assert_eq!(
+            resolved_client_ip(Some(peer), &headers, &[peer]),
+            Some(peer)
+        );
+    }
+
+    #[test]
+    fn repeated_x_real_ip_lines_are_ignored() {
+        // A proxy that appends its own `X-Real-IP` line leaves the client's
+        // line first; with more than one line there is no telling which is
+        // real, so fall back to the peer.
+        let mut headers = HeaderMap::new();
+        headers.append("X-Real-IP", HeaderValue::from_static("192.168.1.50"));
+        headers.append("X-Real-IP", HeaderValue::from_static("203.0.113.9"));
+
+        let peer = IpAddr::from([10, 0, 0, 2]);
+        assert_eq!(
+            resolved_client_ip(Some(peer), &headers, &[peer]),
+            Some(peer)
+        );
+
+        let mut single = HeaderMap::new();
+        single.insert("X-Real-IP", HeaderValue::from_static("203.0.113.9"));
+        assert_eq!(
+            resolved_client_ip(Some(peer), &single, &[peer]),
+            Some(IpAddr::from([203, 0, 113, 9]))
         );
     }
 
