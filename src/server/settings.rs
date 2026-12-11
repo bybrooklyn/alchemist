@@ -1109,7 +1109,11 @@ pub(crate) async fn revoke_api_token_handler(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     match state.db.revoke_api_token(id).await {
-        Ok(_) => api_ok_response(),
+        Ok(_) => {
+            // End any event stream the token still has open (P2-64).
+            super::sse::recheck_open_event_streams(&state);
+            api_ok_response()
+        }
         Err(err) if super::is_row_not_found(&err) => api_error_response(
             StatusCode::NOT_FOUND,
             "API_TOKEN_NOT_FOUND",

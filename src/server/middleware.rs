@@ -33,6 +33,38 @@ pub(crate) enum PrincipalKind {
     ApiToken(ApiTokenAccessLevel),
 }
 
+/// The credential that authenticated an `/api` request. `auth_middleware`
+/// puts it in the request extensions so long-lived responses (the event
+/// stream) can check it again and end once it stops being valid: a logout,
+/// a revoked token or an expired session (P2-64).
+#[derive(Clone)]
+pub(crate) enum AuthCredential {
+    /// The raw session token (cookie or bearer).
+    Session(String),
+    /// The id of an API token.
+    ApiToken(i64),
+}
+
+impl std::fmt::Debug for AuthCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Session(_) => f.write_str("Session(..)"),
+            Self::ApiToken(id) => f.debug_tuple("ApiToken").field(id).finish(),
+        }
+    }
+}
+
+impl AuthCredential {
+    /// Whether the credential is still valid: the session exists and has
+    /// not expired, or the token has not been revoked.
+    pub(crate) async fn is_valid(&self, db: &crate::db::Db) -> crate::error::Result<bool> {
+        match self {
+            Self::Session(token) => Ok(db.get_session(token).await?.is_some()),
+            Self::ApiToken(id) => db.api_token_is_active(*id).await,
+        }
+    }
+}
+
 /// Whether `principal` may make `method path` under the same rules
 /// `auth_middleware` applies to REST requests.
 pub(crate) fn principal_allows(principal: &AuthPrincipal, method: &Method, path: &str) -> bool {
@@ -269,6 +301,7 @@ pub(crate) async fn auth_middleware(
                         kind: PrincipalKind::Session,
                         via_cookie,
                     });
+                    req.extensions_mut().insert(AuthCredential::Session(t));
                     return next.run(req).await;
                 }
                 Ok(None) => {}
@@ -289,6 +322,8 @@ pub(crate) async fn auth_middleware(
                         kind: PrincipalKind::ApiToken(api_token.access_level),
                         via_cookie,
                     });
+                    req.extensions_mut()
+                        .insert(AuthCredential::ApiToken(api_token.id));
                     match api_token.access_level {
                         ApiTokenAccessLevel::FullAccess => return next.run(req).await,
                         ApiTokenAccessLevel::ReadOnly => {

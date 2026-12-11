@@ -1947,6 +1947,20 @@ distinct non-UTF-8 paths could theoretically share a cache entry.)
 
 ### [P2-64] Revoked API tokens and logged-out sessions keep their live event stream
 
+**Status: RESOLVED (2026-12-10).** `auth_middleware` adds an `AuthCredential`
+extension (session token or API token id) next to PR #22's `AuthPrincipal`, which
+is unchanged. `sse_handler` wraps the stream in `take_until(credential_ended(..))`:
+the credential is re-checked every 30 s (`CREDENTIAL_RECHECK_INTERVAL`; one indexed
+query per stream per interval, none per event) and at once when
+`AppState::credential_changes` (a `watch` channel) moves. `logout_handler` bumps it
+only when a session row was actually deleted (`delete_session` now returns whether
+it did), and `revoke_api_token_handler` on success. A failed check is retried;
+three in a row end the stream. Tests: `revoking_a_token_ends_its_open_event_stream`,
+`logging_out_ends_only_that_sessions_event_stream` (another session's stream stays
+open), `credential_watch_ends_once_the_session_is_gone` (periodic path, stays
+pending across several checks first),
+`credential_watch_survives_one_failed_check_but_not_repeated_ones`.
+
 **Files:**
 - `src/server/sse.rs:207–248` — `sse_handler` returns an endless `Sse` stream with a 15 s keep-alive and never checks the credential again.
 - `src/server/middleware.rs:190–264` — `auth_middleware` validates the session or API token once, when the request starts.

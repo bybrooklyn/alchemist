@@ -56,6 +56,15 @@ All notable changes to this project will be documented in this file.
   errors ended in `for url (...)`, which carried a Telegram bot token or a
   whole Discord webhook URL; request URLs are now dropped from notification
   errors and the message is redacted.
+- Revoking an API token or logging out now also ends an event stream
+  (`/api/events`) that credential already has open. The credential was only
+  checked when the stream connected, so a revoked token (for example a leaked
+  read-only dashboard token) kept receiving every log, file path and progress
+  event for as long as the connection lived. Logout and revocation end the
+  matching streams at once; every open stream also re-checks its credential
+  every 30 seconds, which catches expired sessions. A stream whose credential
+  cannot be checked three times in a row (database errors) ends too. Clients
+  reconnect and authenticate again, as the web UI already does.
 
 ### Fixed (analysis)
 

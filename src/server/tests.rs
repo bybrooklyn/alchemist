@@ -130,6 +130,7 @@ where
         login_rate_limiter: Mutex::new(HashMap::new()),
         global_rate_limiter: Mutex::new(HashMap::new()),
         sse_connections: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        credential_changes: tokio::sync::watch::Sender::new(0),
         trusted_proxies,
         ignored_forwarding_warned: AtomicBool::new(false),
         setup_token: None,
@@ -3481,6 +3482,199 @@ async fn sse_route_emits_lagged_event_and_recovers()
     assert!(rendered.contains("event: lagged"));
     assert!(rendered.contains("event: log"));
     assert!(rendered.contains("\"second\""));
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+/// Read an event-stream body until it ends. True when it ended within
+/// `limit`, false when it was still open.
+async fn sse_body_ends_within(body: &mut Body, limit: std::time::Duration) -> bool {
+    tokio::time::timeout(limit, async {
+        while let Some(frame) = body.frame().await {
+            if frame.is_err() {
+                break;
+            }
+        }
+    })
+    .await
+    .is_ok()
+}
+
+// P2-64: `/api/events` authenticated once, at connect. A revoked token, a
+// logged-out session or an expired one kept its open stream, with every
+// log, path and progress event, for as long as the connection lived.
+
+#[tokio::test]
+async fn revoking_a_token_ends_its_open_event_stream()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let admin = create_session(state.db.as_ref()).await?;
+    let dashboard_token = format!("api-token-{}", rand::random::<u64>());
+    let stored = state
+        .db
+        .create_api_token(
+            "dashboard",
+            &dashboard_token,
+            crate::db::ApiTokenAccessLevel::ReadOnly,
+        )
+        .await?;
+
+    let response = app
+        .clone()
+        .oneshot(bearer_request(
+            Method::GET,
+            "/api/v1/events",
+            &dashboard_token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    assert!(
+        !sse_body_ends_within(&mut body, std::time::Duration::from_millis(500)).await,
+        "a valid token's stream stays open"
+    );
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::DELETE,
+            &format!("/api/settings/api-tokens/{}", stored.id),
+            &admin,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        sse_body_ends_within(&mut body, std::time::Duration::from_secs(5)).await,
+        "the revoked token's stream must end"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn logging_out_ends_only_that_sessions_event_stream()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let leaving = create_session(state.db.as_ref()).await?;
+    let staying_user = state.db.create_user("second-user", "hash").await?;
+    let staying = format!("test-session-{}", rand::random::<u64>());
+    state
+        .db
+        .create_session(
+            staying_user,
+            &staying,
+            Utc::now() + chrono::Duration::days(1),
+        )
+        .await?;
+
+    let mut leaving_body = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/events",
+            &leaving,
+            Body::empty(),
+        ))
+        .await?
+        .into_body();
+    let mut staying_body = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/events",
+            &staying,
+            Body::empty(),
+        ))
+        .await?
+        .into_body();
+
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::POST,
+            "/api/auth/logout",
+            &leaving,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    assert!(
+        sse_body_ends_within(&mut leaving_body, std::time::Duration::from_secs(5)).await,
+        "the logged-out session's stream must end"
+    );
+    assert!(
+        !sse_body_ends_within(&mut staying_body, std::time::Duration::from_millis(500)).await,
+        "another session's stream is not affected"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn credential_watch_ends_once_the_session_is_gone()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Expiry, or a session removed without a logout request, is caught by
+    // the periodic re-check rather than by a notification.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let interval = std::time::Duration::from_millis(100);
+    let (_changes, changes_rx) = tokio::sync::watch::channel(0u64);
+
+    let mut ended = Box::pin(super::sse::credential_ended(
+        state.db.clone(),
+        middleware::AuthCredential::Session(token.clone()),
+        changes_rx,
+        interval,
+    ));
+    assert!(
+        tokio::time::timeout(interval * 4, &mut ended)
+            .await
+            .is_err(),
+        "the watch stays pending across several checks while the session is valid"
+    );
+
+    state.db.delete_session(&token).await?;
+    assert!(
+        tokio::time::timeout(interval * 5, &mut ended).await.is_ok(),
+        "the watch must resolve within a check interval or two"
+    );
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn credential_watch_survives_one_failed_check_but_not_repeated_ones()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let interval = std::time::Duration::from_millis(200);
+    let (_changes, changes_rx) = tokio::sync::watch::channel(0u64);
+
+    let mut ended = Box::pin(super::sse::credential_ended(
+        state.db.clone(),
+        middleware::AuthCredential::Session(token),
+        changes_rx,
+        interval,
+    ));
+    // Every check fails from now on.
+    state.db.pool.close().await;
+    assert!(
+        tokio::time::timeout(interval * 3 / 2, &mut ended)
+            .await
+            .is_err(),
+        "a single failed check must not end the stream"
+    );
+    assert!(
+        tokio::time::timeout(interval * 5, &mut ended).await.is_ok(),
+        "repeated failed checks must end the stream"
+    );
 
     cleanup_paths(&[config_path, db_path]);
     Ok(())
