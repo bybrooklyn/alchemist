@@ -61,7 +61,7 @@ prometheus = "0.14"
 strum = { version = "0.28", features = ["derive"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-dirs = "6"
+dirs = "7"
 
 [dev-dependencies]
 http-body-util = "0.1"

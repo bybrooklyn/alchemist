@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
   handle, so a folder renamed or swapped for a symlink mid-scan can no longer
   make the scan fail or follow the link. Symlink handling is unchanged (a
   symlinked library root is followed, symlinked folders inside it are not).
+- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
+  not use; default config and data paths are unchanged).
 
 ### Security
 
