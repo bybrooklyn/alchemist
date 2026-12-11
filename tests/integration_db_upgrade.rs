@@ -262,3 +262,122 @@ async fn v0_2_5_fixture_upgrades_and_preserves_core_state() -> Result<()> {
     let _ = fs::remove_file(&db_path);
     Ok(())
 }
+
+/// Every notification target type saves into an upgraded v0.2.5 database,
+/// whose `notification_targets` table still carries the original
+/// `endpoint_url TEXT NOT NULL` column and the `gotify`/`discord`/`webhook`
+/// check on `target_type`. ntfy and email targets used to fail here.
+#[tokio::test]
+async fn v0_2_5_fixture_saves_every_notification_target_type() -> Result<()> {
+    let db_path = temp_db_copy()?;
+    let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+
+    let target = |name: &str, target_type: &str, config_json: serde_json::Value| {
+        alchemist::config::NotificationTargetConfig {
+            name: name.to_string(),
+            target_type: target_type.to_string(),
+            config_json,
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        }
+    };
+    let targets = vec![
+        target(
+            "Discord webhook",
+            "discord_webhook",
+            serde_json::json!({ "webhook_url": "https://discord.invalid/api/webhooks/1/x" }),
+        ),
+        target(
+            "Discord bot",
+            "discord_bot",
+            serde_json::json!({ "bot_token": "bot", "channel_id": "1" }),
+        ),
+        target(
+            "Gotify",
+            "gotify",
+            serde_json::json!({ "server_url": "https://gotify.invalid", "app_token": "app" }),
+        ),
+        target(
+            "ntfy",
+            "ntfy",
+            serde_json::json!({
+                "server_url": "https://ntfy.invalid",
+                "topic": "alchemist",
+                "access_token": "tk"
+            }),
+        ),
+        target(
+            "ntfy without token",
+            "ntfy",
+            serde_json::json!({ "server_url": "https://ntfy.invalid", "topic": "open" }),
+        ),
+        target(
+            "Webhook",
+            "webhook",
+            serde_json::json!({ "url": "https://hook.invalid", "auth_token": "auth" }),
+        ),
+        target(
+            "Telegram",
+            "telegram",
+            serde_json::json!({ "bot_token": "tg", "chat_id": "42" }),
+        ),
+        target(
+            "Email",
+            "email",
+            serde_json::json!({
+                "smtp_host": "smtp.invalid",
+                "smtp_port": 587,
+                "username": "user",
+                "password": "pass",
+                "from_address": "alchemist@example.com",
+                "to_addresses": ["ops@example.com"],
+                "security": "starttls"
+            }),
+        ),
+        target(
+            "Email without login",
+            "email",
+            serde_json::json!({
+                "smtp_host": "smtp.invalid",
+                "smtp_port": 25,
+                "from_address": "alchemist@example.com",
+                "to_addresses": ["ops@example.com"],
+                "security": "none"
+            }),
+        ),
+    ];
+
+    db.replace_notification_targets(&targets).await?;
+    let stored = db.get_notification_targets().await?;
+    assert_eq!(stored.len(), targets.len());
+    for (stored, expected) in stored.iter().zip(&targets) {
+        assert_eq!(stored.name, expected.name);
+        assert_eq!(stored.target_type, expected.target_type);
+        let config_json: serde_json::Value = serde_json::from_str(&stored.config_json)?;
+        assert_eq!(config_json, expected.config_json);
+    }
+
+    for expected in targets
+        .iter()
+        .filter(|target| matches!(target.target_type.as_str(), "ntfy" | "email"))
+    {
+        let added = db
+            .add_notification_target(
+                &expected.name,
+                &expected.target_type,
+                &expected.config_json.to_string(),
+                "[\"encode.completed\"]",
+                true,
+            )
+            .await?;
+        assert_eq!(added.target_type, expected.target_type);
+        let config_json: serde_json::Value = serde_json::from_str(&added.config_json)?;
+        assert_eq!(config_json, expected.config_json);
+    }
+
+    drop(db);
+    let _ = fs::remove_file(&db_path);
+    Ok(())
+}

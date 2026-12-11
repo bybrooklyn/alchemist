@@ -2129,6 +2129,24 @@ Take an operator who follows them: Alchemist runs in Docker behind a Traefik, ng
 
 ### [P2-67] Email notifications re-resolve the SMTP host, so a single DNS record set bypasses the SSRF guard
 
+**Status: RESOLVED (2026-12-10).** `resolve_allowed_ips` resolves once and passes
+the whole set through `check_resolved_ips`, which refuses the host when any
+address is private or local and `allow_local_notifications` is off. Both email
+paths (event and daily summary) share `send_email_message`, which hands lettre the
+first checked IP through `smtp_transport`: `builder_dangerous(ip)` with
+`Tls::Wrapper` (`tls`/`smtps`) or `Tls::Required` (default) built from
+`TlsParameters::new(smtp_host)`, so SNI and certificate checks still use the host
+name, and `Tls::None` only for `none`. HTTP targets pin every checked address with
+`resolve_to_addrs`. SMTP connects to one address, so lettre's fallback to a host's
+other records is gone; HTTP still falls back, across checked addresses only. Tests (a test-only lookup override gives
+`mail.invalid` a loopback recorder's address):
+`email_connects_to_the_checked_address_not_a_new_lookup`,
+`email_to_a_host_with_any_private_address_is_refused_before_connecting`,
+`email_over_implicit_tls_verifies_the_host_name_not_the_ip`,
+`email_over_starttls_verifies_the_host_name_not_the_ip` (all four failed before
+the fix: lettre resolved the name itself), and
+`resolved_address_check_refuses_a_host_with_any_private_address`.
+
 **Files:**
 - `src/notifications.rs:190–216` — `resolve_allowed_ip` succeeds when **any** resolved address is public (`.find(|ip| !is_private_ip(*ip))`).
 - `src/notifications.rs:914–918` and `:1059–1062` — the returned IP is discarded (`.await?;`).
@@ -2251,6 +2269,20 @@ SEC-4 claims "Outbound notification secrets are now write-only", but three read 
 ---
 
 ### [P2-70] `system.https_only` is documented to add HSTS, but nothing reads it
+
+**Status: RESOLVED (2026-12-10).** `security_headers_middleware` takes `AppState`
+(`from_fn_with_state`), reads `config.system.https_only` per request, and when it
+is true inserts `Strict-Transport-Security: max-age=31536000` (no
+`includeSubDomains`). Off by default. Fix step 2 (making `https_only` also set
+`Secure` on the session cookie) was not done: whether one setting should drive
+both is a product decision, and `Secure` cookies broke plain-HTTP/LAN login once
+before (see the changelog entry that made them opt-in). The config comment and
+configuration reference now say the setting does not touch the cookie and point
+to `ALCHEMIST_COOKIE_SECURE`. The security-headers layer sits inside the auth and
+rate-limit layers, so a request they refuse (401, 429) gets none of the security
+headers, HSTS included, as before; pages, assets, API answers and 404s carry it.
+Test: `hsts_header_is_sent_only_when_https_only_is_enabled` (default off, on at
+startup, and toggled at runtime; failed before the fix).
 
 **Files:**
 - `src/config.rs:879–881` — `/// Enable HSTS header (only enable if running behind HTTPS)` / `pub https_only: bool`.
