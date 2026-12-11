@@ -78,6 +78,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Settings → Transcode now shows the subtitle language filter (`keep_subtitle_languages`)
+  and the "always keep forced subtitles" switch (`keep_forced_subtitles`) when
+  subtitles are copied; both were config-only. The setup wizard explains what
+  each subtitle mode does to the tracks.
 - `files.scratch_dir`: resume segments are written there (e.g. a local SSD)
   instead of beside the output, so a busy library hard drive only sees the
   source read and the final write.
