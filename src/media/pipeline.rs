@@ -636,8 +636,15 @@ const RESUME_SEGMENT_STATUS_COMPLETED: &str = "completed";
 /// job still loses at most one segment.
 const RESUME_SEGMENT_LENGTH_SECS: i64 = 600;
 #[cfg(test)]
-static RESUME_SEGMENT_LENGTH_OVERRIDE: std::sync::OnceLock<std::sync::Mutex<Option<i64>>> =
-    std::sync::OnceLock::new();
+thread_local! {
+    /// Test-only override of `RESUME_SEGMENT_LENGTH_SECS`, per thread: each
+    /// `#[tokio::test]` runs on its own thread and resume planning reads this
+    /// on that thread, so tests running in parallel cannot reset each other's
+    /// value (a process-wide override let one test's reset re-plan another's
+    /// job with 600 s segments).
+    static RESUME_SEGMENT_LENGTH_OVERRIDE: std::cell::Cell<Option<i64>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// Deletes a job's resume session rows and its segment directory.
 pub(crate) async fn purge_resume_session(db: &crate::db::Db, job_id: i64) -> Result<()> {
@@ -772,12 +779,9 @@ const MIN_RESUME_TAIL_SECS: f64 = 5.0;
 fn resume_segment_length_secs() -> i64 {
     #[cfg(test)]
     {
-        let override_secs = RESUME_SEGMENT_LENGTH_OVERRIDE
-            .get_or_init(|| std::sync::Mutex::new(None))
-            .lock()
-            .ok()
-            .and_then(|guard| *guard);
-        override_secs.unwrap_or(RESUME_SEGMENT_LENGTH_SECS)
+        RESUME_SEGMENT_LENGTH_OVERRIDE
+            .with(std::cell::Cell::get)
+            .unwrap_or(RESUME_SEGMENT_LENGTH_SECS)
     }
 
     #[cfg(not(test))]
@@ -4516,10 +4520,7 @@ mod tests {
     }
 
     fn set_test_resume_segment_length(value: Option<i64>) {
-        let lock = RESUME_SEGMENT_LENGTH_OVERRIDE.get_or_init(|| std::sync::Mutex::new(None));
-        if let Ok(mut guard) = lock.lock() {
-            *guard = value;
-        }
+        RESUME_SEGMENT_LENGTH_OVERRIDE.with(|cell| cell.set(value));
     }
 
     #[test]
