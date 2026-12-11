@@ -69,6 +69,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- A failed self-update no longer leaves the engine paused. The install drained
+  the engine before its backup and download; with nothing running, that drain
+  became a pause within about 2 seconds, and a failed backup, download, hash
+  check or helper start never undid it, so queued work stopped until someone
+  pressed Resume. The install now holds the engine only while it runs and puts
+  it back as it was on any failure (a pause you set yourself stays). The
+  backup, download and hand-off also run on the server whatever the browser
+  does, and the About dialog waits up to 15 minutes for the answer instead of
+  giving up after 30 seconds while the install carried on.
 - `alchemist --mcp` no longer writes its startup logs to stdout. The MCP stdio
   transport allows only protocol messages there, and the banner and startup
   lines (about 37 of them, with colour codes) came before the first reply.

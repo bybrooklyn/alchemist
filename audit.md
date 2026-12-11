@@ -2218,6 +2218,19 @@ An operator serving Alchemist over HTTPS who sets `https_only = true` gets no HS
 
 ### [P2-71] A failed or slow self-update silently pauses the engine, and the UI aborts installs after 30 s
 
+**Status: RESOLVED (2026-12-10).** The backup → stage → helper tail moved into
+`apply_update_install`, which runs in a `tokio::spawn` task the handler awaits, so
+a client disconnect no longer cancels it. Instead of `drain()` it takes an
+`EngineUpdateHold`: it snapshots `is_manual_paused()`, pauses, and on drop (every
+error return, a panic, a cancelled task) resumes unless the user had paused; it is
+released only once the helper has started. Pausing directly leaves the run loop no
+drain to convert. `apiJson`/`apiAction` take `ApiFetchOptions`, and the About
+dialog's install passes a 15-minute `timeoutMs` and explains a timeout. The
+`active_jobs > 0` branch still drains on purpose (the "draining" reply), as before.
+Tests: `failed_update_install_leaves_a_running_engine_running` (fails against the
+old `drain()` call), `failed_update_install_keeps_a_user_pause`,
+`dropped_update_hold_resumes_the_engine`.
+
 **Files:**
 - `src/server/system.rs:982–1012` — `install_system_update_handler` calls `state.agent.drain()`, then `create_update_backup` (`VACUUM INTO`, `src/db/system.rs:445–453`), `stage_update_asset` and `spawn_update_helper`. Every error return after `drain()` leaves it set.
 - `src/media/processor.rs:626–641` — with no jobs in flight, the run loop turns a drain into `stop_drain()` + `pause()` within about 2 s.

@@ -872,6 +872,118 @@ async fn processor_status_endpoint_reports_blocking_reason_precedence()
     Ok(())
 }
 
+fn test_update_asset() -> crate::update::UpdateAssetStatus {
+    crate::update::UpdateAssetStatus {
+        filename: "alchemist-9.9.9.tar.gz".to_string(),
+        url: "http://127.0.0.1:9/alchemist-9.9.9.tar.gz".to_string(),
+        sha256: "0".repeat(64),
+        size: 1024,
+        os: "linux".to_string(),
+        arch: "x86_64".to_string(),
+    }
+}
+
+/// Run the install steps after the update checks, with a stage step that
+/// waits `delay` and then fails like a broken download.
+async fn run_failing_update_install(
+    state: &Arc<AppState>,
+    backup_dir: &Path,
+    delay: std::time::Duration,
+) -> axum::response::Response {
+    state
+        .update_install_in_progress
+        .store(true, Ordering::SeqCst);
+    super::system::apply_update_install(
+        state.clone(),
+        super::system::InstallGuard(state.update_install_in_progress.clone()),
+        test_update_status(),
+        test_update_asset(),
+        "9.9.9".to_string(),
+        backup_dir.to_path_buf(),
+        move |_asset, _version| async move {
+            tokio::time::sleep(delay).await;
+            Err::<crate::update::StagedUpdate, _>(anyhow::anyhow!("download failed"))
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn failed_update_install_leaves_a_running_engine_running()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // P2-71: the install drained the engine before its backup and download.
+    // With nothing in flight the run loop turned the drain into a pause
+    // within about 2 s, and no error path undid it, so a failed install left
+    // the engine paused with no word in the error.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.resume();
+    let engine_loop = tokio::spawn(state.agent.clone().run_loop());
+    let backup_dir = temp_path("alchemist_update_backup", "dir");
+
+    // A slow download, so the engine loop ticks while the install runs.
+    let response =
+        run_failing_update_install(&state, &backup_dir, std::time::Duration::from_millis(2500))
+            .await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert!(body_text(response).await.contains("UPDATE_STAGE_FAILED"));
+
+    // And one more loop tick after the failure.
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    assert!(
+        !state.agent.is_paused(),
+        "a failed install must leave a running engine running"
+    );
+    assert!(!state.agent.is_draining());
+    assert!(
+        !state.update_install_in_progress.load(Ordering::SeqCst),
+        "the install lock must be released"
+    );
+    // The pre-update backup was taken in the given directory.
+    assert!(std::fs::read_dir(&backup_dir)?.next().is_some());
+
+    engine_loop.abort();
+    cleanup_paths(&[backup_dir, config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_update_install_keeps_a_user_pause()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.pause();
+    let backup_dir = temp_path("alchemist_update_backup", "dir");
+
+    let response = run_failing_update_install(&state, &backup_dir, std::time::Duration::ZERO).await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert!(
+        state.agent.is_manual_paused(),
+        "a pause the user set must survive a failed install"
+    );
+
+    cleanup_paths(&[backup_dir, config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropped_update_hold_resumes_the_engine()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // A panic or a cancelled install task drops the hold without reaching an
+    // error return; the engine must still come back.
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    state.agent.resume();
+
+    let hold = super::system::EngineUpdateHold::engage(state.agent.clone());
+    assert!(
+        state.agent.is_paused(),
+        "the hold keeps new jobs from starting"
+    );
+    drop(hold);
+    assert!(!state.agent.is_paused());
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn read_only_api_token_allows_observability_only_routes()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
