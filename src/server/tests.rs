@@ -4743,14 +4743,22 @@ async fn settings_bundle_round_trip_preserves_masked_secrets()
     Ok(())
 }
 
+type RecordedRequests = Arc<Mutex<Vec<String>>>;
+
 /// A loopback HTTP server that answers every request with `status_line`
-/// and records each request's head (request line and headers).
+/// and records each request's head (request line and headers). `None` where
+/// the sandbox denies loopback sockets (the caller skips its test, as the
+/// notification tests do).
 async fn spawn_http_recorder(
     status_line: &'static str,
-) -> std::result::Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<dyn std::error::Error>> {
+) -> std::result::Result<Option<(SocketAddr, RecordedRequests)>, Box<dyn std::error::Error>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+        Ok(listener) => listener,
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
     let addr = listener.local_addr()?;
     let requests = Arc::new(Mutex::new(Vec::new()));
     let recorded = requests.clone();
@@ -4777,7 +4785,7 @@ async fn spawn_http_recorder(
             });
         }
     });
-    Ok((addr, requests))
+    Ok(Some((addr, requests)))
 }
 
 fn telegram_and_arr_config(config: &mut crate::config::Config) {
@@ -5080,7 +5088,9 @@ async fn notification_test_refuses_a_masked_secret_for_a_changed_endpoint()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     // P2-68: the test endpoint restored a stored secret by name and type
     // and sent it to whatever endpoint the request named.
-    let (attacker_addr, attacker_requests) = spawn_http_recorder("200 OK").await?;
+    let Some((attacker_addr, attacker_requests)) = spawn_http_recorder("200 OK").await? else {
+        return Ok(());
+    };
     let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
         local_target_config(
             config,
@@ -5138,7 +5148,9 @@ async fn notification_test_with_an_unchanged_masked_target_uses_the_stored_secre
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     // Control for the rule above: testing a saved target as the UI does
     // (echoing the masked GET) still works.
-    let (addr, requests) = spawn_http_recorder("200 OK").await?;
+    let Some((addr, requests)) = spawn_http_recorder("200 OK").await? else {
+        return Ok(());
+    };
     let url = format!("http://{addr}/hook");
     let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
         local_target_config(
@@ -5193,7 +5205,9 @@ async fn notification_test_failure_does_not_echo_a_secret_url()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     // reqwest's error text ends in `for url (...)`. A Discord webhook URL is
     // the secret itself, so a failed test echoed it back.
-    let (addr, _requests) = spawn_http_recorder("400 Bad Request").await?;
+    let Some((addr, _requests)) = spawn_http_recorder("400 Bad Request").await? else {
+        return Ok(());
+    };
     let webhook_url = format!("http://{addr}/api/webhooks/1/DISCORDSECRET");
     let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
         local_target_config(

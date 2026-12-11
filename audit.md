@@ -2124,7 +2124,9 @@ No timing race or DNS rebinding is needed; a static mixed record set is enough. 
 (`server_url`, `url`, `topic`, `chat_id`, `channel_id`, `smtp_host`, `smtp_port`,
 `security`, `username`) are unchanged; otherwise `400 NOTIFICATION_SECRET_REQUIRED`.
 A sentinel with no stored target of the same name and type is refused the same
-way. The test endpoint, bundle PUT, raw config PUT and setup completion share the
+way. Target names need not be unique, so among same-named targets the first
+unclaimed one whose endpoint matches supplies the secret, and each stored target
+is claimed once per save. The test endpoint, bundle PUT, raw config PUT and setup completion share the
 rule (`restore_masked_config_secrets`, which also covers the Radarr/Sonarr keys).
 Notification errors drop the request URL (`reqwest::Error::without_url`) and the
 test endpoint's message goes through `redact_secrets`. Tests:

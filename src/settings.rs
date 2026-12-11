@@ -254,14 +254,8 @@ pub fn restore_masked_notification_target(
     if !notification_target_has_mask(target) {
         return Ok(());
     }
-    for key in notification_endpoint_keys(&target.target_type) {
-        if endpoint_value(&target.config_json, key) != endpoint_value(&stored.config_json, key) {
-            return Err(MaskedSecretError::notification(format!(
-                "Notification target '{}': {key} changed, so the saved secret is not \
-                 sent to it. Re-enter the secret when changing the endpoint.",
-                target.name
-            )));
-        }
+    if let Some(key) = changed_endpoint_key(target, stored) {
+        return Err(endpoint_changed_error(&target.name, key));
     }
 
     if target.auth_token.as_deref() == Some(MASKED_SECRET) {
@@ -289,26 +283,82 @@ pub fn restore_masked_notification_target(
     Ok(())
 }
 
-/// Restore the masked secrets of `target` from the stored target with the
-/// same name and type. A masked secret with no stored counterpart (a new or
+/// The first endpoint key whose value differs between `target` and `stored`.
+fn changed_endpoint_key(
+    target: &NotificationTargetConfig,
+    stored: &NotificationTargetConfig,
+) -> Option<&'static str> {
+    notification_endpoint_keys(&target.target_type)
+        .iter()
+        .copied()
+        .find(|key| {
+            endpoint_value(&target.config_json, key) != endpoint_value(&stored.config_json, key)
+        })
+}
+
+fn endpoint_changed_error(target_name: &str, key: &str) -> MaskedSecretError {
+    MaskedSecretError::notification(format!(
+        "Notification target '{target_name}': {key} changed, so the saved secret is not \
+         sent to it. Re-enter the secret when changing the endpoint."
+    ))
+}
+
+/// Restore the masked secrets of `target` from a stored target with the same
+/// name and type. Among several such targets (names need not be unique) the
+/// first one not already `claimed` whose endpoint matches is used, and is
+/// marked claimed, so duplicates each get their own secret back. A masked
+/// secret with no matching stored target (a changed endpoint, or a new or
 /// renamed target) is refused rather than saved or sent as the literal mask.
+fn claim_and_restore_notification_target(
+    target: &mut NotificationTargetConfig,
+    stored_targets: &[NotificationTargetConfig],
+    claimed: &mut [bool],
+) -> std::result::Result<(), MaskedSecretError> {
+    let same_target = |candidate: &NotificationTargetConfig| {
+        candidate.name == target.name && candidate.target_type == target.target_type
+    };
+    let matching = stored_targets
+        .iter()
+        .enumerate()
+        .find(|(index, candidate)| {
+            !claimed.get(*index).copied().unwrap_or(true)
+                && same_target(candidate)
+                && changed_endpoint_key(target, candidate).is_none()
+        });
+    if let Some((index, prior)) = matching {
+        if let Some(slot) = claimed.get_mut(index) {
+            *slot = true;
+        }
+        return restore_masked_notification_target(target, prior);
+    }
+    if !notification_target_has_mask(target) {
+        return Ok(());
+    }
+    match stored_targets
+        .iter()
+        .find(|candidate| same_target(candidate))
+    {
+        Some(prior) => Err(endpoint_changed_error(
+            &target.name,
+            changed_endpoint_key(target, prior).unwrap_or("the endpoint"),
+        )),
+        None => Err(MaskedSecretError::notification(format!(
+            "Notification target '{}' has a masked secret ({MASKED_SECRET}) but no \
+             saved secret to restore. Enter the secret.",
+            target.name
+        ))),
+    }
+}
+
+/// Restore the masked secrets of a single `target` (the test endpoint) from
+/// the stored target with the same name, type and endpoint. See
+/// [`claim_and_restore_notification_target`].
 pub fn restore_notification_target_from(
     target: &mut NotificationTargetConfig,
     stored_targets: &[NotificationTargetConfig],
 ) -> std::result::Result<(), MaskedSecretError> {
-    match stored_targets.iter().find(|candidate| {
-        candidate.name == target.name && candidate.target_type == target.target_type
-    }) {
-        Some(prior) => restore_masked_notification_target(target, prior),
-        None if notification_target_has_mask(target) => {
-            Err(MaskedSecretError::notification(format!(
-                "Notification target '{}' has a masked secret ({MASKED_SECRET}) but no \
-                 saved secret to restore. Enter the secret.",
-                target.name
-            )))
-        }
-        None => Ok(()),
-    }
+    let mut claimed = vec![false; stored_targets.len()];
+    claim_and_restore_notification_target(target, stored_targets, &mut claimed)
 }
 
 /// Mask secrets on every notification target in a config.
@@ -384,8 +434,9 @@ pub fn restore_masked_config_secrets(
     payload: &mut Config,
     stored: &Config,
 ) -> std::result::Result<(), MaskedSecretError> {
+    let mut claimed = vec![false; stored.notifications.targets.len()];
     for target in &mut payload.notifications.targets {
-        restore_notification_target_from(target, &stored.notifications.targets)?;
+        claim_and_restore_notification_target(target, &stored.notifications.targets, &mut claimed)?;
     }
     if payload.notifications.discord_webhook.as_deref() == Some(MASKED_SECRET) {
         // The legacy Discord webhook URL is both endpoint and secret, so a
@@ -640,6 +691,76 @@ mod tests {
             restore_notification_target_from(&mut fresh, &stored),
             Ok(())
         );
+    }
+
+    #[test]
+    fn duplicate_target_names_each_get_their_own_secret_back() {
+        // Target names need not be unique: two Gotify servers both called
+        // "Gotify", and two Discord webhooks both called "Discord".
+        let mut stored = Config::default();
+        stored.notifications.targets = vec![
+            target(
+                "Gotify",
+                "gotify",
+                serde_json::json!({ "server_url": "https://a.example", "app_token": "TOKEN_A" }),
+            ),
+            target(
+                "Gotify",
+                "gotify",
+                serde_json::json!({ "server_url": "https://b.example", "app_token": "TOKEN_B" }),
+            ),
+            target(
+                "Discord",
+                "discord_webhook",
+                serde_json::json!({ "webhook_url": "https://discord.com/api/webhooks/1/HOOK_1" }),
+            ),
+            target(
+                "Discord",
+                "discord_webhook",
+                serde_json::json!({ "webhook_url": "https://discord.com/api/webhooks/2/HOOK_2" }),
+            ),
+        ];
+
+        let mut round_trip = stored.clone();
+        mask_config_secrets(&mut round_trip);
+        assert_eq!(
+            restore_masked_config_secrets(&mut round_trip, &stored),
+            Ok(())
+        );
+        let secrets: Vec<String> = round_trip
+            .notifications
+            .targets
+            .iter()
+            .map(|t| {
+                t.config_json
+                    .get("app_token")
+                    .or_else(|| t.config_json.get("webhook_url"))
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            secrets,
+            vec![
+                "TOKEN_A",
+                "TOKEN_B",
+                "https://discord.com/api/webhooks/1/HOOK_1",
+                "https://discord.com/api/webhooks/2/HOOK_2"
+            ]
+        );
+
+        // The test endpoint picks the duplicate whose endpoint matches.
+        let mut test_b = target(
+            "Gotify",
+            "gotify",
+            serde_json::json!({ "server_url": "https://b.example", "app_token": MASKED_SECRET }),
+        );
+        assert_eq!(
+            restore_notification_target_from(&mut test_b, &stored.notifications.targets),
+            Ok(())
+        );
+        assert_eq!(test_b.config_json["app_token"], "TOKEN_B");
     }
 
     #[test]
