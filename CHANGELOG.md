@@ -18,6 +18,10 @@ All notable changes to this project will be documented in this file.
   made by 0.5), and new hashes use the same argon2id parameters.
 - notify 9 for the folder watcher (Linux inotify gets rename and large
   recursive-watch fixes; the events Alchemist reacts to are unchanged).
+- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
+  reports an error instead of failing later on a platform sysinfo cannot read;
+  the free-space check treats that case as "unknown", as it already does for
+  other failures.
 
 ### Security
 

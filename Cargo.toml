@@ -48,7 +48,7 @@ rust-embed = { version = "8", features = ["axum"] }
 mime_guess = "2.0"
 argon2 = "0.6"
 rand = "0.10"
-sysinfo = "0.38"
+sysinfo = "0.40"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 base64 = "0.23"

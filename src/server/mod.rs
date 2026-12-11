@@ -331,8 +331,13 @@ pub async fn run_server(args: RunServerArgs) -> Result<()> {
         }
     }
 
-    // Initialize sysinfo
-    let mut sys = sysinfo::System::new();
+    // Initialize sysinfo. It only fails on platforms sysinfo does not
+    // support, which Alchemist does not support either.
+    let mut sys = sysinfo::System::new().map_err(|err| {
+        crate::error::AlchemistError::Unknown(format!(
+            "System monitoring is not available on this platform: {err}"
+        ))
+    })?;
     sys.refresh_cpu_usage();
     sys.refresh_memory();
 

@@ -88,7 +88,8 @@ where
     let scheduler = crate::scheduler::Scheduler::new(db.clone(), agent.clone());
     let file_watcher = Arc::new(crate::system::watcher::FileWatcher::new(db.clone(), None));
 
-    let mut sys = sysinfo::System::new();
+    let mut sys = sysinfo::System::new()
+        .unwrap_or_else(|err| panic!("sysinfo must initialize in tests: {err}"));
     sys.refresh_cpu_usage();
     sys.refresh_memory();
 
