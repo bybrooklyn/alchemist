@@ -1375,6 +1375,13 @@ The setup wizard needs a server-side folder preview, but the endpoint accepts ar
 
 ### [P2-44] Save View crashes on plain-HTTP deployments — `crypto.randomUUID()` requires a secure context
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Saved-view ids come from
+`web/src/lib/uniqueId.ts` (`crypto.getRandomValues`, which plain HTTP has), and
+`handleSaveViewSubmit` catches unexpected failures. Regression test (2026-12-10):
+`web-e2e/tests/job-tabs.spec.ts` "save view works on a plain-HTTP LAN address" saves a view
+from a real insecure context (`http://alchemist.lan`, `isSecureContext === false`), first
+against a `500` and then successfully. It fails if the id is built with `crypto.randomUUID()`.
+
 **Files:**
 - `web/src/components/JobManager.tsx:229–236` — `saveCurrentView` builds `id: \`custom-${crypto.randomUUID()}\`` outside any try block.
 - `web/src/components/JobManager.tsx:276–287` — `handleSaveViewSubmit` awaits `saveCurrentView` with no catch, so the rejection is unhandled.
@@ -1400,6 +1407,17 @@ The setup wizard needs a server-side folder preview, but the endpoint accepts ar
 ---
 
 ### [P2-45] Modal focus/inert management re-runs on every parent render — focus is stolen mid-interaction and restored to stale elements
+
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `Modal` keeps `onClose` and
+`disableClose` in refs and keys its focus/inert effect on `[open, manageFocus]`;
+`useJobDetailController` keys its effect on a derived `detailOpen` boolean. Regression tests
+(2026-12-10) in `web-e2e/tests/jobs-modal-focus.spec.ts` park focus on a dialog's Cancel
+button (Add file) and on "Cancel job" (job details), stream an SSE progress event that
+re-renders the page or replaces the focused job, and assert focus did not move. Each test
+fails when its effect gets the old dependencies back. A third test checks this does not
+fight framer-motion 15, which marks an exiting `AnimatePresence` child `inert` itself: a
+dialog closed and reopened inside its 200 ms exit animation is not left inert, holds focus,
+and the app shell is released on the final close.
 
 **Files:**
 - `web/src/components/ui/Modal.tsx:67–128` — the focus-trap effect keys on `[open, manageFocus, disableClose, onClose]`; every caller passes an inline arrow, so `onClose` is a new identity each render.
@@ -1431,6 +1449,26 @@ Each effect teardown calls `setAppShellInert(false)` + `lastFocusedRef.current?.
 
 ### [P2-46] Jobs list fetch has no ordering guard — a slow older response overwrites the newer view state
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `fetchJobs` takes a sequence
+number from `fetchSeqRef` and drops any response (or error) that a newer fetch has superseded;
+the refresh spinner is only cleared by the fetch that set it. Regression test (2026-12-10):
+`web-e2e/tests/jobs-stability.spec.ts` "a slow response for an earlier tab never replaces the
+current tab's rows" holds the Queued response, switches to Failed, then releases it, and uses a
+`MutationObserver` so the 5 s poll cannot hide a stale render. It fails without the sequence
+check.
+
+A remaining path was fixed on 2026-12-10: the refresh after a job action (`onRefresh` from
+`useJobDetailController`, used by row-menu and detail-modal priority changes) called the
+`fetchJobs` closure from when the action started. Switching tab while the action's request was
+in flight made that refresh the newest request for the old view, so it passed the guard and
+replaced the new tab's rows until the next poll. `onRefresh` now goes through
+`latestFetchJobsRef`. Test: "a priority change that finishes after a tab switch refreshes the
+tab now showing" in the same spec. Batch actions, clear-completed and enqueue still call
+`fetchJobs` directly: they wait for their request while a `ConfirmDialog` or the Add file
+dialog keeps the page inert, so the user cannot change the view underneath them. The view can
+still change without user input in that window, through a search debounce that fires late or
+the empty-page step-back after a poll; neither path was reproduced or changed.
+
 **Files:**
 - `web/src/components/JobManager.tsx:368–411` — `fetchJobs` closes over tab/sort/page/search at call time and unconditionally `setJobs(data)`; there is no sequence token or AbortController.
 - `web/src/components/JobManager.tsx:421–438` — the 5 s poll plus SSE-triggered throttled refreshes multiply concurrent in-flight requests across filter changes.
@@ -1460,6 +1498,20 @@ Changing tab/sort/page/search fires a new `fetchJobs` immediately (the `useEffec
 ---
 
 ### [P2-47] Row selection is keyboard-dead and leaks across filter changes — batch actions can target rows the user cannot see
+
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** Selection is cleared by an effect
+keyed on the query shape (tab, sort, page, search, reason/failure code); row checkboxes toggle
+in `onChange` (`onClick` only records Shift for range selection) and every checkbox has an
+`aria-label`. Regression tests (2026-12-10) in `web-e2e/tests/jobs-success.spec.ts`: "row
+selection works from the keyboard and never carries over to another tab" toggles rows and
+select-all with Space, switches to Failed while that tab's rows are still loading and asserts
+the selection is already gone, then checks a batch delete sends only the visible row's id. It
+fails without the clear effect, even with the later P2-59 prune in place. "shift-click selects a
+range of rows" guards the Shift capture. Correction to defect 1: the keyboard half did not
+reproduce. Keyboard activation of a native checkbox fires `click`, so the old
+`onClick` toggle already worked with Space (the test passes with the old handlers in Chromium).
+What keyboard and screen-reader users actually lacked was an accessible name on each checkbox,
+which the fix added.
 
 **Files:**
 - `web/src/components/jobs/JobsTable.tsx:115–123` — checkbox toggles in `onClick` with `onChange={() => {}}`.
