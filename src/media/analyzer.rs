@@ -134,6 +134,15 @@ fn video_end_gap(container_duration: f64, last_end: f64, start_time: f64) -> f64
     (container_duration - (last_end - start_time)).max(0.0)
 }
 
+/// What the tail probe learned about the end of the video stream. Both
+/// fields are `None` when the probe failed or was inconclusive.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct VideoEnd {
+    gap_secs: Option<f64>,
+    /// End of the last video packet, in seconds from the start of the file.
+    end_secs: Option<f64>,
+}
+
 async fn tail_probe_window(path: &Path, from_secs: f64) -> Result<Option<TailProbe>> {
     let interval = format!("{from_secs:.3}%");
     let output = run_ffprobe(
@@ -155,20 +164,29 @@ async fn tail_probe_window(path: &Path, from_secs: f64) -> Result<Option<TailPro
     Ok(parse_tail_probe(&output.stdout))
 }
 
-/// Measure how far the video stream ends before the container. Reads only
-/// the tail of the file. Any failure yields `None` (unknown, never a skip).
-async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64> {
+/// Measure where the video stream ends and how far before the container.
+/// Reads only the tail of the file. Any failure yields unknown values (never
+/// a skip).
+async fn probe_video_end(path: &Path, container_duration: f64) -> VideoEnd {
     for &window in TAIL_PROBE_WINDOWS_SECS {
         let from = (container_duration - window).max(0.0);
         match tail_probe_window(path, from).await {
             Ok(Some(TailProbe::Found {
                 last_end,
                 start_time,
-            })) => return Some(video_end_gap(container_duration, last_end, start_time)),
+            })) => {
+                return VideoEnd {
+                    gap_secs: Some(video_end_gap(container_duration, last_end, start_time)),
+                    end_secs: Some(last_end - start_time),
+                };
+            }
             Ok(Some(TailProbe::Empty)) => {
                 if from <= 0.0 {
                     // Whole file scanned: the video stream has no packets.
-                    return Some(container_duration);
+                    return VideoEnd {
+                        gap_secs: Some(container_duration),
+                        end_secs: None,
+                    };
                 }
             }
             Ok(None) | Err(_) => {
@@ -176,7 +194,7 @@ async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64
                     path = %path.display(),
                     "Tail probe failed; video end gap unknown"
                 );
-                return None;
+                return VideoEnd::default();
             }
         }
     }
@@ -186,7 +204,7 @@ async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64
         path = %path.display(),
         "No video packets in the widest tail window; video end gap unknown"
     );
-    None
+    VideoEnd::default()
 }
 
 #[derive(Debug, Clone)]
@@ -373,12 +391,12 @@ impl AnalyzerTrait for FfmpegAnalyzer {
 
         // Truncated-video detection needs the container duration, which the
         // main probe already holds.
-        let video_end_gap_secs = match serde_json::from_slice::<FfprobeMetadata>(&output.stdout)
+        let video_end = match serde_json::from_slice::<FfprobeMetadata>(&output.stdout)
             .ok()
             .and_then(|probe| parse_f64(&probe.format.duration))
         {
-            Some(duration) if duration > 0.0 => probe_video_end_gap(&path, duration).await,
-            _ => None,
+            Some(duration) if duration > 0.0 => probe_video_end(&path, duration).await,
+            _ => VideoEnd::default(),
         };
 
         // Filesystem size as a fallback for the probe's `size` field, which
@@ -540,7 +558,8 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 audio_streams,
                 chapter_count: u32::try_from(metadata.chapters.len()).unwrap_or(u32::MAX),
                 original_language: None,
-                video_end_gap_secs,
+                video_end_gap_secs: video_end.gap_secs,
+                video_end_secs: video_end.end_secs,
             };
 
             let analysis_report = build_analyzer_report(
@@ -1421,6 +1440,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         }
     }
 

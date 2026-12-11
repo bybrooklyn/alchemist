@@ -385,6 +385,7 @@ fn sample_media_analysis(path: &Path) -> crate::media::pipeline::MediaAnalysis {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         },
         warnings: Vec::new(),
         confidence: crate::media::pipeline::AnalysisConfidence::High,

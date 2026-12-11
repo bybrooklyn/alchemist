@@ -13,6 +13,13 @@ All notable changes to this project will be documented in this file.
   job failed after every retry. A cheap tail-only ffprobe (last 2 minutes,
   widening to 10 and 30) measures the gap; gaps over 2 s skip, and a failed
   probe never skips. The probe cache schema is bumped to v3.
+- Resume segments are planned over the video stream instead of the container
+  duration. Matroska's duration covers every track, so a subtitle cue running
+  past the last video frame stretched it, and segments planned from it could
+  start after the video had ended, with no frame to encode (the crash above).
+  The last segment still runs to the container end, so nothing after the video
+  is dropped. A part-done job whose segments now fall differently starts them
+  again instead of joining old and new ones.
 
 ### Fixed
 

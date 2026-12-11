@@ -1689,6 +1689,7 @@ mod tests {
                 chapter_count: 0,
                 original_language: None,
                 video_end_gap_secs: None,
+                video_end_secs: None,
             },
             warnings: Vec::new(),
             confidence: AnalysisConfidence::High,
