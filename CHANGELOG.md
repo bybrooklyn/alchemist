@@ -133,6 +133,18 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- ntfy and email notification targets can be saved again. Adding one, or
+  saving settings that contain one, failed with `500 CONFIG_SAVE_FAILED`
+  ("NOT NULL constraint failed: notification_targets.endpoint_url"): the
+  database table still has the columns of the first notification schema,
+  which require an endpoint URL and allow only `gotify`, `discord` or
+  `webhook` as the type, and neither target filled them in. The config file
+  had already been written by then, so the next restart refused to start
+  with the same error. Both now fill the old columns with allowed values
+  (the real type and settings are stored alongside, as for every other
+  target, and are what Alchemist reads). Existing rows and older databases
+  are unchanged; no migration is needed. Discord, Gotify, webhook and
+  Telegram targets were not affected.
 - A failed self-update no longer leaves the engine paused. The install drained
   the engine before its backup and download; with nothing running, that drain
   became a pause within about 2 seconds, and a failed backup, download, hash

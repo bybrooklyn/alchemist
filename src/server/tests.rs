@@ -4745,6 +4745,296 @@ async fn settings_bundle_round_trip_preserves_masked_secrets()
     Ok(())
 }
 
+/// One target of every supported type. URLs use public IP literals so the
+/// add endpoint's URL check needs no DNS.
+fn every_notification_target_type() -> Vec<crate::config::NotificationTargetConfig> {
+    let target = |name: &str, target_type: &str, config_json: serde_json::Value| {
+        crate::config::NotificationTargetConfig {
+            name: name.to_string(),
+            target_type: target_type.to_string(),
+            config_json,
+            endpoint_url: None,
+            auth_token: None,
+            events: vec!["encode.completed".to_string()],
+            enabled: true,
+        }
+    };
+    vec![
+        target(
+            "Discord webhook",
+            "discord_webhook",
+            json!({ "webhook_url": "https://203.0.113.10/api/webhooks/1/DISCORD-WEBHOOK-SECRET" }),
+        ),
+        target(
+            "Discord bot",
+            "discord_bot",
+            json!({ "bot_token": "DISCORD-BOT-SECRET", "channel_id": "123456789" }),
+        ),
+        target(
+            "Gotify",
+            "gotify",
+            json!({ "server_url": "https://203.0.113.11", "app_token": "GOTIFY-SECRET" }),
+        ),
+        target(
+            "ntfy",
+            "ntfy",
+            json!({
+                "server_url": "https://203.0.113.12",
+                "topic": "alchemist",
+                "access_token": "NTFY-SECRET"
+            }),
+        ),
+        target(
+            "Webhook",
+            "webhook",
+            json!({ "url": "https://203.0.113.13/hook", "auth_token": "WEBHOOK-SECRET" }),
+        ),
+        target(
+            "Telegram",
+            "telegram",
+            json!({ "bot_token": "TELEGRAM-SECRET", "chat_id": "42" }),
+        ),
+        target(
+            "Email",
+            "email",
+            json!({
+                "smtp_host": "203.0.113.14",
+                "smtp_port": 587,
+                "username": "alchemist",
+                "password": "SMTP-SECRET",
+                "from_address": "alchemist@example.com",
+                "to_addresses": ["ops@example.com"],
+                "security": "starttls"
+            }),
+        ),
+    ]
+}
+
+const EVERY_TARGET_SECRETS: &[&str] = &[
+    "DISCORD-WEBHOOK-SECRET",
+    "DISCORD-BOT-SECRET",
+    "GOTIFY-SECRET",
+    "NTFY-SECRET",
+    "WEBHOOK-SECRET",
+    "TELEGRAM-SECRET",
+    "SMTP-SECRET",
+];
+
+/// The database projection holds exactly `expected`, in order, with each
+/// target's type and config intact.
+async fn assert_stored_targets_match(
+    db: &crate::db::Db,
+    expected: &[crate::config::NotificationTargetConfig],
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let stored = db.get_notification_targets().await?;
+    assert_eq!(stored.len(), expected.len(), "stored targets: {stored:?}");
+    for (stored, expected) in stored.iter().zip(expected) {
+        assert_eq!(stored.name, expected.name);
+        assert_eq!(stored.target_type, expected.target_type);
+        let config_json: serde_json::Value = serde_json::from_str(&stored.config_json)?;
+        assert_eq!(
+            config_json, expected.config_json,
+            "{} config",
+            expected.target_type
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn settings_bundle_saves_and_round_trips_every_notification_target_type()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // ntfy and email targets failed to save with 500 CONFIG_SAVE_FAILED
+    // ("NOT NULL constraint failed: notification_targets.endpoint_url"):
+    // the legacy columns gave them no endpoint URL, and `ntfy` is not an
+    // allowed legacy `target_type`.
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let targets = every_notification_target_type();
+
+    let mut payload = state.config.read().await.clone();
+    payload.notifications.targets = targets.clone();
+    let response = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            serde_json::to_value(&payload)?,
+        ))
+        .await?;
+    let status = response.status();
+    let body = body_text(response).await;
+    assert_eq!(status, StatusCode::OK, "bundle PUT failed: {body}");
+    assert_stored_targets_match(state.db.as_ref(), &targets).await?;
+
+    // The masked bundle comes back with every type and no secret, and
+    // saving it again keeps every stored secret.
+    let get_response = app
+        .clone()
+        .oneshot(auth_request(
+            Method::GET,
+            "/api/settings/bundle",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(get_response.status(), StatusCode::OK);
+    let bundle: serde_json::Value = serde_json::from_str(&body_text(get_response).await)?;
+    for secret in EVERY_TARGET_SECRETS {
+        assert!(
+            !bundle.to_string().contains(secret),
+            "bundle leaked {secret}"
+        );
+    }
+    let Some(masked_targets) = bundle["settings"]["notifications"]["targets"].as_array() else {
+        panic!("bundle has no notification targets: {bundle}");
+    };
+    let masked_types = masked_targets
+        .iter()
+        .map(|target| target["target_type"].as_str().unwrap_or_default())
+        .collect::<Vec<_>>();
+    let expected_types = targets
+        .iter()
+        .map(|target| target.target_type.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(masked_types, expected_types);
+
+    let put_again = app
+        .clone()
+        .oneshot(auth_json_request(
+            Method::PUT,
+            "/api/settings/bundle",
+            &token,
+            bundle["settings"].clone(),
+        ))
+        .await?;
+    let status = put_again.status();
+    let body = body_text(put_again).await;
+    assert_eq!(status, StatusCode::OK, "masked bundle PUT failed: {body}");
+    assert_stored_targets_match(state.db.as_ref(), &targets).await?;
+
+    let persisted = crate::config::Config::load(config_path.as_path())?;
+    let persisted_configs = persisted
+        .notifications
+        .targets
+        .iter()
+        .map(|target| (target.target_type.clone(), target.config_json.clone()))
+        .collect::<Vec<_>>();
+    let expected_configs = targets
+        .iter()
+        .map(|target| (target.target_type.clone(), target.config_json.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(persisted_configs, expected_configs);
+
+    // Startup projects the saved config into a database the same way; a
+    // config with these targets must not stop the server from starting.
+    crate::settings::project_config_to_db(state.db.as_ref(), &persisted).await?;
+    assert_stored_targets_match(state.db.as_ref(), &targets).await?;
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn notification_target_endpoints_add_list_and_delete_every_target_type()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let targets = every_notification_target_type();
+
+    for target in &targets {
+        let response = app
+            .clone()
+            .oneshot(bearer_json_request(
+                Method::POST,
+                "/api/settings/notifications",
+                &token,
+                json!({
+                    "name": target.name,
+                    "target_type": target.target_type,
+                    "config_json": target.config_json,
+                    "events": target.events,
+                    "enabled": target.enabled
+                }),
+            ))
+            .await?;
+        let status = response.status();
+        let body = body_text(response).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "adding a {} target failed: {body}",
+            target.target_type
+        );
+        let added: serde_json::Value = serde_json::from_str(&body)?;
+        assert_eq!(added["target_type"], target.target_type.as_str());
+    }
+    assert_stored_targets_match(state.db.as_ref(), &targets).await?;
+
+    let list_response = app
+        .clone()
+        .oneshot(bearer_request(
+            Method::GET,
+            "/api/settings/notifications",
+            &token,
+            Body::empty(),
+        ))
+        .await?;
+    assert_eq!(list_response.status(), StatusCode::OK);
+    let list_body = body_text(list_response).await;
+    for secret in EVERY_TARGET_SECRETS {
+        assert!(!list_body.contains(secret), "targets GET leaked {secret}");
+    }
+    let listed: serde_json::Value = serde_json::from_str(&list_body)?;
+    let Some(listed_targets) = listed["targets"].as_array() else {
+        panic!("targets GET has no targets: {listed}");
+    };
+    assert_eq!(listed_targets.len(), targets.len());
+    for (listed, expected) in listed_targets.iter().zip(&targets) {
+        assert_eq!(listed["target_type"], expected.target_type.as_str());
+    }
+
+    let persisted = crate::config::Config::load(config_path.as_path())?;
+    assert_eq!(persisted.notifications.targets.len(), targets.len());
+
+    // Every save rewrites the projection, so ids change after each delete:
+    // take the first target's current id each time.
+    for remaining in (0..targets.len()).rev() {
+        let stored = state.db.get_notification_targets().await?;
+        let Some(id) = stored.first().map(|target| target.id) else {
+            panic!("expected {} more stored targets", remaining + 1);
+        };
+        let response = app
+            .clone()
+            .oneshot(bearer_request(
+                Method::DELETE,
+                &format!("/api/settings/notifications/{id}"),
+                &token,
+                Body::empty(),
+            ))
+            .await?;
+        let status = response.status();
+        let body = body_text(response).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "deleting target {id} failed: {body}"
+        );
+        assert_eq!(state.db.get_notification_targets().await?.len(), remaining);
+    }
+    assert!(state.db.get_notification_targets().await?.is_empty());
+    let persisted = crate::config::Config::load(config_path.as_path())?;
+    assert!(persisted.notifications.targets.is_empty());
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
 type RecordedRequests = Arc<Mutex<Vec<String>>>;
 
 /// A loopback HTTP server that answers every request with `status_line`
