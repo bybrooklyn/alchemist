@@ -243,9 +243,10 @@ impl Planner for BasicPlanner {
     }
 }
 
-/// A video stream ending more than this long before the container is treated
-/// as truncated/damaged. Resume segments past the last frame make hardware
-/// encoders crash on flush, so such files are skipped.
+/// A video stream ending more than this long before the audio is treated as
+/// truncated/damaged, and the file is skipped. (Resume segments are planned
+/// up to the last video frame either way, so none of them is left without
+/// video for a hardware encoder to crash on.)
 pub const MAX_VIDEO_END_GAP_SECS: f64 = 2.0;
 
 fn skip_plan(

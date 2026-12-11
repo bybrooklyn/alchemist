@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed (analysis)
 
-- Files whose video stream ends well before the container (truncated video,
+- Files whose video stream ends well before the audio (truncated video,
   audio carrying on) are now skipped with `video_ends_early`. Resume segments
   planned from the container duration ended up with no video, and
   jellyfin-ffmpeg segfaulted flushing a VAAPI encoder with zero frames, so the
@@ -20,6 +20,26 @@ All notable changes to this project will be documented in this file.
   The last segment still runs to the container end, so nothing after the video
   is dropped. A part-done job whose segments now fall differently starts them
   again instead of joining old and new ones.
+- `video_ends_early` no longer skips healthy files whose subtitles outlast the
+  video. The gap was measured against the container duration, which in
+  Matroska covers every track, so a last subtitle cue ending more than 2 s
+  after the video skipped the file (a DVD subtitle track with a 2^32 ms cue
+  duration gave `gap_secs=4294959.3`). It is now measured from the last video
+  packet to the end of the audio: a second tail-only ffprobe reads the audio
+  from the last video packet on, which on a healthy file is only its last few
+  seconds. If that probe fails, the gap is unknown and the file is not skipped.
+  Files cut off before the duration in their header, where video and audio
+  stop together, are not skipped either; they encode as far as their data
+  goes (with `delete_source` on, their source is kept, because the output is
+  shorter than the header says). The probe cache schema is bumped to v4, so
+  cached gaps are measured again; jobs already skipped with `video_ends_early`
+  stay skipped until they are re-analyzed or the file changes.
+- With `delete_source` on, a source whose subtitle tracks run its container
+  past the video and audio is deleted once the output covers the video and
+  audio. The check compared the output with the container duration, so an
+  output without the subtitle tail (subtitles dropped, filtered or burned in)
+  was "too short" and the source was kept. Without subtitle tracks, or when
+  either end could not be measured, the check is unchanged.
 
 ### Fixed
 

@@ -2193,6 +2193,8 @@ The UI makes this more likely. When the install takes longer than 30 s (a large-
 
 ### [P2-72] `video_ends_early` measures against the container duration, which subtitle tracks can stretch
 
+**Status: RESOLVED (2026-12-10).** Fixed 2026-12-10: the gap is measured from the last video packet to the end of the audio (a second tail-only ffprobe reads `-select_streams a` from the last video packet on; a failed probe leaves the gap unknown, never a skip). Resume segments are planned up to the video end, with the last one running to the container end; sessions whose segment rows were planned differently are discarded, and discarding a session now deletes its segment rows. The check before deleting a source accepts an output ending with the video and audio when subtitle tracks stretch the container. Probe cache schema v4.
+
 **Files:**
 - `src/media/analyzer.rs:133–135` — `video_end_gap` subtracts the last video packet's end from the container duration
 - `src/media/analyzer.rs:160–190` — `probe_video_end_gap` is called with `format.duration`
