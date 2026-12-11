@@ -44,6 +44,26 @@ def check_runtime_dockerfiles(failures: list[str]) -> None:
         )
 
 
+def ffmpeg_pins(text: str) -> tuple[str, ...]:
+    """The jellyfin-ffmpeg version, package names and checksums a Dockerfile pins."""
+    version = re.findall(r'JF_VERSION="([^"]+)"', text)
+    debs = re.findall(r'DEB="(jellyfin-ffmpeg[^"]+)"', text)
+    sums = re.findall(r'SHA256="([0-9a-f]{64})"', text)
+    return tuple(version + debs + sums)
+
+
+def check_ffmpeg_pins_match(failures: list[str]) -> None:
+    # Releases build their images from Dockerfile.runtime, CI and local builds
+    # from Dockerfile; a pin changed in only one ships an FFmpeg nobody tested.
+    main, runtime = ffmpeg_pins(read("Dockerfile")), ffmpeg_pins(read("Dockerfile.runtime"))
+    require(bool(main), "Dockerfile must pin jellyfin-ffmpeg (JF_VERSION, DEB, SHA256)", failures)
+    require(
+        main == runtime,
+        f"Dockerfile and Dockerfile.runtime must pin the same jellyfin-ffmpeg: {main} vs {runtime}",
+        failures,
+    )
+
+
 def check_entrypoint(failures: list[str]) -> None:
     text = read("entrypoint.sh")
     require("setpriv --reuid" in text, "entrypoint.sh must drop privileges with setpriv", failures)
@@ -136,6 +156,7 @@ def check_docker_path_docs(failures: list[str]) -> None:
 def main() -> int:
     failures: list[str] = []
     check_runtime_dockerfiles(failures)
+    check_ffmpeg_pins_match(failures)
     check_entrypoint(failures)
     check_workflow_filters(failures)
     check_release_smoke(failures)
