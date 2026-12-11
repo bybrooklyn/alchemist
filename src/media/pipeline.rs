@@ -990,47 +990,16 @@ fn output_replaces_source_problem(
         let Some(output_duration) = actual.duration_secs else {
             return Some("its duration could not be read".to_string());
         };
-        let source = metadata.duration_secs;
-        let allowance = |secs: f64| 1.0 + secs * 0.001;
-        if output_duration > source + allowance(source) {
+        let allowance = 1.0 + metadata.duration_secs * 0.001;
+        let difference = (output_duration - metadata.duration_secs).abs();
+        if difference > allowance {
             return Some(format!(
-                "it is {output_duration:.1} s long, the source is {source:.1} s"
+                "it is {output_duration:.1} s long, the source is {:.1} s",
+                metadata.duration_secs
             ));
-        }
-        // The output must be as long as the source, except that when subtitle
-        // tracks stretch the source's container past its video and audio, it
-        // may end with the video and audio (the subtitles may have been
-        // dropped, filtered or burned in).
-        match subtitle_stretched_media_end(metadata) {
-            Some(media_end) if output_duration < media_end - allowance(media_end) => {
-                return Some(format!(
-                    "it is {output_duration:.1} s long, the source's video and audio run {media_end:.1} s"
-                ));
-            }
-            Some(_) => {}
-            None if output_duration < source - allowance(source) => {
-                return Some(format!(
-                    "it is {output_duration:.1} s long, the source is {source:.1} s"
-                ));
-            }
-            None => {}
         }
     }
     None
-}
-
-/// Where the source's video and audio end (seconds from its start) when it has
-/// subtitle tracks and its container runs past that end, as when a subtitle
-/// cue outlasts the video (Matroska's duration covers every track, P2-72).
-/// `None` without subtitle tracks, when either end was not measured, or when
-/// the container ends with the media.
-fn subtitle_stretched_media_end(metadata: &MediaMetadata) -> Option<f64> {
-    if metadata.subtitle_streams.is_empty() {
-        return None;
-    }
-    let media_end = metadata.video_end_secs? + metadata.video_end_gap_secs?;
-    (media_end.is_finite() && media_end > 0.0 && media_end < metadata.duration_secs)
-        .then_some(media_end)
 }
 
 /// Arguments for joining resume segments back into one file.
@@ -4284,107 +4253,6 @@ mod tests {
         assert!(output_replaces_source_problem(&plan, &metadata, &dropped).is_some());
     }
 
-    #[test]
-    fn replace_check_lets_the_output_end_with_the_media_when_subtitles_run_past_it() {
-        let (plan, fixture) = replace_check_fixture();
-        // 20 s of video and audio in a 30 s container (a subtitle cue to 30 s).
-        let stretched = MediaMetadata {
-            duration_secs: 30.0,
-            video_end_secs: Some(20.0),
-            video_end_gap_secs: Some(0.0),
-            ..fixture.clone()
-        };
-        let output = |duration: f64| crate::media::analyzer::StreamCounts {
-            video: 1,
-            audio: 8,
-            subtitle: 7,
-            duration_secs: Some(duration),
-        };
-        // Subtitles dropped (output ends with the media) or kept (output runs
-        // to the end of the cue): both are complete.
-        for duration in [20.0, 20.05, 30.0, 31.0] {
-            assert_eq!(
-                output_replaces_source_problem(&plan, &stretched, &output(duration)),
-                None,
-                "{duration} s output"
-            );
-        }
-        // Shorter than the video and audio, or longer than the container.
-        for duration in [18.5, 10.0, 31.5] {
-            assert!(
-                output_replaces_source_problem(&plan, &stretched, &output(duration)).is_some(),
-                "{duration} s output should be refused"
-            );
-        }
-
-        // Audio running 1.5 s past the video counts as media.
-        let audio_tail = MediaMetadata {
-            video_end_gap_secs: Some(1.5),
-            ..stretched.clone()
-        };
-        assert!(output_replaces_source_problem(&plan, &audio_tail, &output(20.0)).is_some());
-        assert_eq!(
-            output_replaces_source_problem(&plan, &audio_tail, &output(21.5)),
-            None
-        );
-
-        // Without subtitle tracks nothing explains the longer container (a
-        // file cut off before its header's duration): the check stays strict.
-        let no_subtitles = MediaMetadata {
-            subtitle_streams: Vec::new(),
-            ..stretched.clone()
-        };
-        let mut no_subtitles_plan = plan.clone();
-        no_subtitles_plan.subtitles = SubtitleStreamPlan::Drop;
-        let no_subtitle_output = |duration: f64| crate::media::analyzer::StreamCounts {
-            subtitle: 0,
-            ..output(duration)
-        };
-        assert!(
-            output_replaces_source_problem(
-                &no_subtitles_plan,
-                &no_subtitles,
-                &no_subtitle_output(20.0)
-            )
-            .is_some()
-        );
-        assert_eq!(
-            output_replaces_source_problem(
-                &no_subtitles_plan,
-                &no_subtitles,
-                &no_subtitle_output(30.0)
-            ),
-            None
-        );
-
-        // Either end unmeasured (older cached probes, a failed probe): strict.
-        for (video_end, gap) in [(None, Some(0.0)), (Some(20.0), None), (None, None)] {
-            let unknown = MediaMetadata {
-                video_end_secs: video_end,
-                video_end_gap_secs: gap,
-                ..stretched.clone()
-            };
-            assert!(
-                output_replaces_source_problem(&plan, &unknown, &output(20.0)).is_some(),
-                "{video_end:?} / {gap:?}"
-            );
-        }
-
-        // A 2^32 ms subtitle duration: the allowance comes from the media end,
-        // not from the 4294959 s container.
-        let bogus = MediaMetadata {
-            duration_secs: 4_294_959.3,
-            video_end_secs: Some(1800.0),
-            video_end_gap_secs: Some(0.0),
-            ..fixture
-        };
-        assert_eq!(
-            output_replaces_source_problem(&plan, &bogus, &output(1800.0)),
-            None
-        );
-        assert!(output_replaces_source_problem(&plan, &bogus, &output(1790.0)).is_some());
-    }
-
     fn lenient_planner() -> BasicPlanner {
         let mut config = crate::config::Config::default();
         config.transcode.min_file_size_mb = 0;
@@ -4496,7 +4364,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_subtitle_tail_encodes_and_passes_the_replace_check() -> anyhow::Result<()> {
+    async fn a_subtitle_tail_encodes_through_the_resume_path() -> anyhow::Result<()> {
         if !ffmpeg_ready() {
             return Ok(());
         }
@@ -4509,9 +4377,9 @@ mod tests {
         let db = Arc::new(Db::new(temp_root.join("test.db").to_string_lossy().as_ref()).await?);
         let pipeline = test_pipeline(db.clone(), false);
 
-        for (label, subtitles, expected_subtitles, expected_secs) in [
-            ("kept", SubtitleStreamPlan::CopyAllCompatible, 1, 30.0),
-            ("dropped", SubtitleStreamPlan::Drop, 0, 20.0),
+        for (label, subtitles, expected_subtitles, expected_secs, source_deletable) in [
+            ("kept", SubtitleStreamPlan::CopyAllCompatible, 1, 30.0, true),
+            ("dropped", SubtitleStreamPlan::Drop, 0, 20.0, false),
         ] {
             let job_input = temp_root.join(format!("source-{label}.mkv"));
             std::fs::copy(&input, &job_input)?;
@@ -4561,9 +4429,11 @@ mod tests {
                 (duration - expected_secs).abs() < 0.5,
                 "{label}: output is {duration} s"
             );
+            // With the subtitle tail dropped, the output is shorter than the
+            // source's container: `delete_source` keeps the source.
             assert_eq!(
-                output_replaces_source_problem(&plan, &analysis.metadata, &actual),
-                None,
+                output_replaces_source_problem(&plan, &analysis.metadata, &actual).is_none(),
+                source_deletable,
                 "{label}"
             );
             let _ = pipeline.purge_resume_session_state(job.id).await;

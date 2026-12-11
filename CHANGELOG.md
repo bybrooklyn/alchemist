@@ -28,18 +28,14 @@ All notable changes to this project will be documented in this file.
   packet to the end of the audio: a second tail-only ffprobe reads the audio
   from the last video packet on, which on a healthy file is only its last few
   seconds. If that probe fails, the gap is unknown and the file is not skipped.
-  Files cut off before the duration in their header, where video and audio
-  stop together, are not skipped either; they encode as far as their data
-  goes (with `delete_source` on, their source is kept, because the output is
-  shorter than the header says). The probe cache schema is bumped to v4, so
+  With `delete_source` on, a subtitle-tail file whose subtitles are dropped or
+  filtered out keeps its source, because the output is shorter than the
+  container. Files cut off before the duration in their header, where video
+  and audio stop together, are not skipped either; they encode as far as their
+  data goes (with `delete_source` on, their source is kept, for the same
+  reason). The probe cache schema is bumped to v4, so
   cached gaps are measured again; jobs already skipped with `video_ends_early`
   stay skipped until they are re-analyzed or the file changes.
-- With `delete_source` on, a source whose subtitle tracks run its container
-  past the video and audio is deleted once the output covers the video and
-  audio. The check compared the output with the container duration, so an
-  output without the subtitle tail (subtitles dropped, filtered or burned in)
-  was "too short" and the source was kept. Without subtitle tracks, or when
-  either end could not be measured, the check is unchanged.
 
 ### Fixed
 
