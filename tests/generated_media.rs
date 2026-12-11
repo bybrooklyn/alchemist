@@ -651,10 +651,10 @@ async fn cover_art_ahead_of_the_feature_is_not_encoded() -> Result<()> {
     );
 
     // VMAF, when this FFmpeg has it, must compare against the feature too:
-    // fed the 64x64 cover it fails and no score is recorded. libvmaf 3 writes
-    // its `log_path=-` log to a file literally named `-` in the working
-    // directory (the crate root under `cargo test`); remove it afterwards if
-    // this test created it.
+    // fed the 64x64 cover it fails and no score is recorded. It must also not
+    // leave a log file in the working directory: `log_path=-` used to make
+    // libvmaf write one literally named `-` (the crate root under
+    // `cargo test`, the container's working directory in production).
     let vmaf = ffmpeg_filter_available("libvmaf");
     let vmaf_log = Path::new("-");
     let vmaf_log_existed = vmaf_log.exists();
@@ -666,10 +666,15 @@ async fn cover_art_ahead_of_the_feature_is_not_encoded() -> Result<()> {
     })
     .await?;
     let state = enqueue_and_process(db.as_ref(), &pipeline, &input, &output).await;
-    if !vmaf_log_existed {
+    let stray_vmaf_log = !vmaf_log_existed && vmaf_log.exists();
+    if stray_vmaf_log {
         let _ = std::fs::remove_file(vmaf_log);
     }
     assert_eq!(state?, JobState::Completed);
+    assert!(
+        !stray_vmaf_log,
+        "VMAF left a log file named `-` in the working directory"
+    );
 
     let encoded_video = video_streams(&output)?;
     assert_eq!(encoded_video.len(), 1, "{encoded_video:?}");

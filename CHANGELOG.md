@@ -144,6 +144,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- VMAF checks no longer leave a log file named `-` in Alchemist's working
+  directory. The libvmaf option meant to send the log to standard output wrote
+  a file with that name on every run; the score is read from FFmpeg's output,
+  so the option is gone.
+
 - A failed self-update no longer leaves the engine paused. The install drained
   the engine before its backup and download; with nothing running, that drain
   became a pause within about 2 seconds, and a failed backup, download, hash

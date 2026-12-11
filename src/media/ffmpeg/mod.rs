@@ -1001,7 +1001,7 @@ pub struct QualityScore {
 /// cover art (P2-57).
 fn vmaf_filtergraph(source_video_stream_index: Option<usize>) -> String {
     format!(
-        "[0:v:0][1:{}]libvmaf=log_fmt=json:log_path=-",
+        "[0:v:0][1:{}]libvmaf",
         source_video_stream_spec(source_video_stream_index)
     )
 }
@@ -1727,14 +1727,8 @@ mod tests {
 
     #[test]
     fn vmaf_compares_against_the_analyzed_video_stream() {
-        assert_eq!(
-            vmaf_filtergraph(Some(1)),
-            "[0:v:0][1:v:1]libvmaf=log_fmt=json:log_path=-"
-        );
-        assert_eq!(
-            vmaf_filtergraph(None),
-            "[0:v:0][1:V:0]libvmaf=log_fmt=json:log_path=-"
-        );
+        assert_eq!(vmaf_filtergraph(Some(1)), "[0:v:0][1:v:1]libvmaf");
+        assert_eq!(vmaf_filtergraph(None), "[0:v:0][1:V:0]libvmaf");
     }
 
     #[test]
