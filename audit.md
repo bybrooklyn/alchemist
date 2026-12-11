@@ -1761,7 +1761,24 @@ Narrow `-show_entries` output and unusual inputs omit these fields in practice.
 
 ### [P2-57] Cover art passes the video gate; analysis and encode can pick different streams
 
-**Status: PARTIALLY RESOLVED (2026-09-28).** Partially fixed 2026-09-28: attached_pic streams excluded from selection (with test). Open: carry the analyzed video index into the encode map instead of hard-coded `0:v:0`.
+**Status: RESOLVED (2026-12-10).** 2026-09-28: attached_pic streams excluded
+from selection (with test). 2026-12-10: `select_video_stream` returns the chosen
+stream's position among all video streams (cover art counted, as FFmpeg's `v:N`
+counts it); `MediaMetadata::video_stream_index` (`#[serde(default)]`) carries it,
+and `build_args` maps `0:v:<index>` (`0:V:0` when absent, never a bare `0:v:0`).
+VMAF labels its pads (`[0:v:0][1:v:<index>]`), since unlabeled pads fed the
+source's first video stream. Probe cache schema bumped to v5 so cached analyses
+gain the index. `plan_hash_for_resume` hashes the index unless it is 0, so
+resume sessions that mapped the wrong stream are discarded and all others keep
+resuming. Tests: `cover_art_ahead_of_the_feature_is_not_encoded`
+(`tests/generated_media.rs`: real MKV with a 64x64 PNG still as video stream 0
+and the 160x90 feature as stream 1; asserts the analysis picks index 1, the
+output's only video stream is 160x90 H.264, and VMAF scores it; fails with
+`0:v:0` or with unlabeled VMAF pads), `encode_maps_the_analyzed_video_stream`,
+`vmaf_compares_against_the_analyzed_video_stream`,
+`resume_hash_changes_only_when_the_video_map_does`. FFmpeg writes attached
+pictures after the tracks in MKV and MP4, so the real-file fixture uses a
+plain still-image track; the attached_pic case is the unit test above.
 
 **Files:**
 - `src/media/analyzer.rs:181-217` — `select_video_stream` filters on `codec_type` only.

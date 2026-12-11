@@ -56,6 +56,12 @@ pub struct MediaMetadata {
     /// up to here, so none of them starts after the video has ended.
     #[serde(default)]
     pub video_end_secs: Option<f64>,
+    /// Position of the analyzed video stream among the file's video streams,
+    /// cover art included: the `N` the encode maps as `0:v:N` (P2-57). None
+    /// for metadata stored before this field existed; the encode then maps
+    /// the first video stream that is not an attached picture (`0:V:0`).
+    #[serde(default)]
+    pub video_stream_index: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1359,7 +1365,8 @@ impl Pipeline {
         }
 
         let mtime_hash = mtime_hash_from_path(Path::new(&job.input_path))?;
-        let plan_hash = plan_hash_for_resume(plan, output_path, &mtime_hash)?;
+        let plan_hash =
+            plan_hash_for_resume(plan, metadata.video_stream_index, output_path, &mtime_hash)?;
         let scratch_dir = self.config.read().await.files.scratch_dir.clone();
         let temp_dir = resume_temp_dir_for(output_path, job.id, scratch_dir.as_deref());
         let concat_manifest_path = concat_manifest_path_for(&temp_dir);
@@ -1980,15 +1987,22 @@ fn mtime_hash_from_path(path: &Path) -> Result<String> {
 ///    segments had no subtitles).
 const RESUME_SEGMENT_FORMAT: u32 = 3;
 
+/// `video_stream_index` is the source video stream the segments map
+/// (`0:v:N`). Earlier versions always mapped `0:v:0`, so for index 0 the hash
+/// is unchanged and those sessions still resume; anything else changes the
+/// hash, which discards a session whose segments may hold another stream
+/// (P2-57).
 fn plan_hash_for_resume(
     plan: &TranscodePlan,
+    video_stream_index: Option<usize>,
     output_path: &Path,
     mtime_hash: &str,
 ) -> Result<String> {
-    let serialized = serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash))
-        .map_err(|err| {
-            crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}"))
-        })?;
+    let serialized = match video_stream_index {
+        Some(0) => serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash)),
+        other => serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, plan, output_path, mtime_hash, other)),
+    }
+    .map_err(|err| crate::error::AlchemistError::Unknown(format!("Failed to hash plan: {err}")))?;
     let mut hasher = Sha256::new();
     hasher.update(serialized);
     let digest = hasher.finalize();
@@ -3037,8 +3051,13 @@ impl Pipeline {
             tracing::info!("[Job {}] Phase 2: Computing VMAF quality score...", job_id);
             let input_clone = input_path.to_path_buf();
             let output_clone = context.temp_output_path.to_path_buf();
+            let source_video_stream_index = context.metadata.video_stream_index;
             let vmaf_result = tokio::task::spawn_blocking(move || {
-                crate::media::ffmpeg::QualityScore::compute(&input_clone, &output_clone)
+                crate::media::ffmpeg::QualityScore::compute(
+                    &input_clone,
+                    &output_clone,
+                    source_video_stream_index,
+                )
             })
             .await;
 
@@ -3593,6 +3612,38 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn resume_hash_changes_only_when_the_video_map_does() -> Result<()> {
+        // P2-57: sessions from before the video stream index existed mapped
+        // `0:v:0`. They still resume for index 0; any other index (or none)
+        // must not join their segments.
+        let (plan, _) = replace_check_fixture();
+        let output = Path::new("/media/out.mkv");
+        let legacy = {
+            let serialized =
+                serde_json::to_vec(&(RESUME_SEGMENT_FORMAT, &plan, output, "1.000000000"))
+                    .map_err(|err| crate::error::AlchemistError::Unknown(err.to_string()))?;
+            let digest = Sha256::digest(serialized);
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
+        assert_eq!(
+            plan_hash_for_resume(&plan, Some(0), output, "1.000000000")?,
+            legacy
+        );
+        assert_ne!(
+            plan_hash_for_resume(&plan, Some(1), output, "1.000000000")?,
+            legacy
+        );
+        assert_ne!(
+            plan_hash_for_resume(&plan, None, output, "1.000000000")?,
+            legacy
+        );
+        Ok(())
+    }
+
     fn replace_check_fixture() -> (TranscodePlan, MediaMetadata) {
         let audio = |stream_index| AudioStreamMetadata {
             stream_index,
@@ -3663,6 +3714,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         (plan, metadata)
     }
@@ -3728,6 +3780,7 @@ mod tests {
         let metadata = |duration: f64, video_end: Option<f64>| MediaMetadata {
             duration_secs: duration,
             video_end_secs: video_end,
+            video_stream_index: Some(0),
             ..fixture.clone()
         };
 
@@ -3853,6 +3906,7 @@ mod tests {
             path: input.clone(),
             duration_secs: 30.0,
             video_end_secs: Some(20.0),
+            video_stream_index: Some(0),
             ..fixture
         };
         let (_session, segments) = pipeline
@@ -4824,6 +4878,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
 
         pipeline
@@ -5317,6 +5372,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,
@@ -5466,6 +5522,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
 
         pipeline
@@ -5636,6 +5693,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         };
         let result = ExecutionResult {
             requested_codec: crate::config::OutputCodec::H264,

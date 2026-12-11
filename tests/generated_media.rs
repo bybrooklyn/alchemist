@@ -1,6 +1,7 @@
 use alchemist::config::{Config, HdrMode, OutputCodec, SubtitleMode};
 use alchemist::db::{Db, JobState};
-use alchemist::media::pipeline::Pipeline;
+use alchemist::media::analyzer::FfmpegAnalyzer;
+use alchemist::media::pipeline::{Analyzer as _, Pipeline};
 use alchemist::orchestrator::Transcoder;
 use alchemist::system::hardware::{HardwareInfo, HardwareState, Vendor};
 use anyhow::{Context, Result, bail};
@@ -186,6 +187,74 @@ fn generate_heavy_audio_input(output: &Path) -> Result<()> {
         output.display().to_string(),
     ];
     run_cmd("ffmpeg", &args)
+}
+
+/// Cover art muxed as a still-image video track ahead of the feature: a
+/// one-frame 64x64 PNG as video stream 0 (not default), then the 160x90 MPEG-4
+/// feature (default) and audio.
+fn generate_cover_first_input(output: &Path) -> Result<()> {
+    let cover = output.with_extension("cover.png");
+    run_cmd(
+        "ffmpeg",
+        &[
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-f".to_string(),
+            "lavfi".to_string(),
+            "-i".to_string(),
+            "color=c=red:s=64x64:d=1".to_string(),
+            "-frames:v".to_string(),
+            "1".to_string(),
+            cover.display().to_string(),
+        ],
+    )?;
+    run_cmd(
+        "ffmpeg",
+        &[
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-i".to_string(),
+            cover.display().to_string(),
+            "-f".to_string(),
+            "lavfi".to_string(),
+            "-i".to_string(),
+            "testsrc2=size=160x90:rate=24:d=2".to_string(),
+            "-f".to_string(),
+            "lavfi".to_string(),
+            "-i".to_string(),
+            "sine=frequency=1000:sample_rate=48000:duration=2".to_string(),
+            "-map".to_string(),
+            "0:v".to_string(),
+            "-map".to_string(),
+            "1:v".to_string(),
+            "-map".to_string(),
+            "2:a".to_string(),
+            "-c:v:0".to_string(),
+            "png".to_string(),
+            "-c:v:1".to_string(),
+            "mpeg4".to_string(),
+            "-c:a".to_string(),
+            "aac".to_string(),
+            "-disposition:v:0".to_string(),
+            "0".to_string(),
+            "-disposition:v:1".to_string(),
+            "default".to_string(),
+            output.display().to_string(),
+        ],
+    )
+}
+
+fn video_streams(path: &Path) -> Result<Vec<serde_json::Value>> {
+    let json = ffprobe_json(path)?;
+    Ok(json["streams"]
+        .as_array()
+        .unwrap_or(&Vec::new())
+        .iter()
+        .filter(|stream| stream["codec_type"].as_str() == Some("video"))
+        .cloned()
+        .collect())
 }
 
 fn frame_hash(path: &Path) -> Result<String> {
@@ -548,6 +617,73 @@ async fn fallback_disabled_skips_without_spawning_transcode() -> Result<()> {
     let state = enqueue_and_process(db.as_ref(), &pipeline, &input, &output).await?;
     assert_eq!(state, JobState::Skipped);
     assert!(!output.exists());
+
+    let _ = std::fs::remove_file(db_path);
+    cleanup_root(&root);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cover_art_ahead_of_the_feature_is_not_encoded() -> Result<()> {
+    if !ffmpeg_ready() {
+        return Ok(());
+    }
+
+    let root = temp_root("alchemist_cover_first")?;
+    let input = root.join("input.mkv");
+    let output = root.join("output.mkv");
+    generate_cover_first_input(&input)?;
+
+    // The fixture must really put the cover first, or this proves nothing.
+    let source_video = video_streams(&input)?;
+    assert_eq!(source_video.len(), 2, "{source_video:?}");
+    assert_eq!(source_video[0]["codec_name"].as_str(), Some("png"));
+    assert_eq!(source_video[0]["width"].as_u64(), Some(64));
+    assert_eq!(source_video[1]["codec_name"].as_str(), Some("mpeg4"));
+    assert_eq!(source_video[1]["width"].as_u64(), Some(160));
+
+    let analysis = FfmpegAnalyzer.analyze(&input).await?;
+    assert_eq!(analysis.metadata.video_stream_index, Some(1));
+    assert_eq!(analysis.metadata.codec_name, "mpeg4");
+    assert_eq!(
+        (analysis.metadata.width, analysis.metadata.height),
+        (160, 90)
+    );
+
+    // VMAF, when this FFmpeg has it, must compare against the feature too:
+    // fed the 64x64 cover it fails and no score is recorded. libvmaf 3 writes
+    // its `log_path=-` log to a file literally named `-` in the working
+    // directory (the crate root under `cargo test`); remove it afterwards if
+    // this test created it.
+    let vmaf = ffmpeg_filter_available("libvmaf");
+    let vmaf_log = Path::new("-");
+    let vmaf_log_existed = vmaf_log.exists();
+    let (db, pipeline, db_path) = build_pipeline(|config| {
+        config.transcode.subtitle_mode = SubtitleMode::None;
+        config.quality.enable_vmaf = vmaf;
+        config.quality.revert_on_low_quality = false;
+        config.transcode.vmaf_min_score = None;
+    })
+    .await?;
+    let state = enqueue_and_process(db.as_ref(), &pipeline, &input, &output).await;
+    if !vmaf_log_existed {
+        let _ = std::fs::remove_file(vmaf_log);
+    }
+    assert_eq!(state?, JobState::Completed);
+
+    let encoded_video = video_streams(&output)?;
+    assert_eq!(encoded_video.len(), 1, "{encoded_video:?}");
+    assert_eq!(encoded_video[0]["codec_name"].as_str(), Some("h264"));
+    assert_eq!(encoded_video[0]["width"].as_u64(), Some(160));
+    assert_eq!(encoded_video[0]["height"].as_u64(), Some(90));
+
+    if vmaf {
+        let job = db
+            .get_job_by_input_path(input.to_string_lossy().as_ref())
+            .await?
+            .context("job missing")?;
+        assert!(job.vmaf_score.is_some(), "VMAF did not score the feature");
+    }
 
     let _ = std::fs::remove_file(db_path);
     cleanup_root(&root);

@@ -130,6 +130,17 @@ All notable changes to this project will be documented in this file.
   reason). The probe cache schema is bumped to v4, so
   cached gaps are measured again; jobs already skipped with `video_ends_early`
   stay skipped until they are re-analyzed or the file changes.
+- Files whose first video stream is not the film, such as cover art stored as
+  a still-image video track ahead of it, now encode the film. Analysis picked
+  the right stream (default first, then the largest picture, never an
+  attached picture), but the encode always took the first video stream
+  (`0:v:0`), so the output held the cover instead of the film, and the VMAF
+  check compared the encode against the cover and failed. The analyzed
+  stream's position is now recorded, and the encode and VMAF both use it
+  (`0:v:N`). The probe cache schema is bumped to v5, so files are probed again
+  once. A part-done job whose film is not the first video stream starts its
+  resume segments again instead of joining them with the old ones; other
+  part-done jobs resume as before.
 
 ### Fixed
 

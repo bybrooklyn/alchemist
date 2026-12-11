@@ -338,7 +338,10 @@ impl<'a> FFmpegCommandBuilder<'a> {
         args.push("-map_metadata".to_string());
         args.push("0".to_string());
         args.push("-map".to_string());
-        args.push("0:v:0".to_string());
+        args.push(format!(
+            "0:{}",
+            source_video_stream_spec(self.metadata.video_stream_index)
+        ));
 
         if let AudioStreamPlan::PerTrack { tracks } = &self.plan.audio {
             for track in tracks {
@@ -529,6 +532,18 @@ impl<'a> FFmpegCommandBuilder<'a> {
 
         cmd.kill_on_drop(true);
         Ok(Some(cmd))
+    }
+}
+
+/// Stream specifier (without the file index) for the source video stream the
+/// analyzer chose: `v:N`, counting every video stream including cover art.
+/// Without a recorded index (metadata stored before it existed), `V:0`: the
+/// first video stream that is not an attached picture. Never a bare `v:0`,
+/// which picks cover art stored ahead of the feature (P2-57).
+pub(crate) fn source_video_stream_spec(video_stream_index: Option<usize>) -> String {
+    match video_stream_index {
+        Some(index) => format!("v:{index}"),
+        None => "V:0".to_string(),
     }
 }
 
@@ -980,8 +995,25 @@ pub struct QualityScore {
     pub ssim: Option<f64>,
 }
 
+/// libvmaf graph comparing the encode (input 0, which holds only the encoded
+/// video) against the source video stream that was encoded (input 1). With
+/// unlabeled pads FFmpeg feeds the source's first video stream, which can be
+/// cover art (P2-57).
+fn vmaf_filtergraph(source_video_stream_index: Option<usize>) -> String {
+    format!(
+        "[0:v:0][1:{}]libvmaf=log_fmt=json:log_path=-",
+        source_video_stream_spec(source_video_stream_index)
+    )
+}
+
 impl QualityScore {
-    pub fn compute(original: &Path, encoded: &Path) -> Result<Self> {
+    /// `source_video_stream_index` is the analyzed stream the encode mapped
+    /// (`MediaMetadata::video_stream_index`).
+    pub fn compute(
+        original: &Path,
+        encoded: &Path,
+        source_video_stream_index: Option<usize>,
+    ) -> Result<Self> {
         info!("Computing quality metrics for {:?}", encoded);
 
         let output = Command::new("ffmpeg")
@@ -991,7 +1023,7 @@ impl QualityScore {
             .arg("-i")
             .arg(original)
             .arg("-lavfi")
-            .arg("libvmaf=log_fmt=json:log_path=-")
+            .arg(vmaf_filtergraph(source_video_stream_index))
             .arg("-f")
             .arg("null")
             .arg("-")
@@ -1171,6 +1203,7 @@ mod tests {
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
+            video_stream_index: Some(0),
         }
     }
 
@@ -1662,6 +1695,46 @@ mod tests {
             "copied track gets no codec: {args:?}"
         );
         assert!(has(["-c:s", "copy"]));
+    }
+
+    #[test]
+    fn encode_maps_the_analyzed_video_stream() {
+        // P2-57: the analyzer's pick, not whatever video stream comes first
+        // (cover art can).
+        let plan = plan_for(Encoder::H264X264);
+        let video_maps = |video_stream_index: Option<usize>| {
+            let mut metadata = metadata();
+            metadata.video_stream_index = video_stream_index;
+            let args = FFmpegCommandBuilder::new(
+                Path::new("/tmp/in.mkv"),
+                Path::new("/tmp/out.mkv"),
+                &metadata,
+                &plan,
+            )
+            .build_args()
+            .unwrap_or_else(|err| panic!("failed to build args: {err}"));
+            args.windows(2)
+                .filter(|window| window[0] == "-map")
+                .map(|window| window[1].clone())
+                .filter(|map| map.starts_with("0:v") || map.starts_with("0:V"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(video_maps(Some(2)), vec!["0:v:2"]);
+        assert_eq!(video_maps(Some(0)), vec!["0:v:0"]);
+        // Metadata stored before the index existed: never cover art.
+        assert_eq!(video_maps(None), vec!["0:V:0"]);
+    }
+
+    #[test]
+    fn vmaf_compares_against_the_analyzed_video_stream() {
+        assert_eq!(
+            vmaf_filtergraph(Some(1)),
+            "[0:v:0][1:v:1]libvmaf=log_fmt=json:log_path=-"
+        );
+        assert_eq!(
+            vmaf_filtergraph(None),
+            "[0:v:0][1:V:0]libvmaf=log_fmt=json:log_path=-"
+        );
     }
 
     #[test]
