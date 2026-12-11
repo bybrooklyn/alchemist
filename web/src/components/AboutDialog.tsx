@@ -35,6 +35,13 @@ interface UpdateInstallResponse {
     status: UpdateInfo;
 }
 
+/** How long the install request may take: backup, download and hand-off. */
+const UPDATE_INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
+
+function isAbortError(error: unknown): boolean {
+    return error instanceof DOMException && error.name === "AbortError";
+}
+
 interface AboutDialogProps {
     isOpen: boolean;
     onClose: () => void;
@@ -86,8 +93,12 @@ export default function AboutDialog({ isOpen, onClose, originRect = null }: Abou
     const installUpdate = async () => {
         setInstalling(true);
         try {
+            // The server backs up the database and downloads the release
+            // before it answers, which can take minutes on a large library;
+            // the default 30 s timeout gave up while the install went on.
             const payload = await apiJson<UpdateInstallResponse>("/api/system/update/install", {
                 method: "POST",
+                timeoutMs: UPDATE_INSTALL_TIMEOUT_MS,
             });
             setUpdateInfo(payload.status);
             showToast({
@@ -97,7 +108,11 @@ export default function AboutDialog({ isOpen, onClose, originRect = null }: Abou
                 durationMs: 6000,
             });
         } catch (error) {
-            const message = isApiError(error) ? error.message : "Failed to install update.";
+            const message = isApiError(error)
+                ? error.message
+                : isAbortError(error)
+                    ? "No answer from the server yet. The update may still be installing; check again in a few minutes."
+                    : "Failed to install update.";
             showToast({ kind: "error", title: "Updates", message });
         } finally {
             setInstalling(false);

@@ -226,13 +226,14 @@ impl Db {
         Ok(session)
     }
 
-    pub async fn delete_session(&self, token: &str) -> Result<()> {
+    /// Delete a session. Returns whether a session was deleted.
+    pub async fn delete_session(&self, token: &str) -> Result<bool> {
         let token_hash = hash_session_token(token);
-        sqlx::query("DELETE FROM sessions WHERE token = ?")
+        let result = sqlx::query("DELETE FROM sessions WHERE token = ?")
             .bind(&token_hash)
             .execute(&self.pool)
             .await?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 
     pub async fn list_api_tokens(&self) -> Result<Vec<ApiToken>> {
@@ -302,6 +303,16 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)
+    }
+
+    /// Whether the API token with this id exists and has not been revoked.
+    pub async fn api_token_is_active(&self, id: i64) -> Result<bool> {
+        let row: Option<(i64,)> =
+            sqlx::query_as("SELECT id FROM api_tokens WHERE id = ? AND revoked_at IS NULL")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.is_some())
     }
 
     pub async fn update_api_token_last_used(&self, id: i64) -> Result<()> {

@@ -1947,6 +1947,20 @@ distinct non-UTF-8 paths could theoretically share a cache entry.)
 
 ### [P2-64] Revoked API tokens and logged-out sessions keep their live event stream
 
+**Status: RESOLVED (2026-12-10).** `auth_middleware` adds an `AuthCredential`
+extension (session token or API token id) next to PR #22's `AuthPrincipal`, which
+is unchanged. `sse_handler` wraps the stream in `take_until(credential_ended(..))`:
+the credential is re-checked every 30 s (`CREDENTIAL_RECHECK_INTERVAL`; one indexed
+query per stream per interval, none per event) and at once when
+`AppState::credential_changes` (a `watch` channel) moves. `logout_handler` bumps it
+only when a session row was actually deleted (`delete_session` now returns whether
+it did), and `revoke_api_token_handler` on success. A failed check is retried;
+three in a row end the stream. Tests: `revoking_a_token_ends_its_open_event_stream`,
+`logging_out_ends_only_that_sessions_event_stream` (another session's stream stays
+open), `credential_watch_ends_once_the_session_is_gone` (periodic path, stays
+pending across several checks first),
+`credential_watch_survives_one_failed_check_but_not_repeated_ones`.
+
 **Files:**
 - `src/server/sse.rs:207–248` — `sse_handler` returns an endless `Sse` stream with a 15 s keep-alive and never checks the credential again.
 - `src/server/middleware.rs:190–264` — `auth_middleware` validates the session or API token once, when the request starts.
@@ -1972,6 +1986,13 @@ Scenario: a read-only dashboard token leaks. The holder runs `curl -N -H 'Author
 ---
 
 ### [P2-65] Behind HAProxy, the client IP comes from an attacker-supplied `X-Forwarded-For` line
+
+**Status: RESOLVED (2026-12-10).** `resolved_client_ip` walks every `X-Forwarded-For`
+line, last line first, and stops at a line that is not text or a hop that does not
+parse. `X-Real-IP` is used only when exactly one line is present. Unit tests:
+`xff_chain_spans_every_header_line_and_the_last_line_wins`,
+`xff_walk_stops_at_a_header_line_that_is_not_text`,
+`repeated_x_real_ip_lines_are_ignored`.
 
 **Files:**
 - `src/server/middleware.rs:518–531` — `resolved_client_ip` reads `headers.get("X-Forwarded-For")`, which returns only the **first** header line.
@@ -2017,6 +2038,23 @@ Preconditions: a proxy that appends a separate header line, listed in `trusted_p
 ---
 
 ### [P2-66] Empty `trusted_proxies` is still documented as trusting private-range proxies, but forwarded headers have been ignored since 0.3.5-rc.3 (regression of P2-3 / P2-33)
+
+**Status: RESOLVED (2026-12-10).** Fixes 1–5 applied. The safer code behaviour is
+kept and the config comment, `AppState` comment and configuration reference now say
+that an empty list ignores forwarding headers. The setup and `/metrics` LAN gates
+refuse a request that carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded` from a
+peer that is not a trusted proxy (loopback included while the list is empty), with
+a 403 message that names `trusted_proxies`, `ALCHEMIST_SETUP_TOKEN` and a direct
+connection. A warning naming the peer is logged once per process (flag in
+`AppState`), from the rate-limit middleware as well as the gates. The unreachable
+private-range branch in `is_trusted_peer` is gone. The shared rate-limit bucket is
+not changed in code: separating clients behind an unlisted proxy would mean
+trusting a header any client can forge, so the warning and docs point operators to
+`trusted_proxies`. Tests: `setup_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`logged_in_requests_through_an_unlisted_proxy_still_work`,
+`listed_proxy_forwards_the_real_client_to_the_setup_gate`,
+`ignored_forwarding_headers_are_warned_about_once`.
 
 **Files:**
 - `src/server/middleware.rs:502–504` — `if trusted_proxies.is_empty() { return peer_ip; }`.
@@ -2081,6 +2119,23 @@ No timing race or DNS rebinding is needed; a static mixed record set is enough. 
 
 ### [P2-68] The test endpoint and bundle PUT hand a stored notification secret to whatever endpoint the caller supplies
 
+**Status: RESOLVED (2026-12-10).** `restore_masked_notification_target` now returns a
+`Result` and restores a sentinel only when the target type's endpoint keys
+(`server_url`, `url`, `topic`, `chat_id`, `channel_id`, `smtp_host`, `smtp_port`,
+`security`, `username`) are unchanged; otherwise `400 NOTIFICATION_SECRET_REQUIRED`.
+A sentinel with no stored target of the same name and type is refused the same
+way. Target names need not be unique, so among same-named targets the first
+unclaimed one whose endpoint matches supplies the secret, and each stored target
+is claimed once per save. The test endpoint, bundle PUT, raw config PUT and setup completion share the
+rule (`restore_masked_config_secrets`, which also covers the Radarr/Sonarr keys).
+Notification errors drop the request URL (`reqwest::Error::without_url`) and the
+test endpoint's message goes through `redact_secrets`. Tests:
+`notification_test_refuses_a_masked_secret_for_a_changed_endpoint`,
+`notification_test_with_an_unchanged_masked_target_uses_the_stored_secret`,
+`notification_test_failure_does_not_echo_a_secret_url`,
+`notification_test_failure_message_redacts_a_telegram_token`, and the
+`settings::tests` restore tests.
+
 **Files:**
 - `src/server/settings.rs:941–983` — `test_notification_handler` restores masked secrets by matching name and type, sends the test, and returns `format!("Test notification failed: {e}")` without redaction.
 - `src/settings.rs:143–170` — `restore_masked_notification_target` restores every `********` field without checking that the non-secret fields (`server_url`, `url`, `smtp_host`, `chat_id`) are unchanged.
@@ -2110,6 +2165,21 @@ Preconditions: a full-access session or token, which is the SEC-4 threat model. 
 ---
 
 ### [P2-69] "Write-only" outbound secrets are still readable: raw config GET, ntfy `access_token`, and Radarr/Sonarr API keys
+
+**Status: RESOLVED (2026-12-10).** `access_token` is in `SECRET_KEYS`.
+`mask_config_secrets` masks notification targets, the legacy
+`notifications.discord_webhook` and `integrations.{radarr,sonarr}.api_key`, and is
+used by the bundle, the raw config response (`normalized`) and the `config_updated`
+event. `mask_raw_config_secrets` masks the same fields in the raw TOML through a
+`toml::Table` round trip (the `preserve_order` feature keeps key order; a file
+without secrets comes back verbatim; unparseable TOML is an error, never echoed).
+The raw config PUT restores sentinels between deserializing and validating
+(`deserialize_raw_config` / `finish_raw_config`) and echoes masked text. Setup
+completion, which posts the masked bundle back, restores too. The config editor
+explains the sentinel. Tests: `raw_config_get_masks_secrets_and_put_round_trip_keeps_them`,
+`raw_config_put_refuses_a_masked_key_for_a_changed_url`,
+`settings_bundle_masks_arr_keys_and_refuses_renamed_masked_targets`,
+`setup_complete_restores_secrets_masked_by_the_bundle`, and `settings::tests`.
 
 **Files:**
 - `src/server/settings.rs:504–513` — `get_settings_config_handler` returns `raw_toml` (the config file verbatim) and the unmasked `normalized` config.
@@ -2163,6 +2233,19 @@ An operator serving Alchemist over HTTPS who sets `https_only = true` gets no HS
 ---
 
 ### [P2-71] A failed or slow self-update silently pauses the engine, and the UI aborts installs after 30 s
+
+**Status: RESOLVED (2026-12-10).** The backup → stage → helper tail moved into
+`apply_update_install`, which runs in a `tokio::spawn` task the handler awaits, so
+a client disconnect no longer cancels it. Instead of `drain()` it takes an
+`EngineUpdateHold`: it snapshots `is_manual_paused()`, pauses, and on drop (every
+error return, a panic, a cancelled task) resumes unless the user had paused; it is
+released only once the helper has started. Pausing directly leaves the run loop no
+drain to convert. `apiJson`/`apiAction` take `ApiFetchOptions`, and the About
+dialog's install passes a 15-minute `timeoutMs` and explains a timeout. The
+`active_jobs > 0` branch still drains on purpose (the "draining" reply), as before.
+Tests: `failed_update_install_leaves_a_running_engine_running` (fails against the
+old `drain()` call), `failed_update_install_keeps_a_user_pause`,
+`dropped_update_hold_resumes_the_engine`.
 
 **Files:**
 - `src/server/system.rs:982–1012` — `install_system_update_handler` calls `state.agent.drain()`, then `create_update_backup` (`VACUUM INTO`, `src/db/system.rs:445–453`), `stage_update_asset` and `spawn_update_helper`. Every error return after `drain()` leaves it set.

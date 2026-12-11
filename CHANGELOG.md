@@ -4,6 +4,68 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Behind a proxy that adds its own `X-Forwarded-For` header line instead of
+  merging into the client's (HAProxy's `option forwardfor`), the client chose
+  its own IP: only the first line was read, and that line is the one the
+  client sent. All lines are now read as one list and the real client is taken
+  from the end of the last line, so a client can no longer get a fresh login
+  rate-limit bucket per request or pass the `/metrics` and setup LAN checks by
+  sending the header itself. `X-Real-IP` is ignored when it appears more than
+  once.
+- With the default empty `trusted_proxies`, Alchemist behind a reverse proxy
+  (Traefik, Caddy or nginx in Docker, or on the same host) let the whole
+  internet through the setup page and `/metrics`: forwarding headers are
+  ignored, so every request appeared to come from the proxy's private
+  address, which counts as LAN. Requests that carry `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` from a peer not listed in `trusted_proxies` are
+  now refused by those two LAN checks (`403`, with a message naming the fix).
+  Logged-in use through the proxy is unchanged. To run setup through a proxy,
+  list the proxy's IP in `[system] trusted_proxies`, set
+  `ALCHEMIST_SETUP_TOKEN`, or open setup directly on the LAN address. A
+  warning naming the proxy's IP is logged once when this happens. Listing the
+  proxy also gives each client its own login and request rate limit; until
+  then all clients behind it share one. The config comment and configuration
+  reference no longer claim that an empty list trusts private-range proxies,
+  which has not been true since 0.3.5-rc.3.
+- Outbound secrets are now write-only everywhere, not only in the
+  notification target list. The raw config editor (`GET /api/settings/config`)
+  returned the config file verbatim and the unmasked config, so one request
+  read every webhook URL, bot token, app token, SMTP password and Radarr/Sonarr
+  API key; the ntfy `access_token` and the Radarr/Sonarr `api_key` were not
+  masked anywhere. All of them now read back as `********`, in the raw editor
+  text (comments are dropped from the displayed text when it contains a
+  secret; they were already dropped on save), the settings bundle and the
+  `config_updated` event. Saving the editor text, the settings bundle or the
+  setup wizard puts the stored secret back where `********` was sent. Before,
+  the setup wizard after `--reset-auth` saved the mask over the real
+  notification secrets.
+- A stored secret is no longer sent to an endpoint chosen by the request.
+  The notification test endpoint and the settings bundle restored a masked
+  secret by target name and type even when the URL, host, port, topic or chat
+  changed, so a caller could send a saved Gotify, webhook, ntfy or SMTP
+  credential to their own server (and the bundle saved that). A masked secret
+  is now only restored when the endpoint is unchanged; otherwise the request
+  fails with `400 NOTIFICATION_SECRET_REQUIRED` (or
+  `INTEGRATION_SECRET_REQUIRED` for a Radarr/Sonarr URL) and asks for the
+  secret. A masked secret with no saved counterpart, such as a target renamed
+  in the same save, is refused the same way instead of saving `********` as
+  the secret.
+- A failed notification test no longer echoes the secret in its error. HTTP
+  errors ended in `for url (...)`, which carried a Telegram bot token or a
+  whole Discord webhook URL; request URLs are now dropped from notification
+  errors and the message is redacted.
+- Revoking an API token or logging out now also ends an event stream
+  (`/api/events`) that credential already has open. The credential was only
+  checked when the stream connected, so a revoked token (for example a leaked
+  read-only dashboard token) kept receiving every log, file path and progress
+  event for as long as the connection lived. Logout and revocation end the
+  matching streams at once; every open stream also re-checks its credential
+  every 30 seconds, which catches expired sessions. A stream whose credential
+  cannot be checked three times in a row (database errors) ends too. Clients
+  reconnect and authenticate again, as the web UI already does.
+
 ### Fixed (analysis)
 
 - Files whose video stream ends well before the audio (truncated video,
@@ -39,6 +101,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- A failed self-update no longer leaves the engine paused. The install drained
+  the engine before its backup and download; with nothing running, that drain
+  became a pause within about 2 seconds, and a failed backup, download, hash
+  check or helper start never undid it, so queued work stopped until someone
+  pressed Resume. The install now holds the engine only while it runs and puts
+  it back as it was on any failure (a pause you set yourself stays). The
+  backup, download and hand-off also run on the server whatever the browser
+  does, and the About dialog waits up to 15 minutes for the answer instead of
+  giving up after 30 seconds while the install carried on.
 - `alchemist --mcp` no longer writes its startup logs to stdout. The MCP stdio
   transport allows only protocol messages there, and the banner and startup
   lines (about 37 of them, with colour codes) came before the first reply.

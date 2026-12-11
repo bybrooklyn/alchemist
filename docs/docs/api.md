@@ -406,7 +406,12 @@ List current health issues.
 ## Events (SSE)
 
 ### `GET /api/v1/events`
-Real-time event stream. 
+Real-time event stream.
+
+The stream ends when the credential it was opened with stops being valid:
+right away when that session logs out or that API token is revoked, and
+within 30 seconds when a session expires. Clients should reconnect, which
+authenticates again.
 
 **Emitted Events:**
 - `status`: Job state changes.

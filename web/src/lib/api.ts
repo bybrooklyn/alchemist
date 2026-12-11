@@ -195,7 +195,7 @@ export async function apiFetch(url: string, options: ApiFetchOptions = {}): Prom
     }
 }
 
-export async function apiJson<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiJson<T>(url: string, options: ApiFetchOptions = {}): Promise<T> {
     const response = await apiFetch(url, options);
     if (!response.ok) {
         throw await toApiError(url, response);
@@ -203,7 +203,7 @@ export async function apiJson<T>(url: string, options: RequestInit = {}): Promis
     return (await parseResponseBody(response)) as T;
 }
 
-export async function apiAction(url: string, options: RequestInit = {}): Promise<void> {
+export async function apiAction(url: string, options: ApiFetchOptions = {}): Promise<void> {
     const response = await apiFetch(url, options);
     if (!response.ok) {
         throw await toApiError(url, response);
