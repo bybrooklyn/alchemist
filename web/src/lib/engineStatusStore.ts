@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { apiJson, isApiError } from "./api";
 import { createPollingLifecycle } from "./pollingStore";
 
@@ -46,11 +46,18 @@ const VISIBLE_INTERVAL_MS = 5000;
 const HIDDEN_INTERVAL_MS = 15000;
 const DRAINING_INTERVAL_MS = 1000;
 
-let snapshot: EngineStatusSnapshot = {
+/** The snapshot the prerendered HTML was built from. Hydration renders from
+ *  it, so an island that hydrates after another island's fetch has already
+ *  filled the shared snapshot still matches its server HTML (otherwise React
+ *  throws error #418 and re-renders the island); React then moves to the
+ *  live snapshot. */
+const INITIAL_SNAPSHOT: EngineStatusSnapshot = {
     status: null,
     loading: true,
     error: null,
 };
+
+let snapshot: EngineStatusSnapshot = INITIAL_SNAPSHOT;
 
 const listeners = new Set<(value: EngineStatusSnapshot) => void>();
 
@@ -149,9 +156,14 @@ function subscribe(listener: (value: EngineStatusSnapshot) => void): () => void 
     };
 }
 
-export function useEngineStatus(): EngineStatusSnapshot {
-    const [value, setValue] = useState<EngineStatusSnapshot>(snapshot);
+function getSnapshot(): EngineStatusSnapshot {
+    return snapshot;
+}
 
-    useEffect(() => subscribe(setValue), []);
-    return value;
+function getServerSnapshot(): EngineStatusSnapshot {
+    return INITIAL_SNAPSHOT;
+}
+
+export function useEngineStatus(): EngineStatusSnapshot {
+    return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

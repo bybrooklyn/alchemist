@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-11
 
+> 2026-12-11, 1.0.0-rc.2 smoke: UX-21. The sidebar, header and dashboard islands sometimes failed
+> hydration (React error #418) when another island's fetch landed first. Present since at
+> least 0.3.5; not P1/P2. Resolved on `fix/hydration-store-race`.
+>
 > 2026-12-11, 1.0.0 blocker: P1-18. Upgrading from 0.2.x deleted the notification
 > targets, schedule windows, watch folders and theme that 0.2.x kept only in the
 > database, and reset its file settings. Verified with the published 1.0.0-rc.1
@@ -4374,6 +4378,31 @@ The row-menu actions now refresh the current view after they return. Batch actio
 **Fix:**
 
 1. Route those refreshes through `latestFetchJobsRef` like the row actions.
+
+---
+
+### [UX-21] Status islands sometimes fail hydration (React error #418)
+
+**Status:** Resolved on `fix/hydration-store-race`.
+
+**Files:**
+- `web/src/lib/engineStatusStore.ts`, `web/src/lib/statsStore.ts` — `useEngineStatus` and `useSharedStats` seeded `useState` from the shared module snapshot.
+- `web/src/lib/pollingStore.ts` — the unused `usePollingSnapshot` had the same pattern.
+
+**Severity:** UX
+
+**Validation:** Found by the 1.0.0-rc.2 smoke browser check: a headless Chromium session logged `Minified React error #418` (HTML or text mismatch) on `/` and `/jobs`, intermittently. Same code since at least 0.3.5. Measured with a script that logs in and loads `/`, `/jobs`, `/stats`, `/`, `/jobs` per round:
+- Published rc.2 binary: 6 errors in 20 page loads; 0 in 20 when every `/api` response was delayed 1.5 s, so the mismatch needs data to arrive before hydration.
+- Same debug server, master frontend: 12 errors in 30 loads; with the fix: 0 in 30, twice.
+
+**Problem:**
+
+Astro prerenders each island with the stores' initial snapshot (engine status `null`, so the header reads "Paused"). The sidebar's `SystemStatus`, `HeaderActions`, `Dashboard` and `JobManager` hydrate one by one and share the stores. When an island that hydrated first has already fetched engine status or stats, the next island's first client render starts from the filled snapshot, which no longer matches its server HTML. React throws #418, discards that island's server HTML and renders it again on the client. Nothing breaks, but the page logs an error and the island repaints.
+
+**Fix:**
+
+1. Both hooks use `useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)`, with the initial snapshot as the server snapshot: hydration renders what the HTML was built from, then React moves to the live snapshot.
+2. Removed the unused `usePollingSnapshot`.
 
 ---
 

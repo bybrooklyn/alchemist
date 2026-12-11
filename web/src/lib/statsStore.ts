@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { apiJson, isApiError } from "./api";
 
 export interface SharedStats {
@@ -19,12 +19,19 @@ export interface SharedStatsSnapshot {
 const VISIBLE_INTERVAL_MS = 5000;
 const HIDDEN_INTERVAL_MS = 15000;
 
-let snapshot: SharedStatsSnapshot = {
+/** The snapshot the prerendered HTML was built from. Hydration renders from
+ *  it, so an island that hydrates after another island's fetch has already
+ *  filled the shared snapshot still matches its server HTML (otherwise React
+ *  throws error #418 and re-renders the island); React then moves to the
+ *  live snapshot. */
+const INITIAL_SNAPSHOT: SharedStatsSnapshot = {
     stats: null,
     loading: true,
     error: null,
     lastUpdatedAt: null,
 };
+
+let snapshot: SharedStatsSnapshot = INITIAL_SNAPSHOT;
 
 const listeners = new Set<(value: SharedStatsSnapshot) => void>();
 let pollTimer: number | null = null;
@@ -143,9 +150,14 @@ function subscribe(listener: (value: SharedStatsSnapshot) => void): () => void {
     };
 }
 
-export function useSharedStats(): SharedStatsSnapshot {
-    const [value, setValue] = useState<SharedStatsSnapshot>(snapshot);
+function getSnapshot(): SharedStatsSnapshot {
+    return snapshot;
+}
 
-    useEffect(() => subscribe(setValue), []);
-    return value;
+function getServerSnapshot(): SharedStatsSnapshot {
+    return INITIAL_SNAPSHOT;
+}
+
+export function useSharedStats(): SharedStatsSnapshot {
+    return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
