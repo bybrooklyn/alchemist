@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
+- The bundled SQLite is now 3.54.1 (libsqlite3-sys 0.39.1). Earlier versions
+  could return uninitialised memory when opening a database together with a
+  crafted `-wal` file of a different page size (CVE-2026-119375,
+  RUSTSEC-2026-0459). Existing databases open and migrate unchanged.
 - Rust dependencies updated within their semver ranges (204 crates). This
   includes rustls 0.23.48, which fixes four advisories: TLS master secrets and
   resumption PSKs exposed by `Debug` formatting, unbounded Brotli certificate
