@@ -3,20 +3,297 @@ title: Changelog
 description: Release history for Alchemist.
 ---
 
-## [Unreleased]
+## [1.0.0-rc.1] - 2026-12-11
+
+First release candidate for Alchemist 1.0.
+
+### Highlights
+
+- **MCP for AI agents.** The running server answers the Model Context
+  Protocol at `/api/mcp` with an API token: engine, queue, job, scan, savings
+  and settings tools, and `alchemist_plan_file`, a dry run that shows what
+  happens to every audio and subtitle track before a file is queued. Tools that
+  change state (queue, cancel, retry, engine control, scans, transcode
+  settings) are off unless `[mcp] allow_writes = true`.
+- **No more lost subtitles in extract mode.** DVD and PGS image subtitles stay
+  in the output instead of being dropped; the subtitle language filter is in
+  Settings.
+- **Sturdier encodes.** Hung encodes are killed, resume segments are checked
+  before joining and planned over the video, encodes interrupted by a restart
+  are queued again, cover art is never encoded in place of the film, and
+  healthy files are no longer skipped as "video ends early" because of
+  subtitle tracks.
+- **Security.** Fixes from a networking audit (client IP behind proxies, LAN
+  gates behind unlisted proxies, write-only secrets bound to their endpoint,
+  event streams that end on logout or revocation, SMTP DNS re-resolution,
+  HSTS for `https_only`), bundled SQLite 3.54.1 and rustls 0.23.48.
+- **FFmpeg 8.1 in Docker** (jellyfin-ffmpeg 8.1.3-2), validated with VAAPI
+  AV1 and HEVC encodes on Intel Arc.
+- **Dependencies:** minimum Rust 1.100.1; sqlx 0.9, sysinfo 0.40, notify 9,
+  argon2 0.6, walkdir 3, dirs 7, framer-motion 15, TypeScript 7 for the
+  typecheck.
+
+### Upgrade notes
+
+- Behind a reverse proxy that is not listed in `system.trusted_proxies`,
+  first-run setup and `/metrics` through the proxy now answer `403`. List the
+  proxy's IP, set `ALCHEMIST_SETUP_TOKEN`, or connect directly.
+- Outbound secrets (notification tokens and passwords, Radarr/Sonarr API keys)
+  read back as `********` everywhere, including the raw config editor.
+  Changing a notification or Radarr/Sonarr URL now requires re-entering its
+  secret.
+- With `allow_local_notifications` off, a notification host with any private
+  address is refused when sending.
+- `alchemist --mcp` (stdio) no longer offers engine or scan status; use the
+  HTTP endpoint for live state.
+- Every file is probed again once (probe cache v5). Part-done jobs whose film
+  is not the first video stream restart their resume segments.
+- Building from source needs Rust 1.100.1 or later.
+
+
+### Changed (build)
+
+- Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
+  stable), so dependencies can move to releases that need newer Rust.
+- walkdir 3: library scans open each directory relative to its parent's
+  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
+  make the scan fail or follow the link. Symlink handling is unchanged (a
+  symlinked library root is followed, symlinked folders inside it are not).
+- dirs 7 (its only change is Windows `preference_dir`, which Alchemist does
+  not use; default config and data paths are unchanged).
+- argon2 0.6. Existing password hashes keep working (a test verifies a hash
+  made by 0.5), and new hashes use the same argon2id parameters.
+- notify 9 for the folder watcher (Linux inotify gets rename and large
+  recursive-watch fixes; the events Alchemist reacts to are unchanged).
+- sysinfo 0.40 for the CPU, memory and free-space readings. Startup now
+  reports an error instead of failing later on a platform sysinfo cannot read;
+  the free-space check treats that case as "unknown", as it already does for
+  other failures.
+- sqlx 0.9. Existing databases keep working: databases whose migrations were
+  recorded by sqlx 0.8 open and migrate without checksum errors. Database
+  backups now pass the target path to SQLite as a bound parameter instead of
+  splicing it into the statement.
+- framer-motion 15 for UI animations (exiting dialogs are now `inert` while
+  they animate out; layout and drag code loads on demand).
+- The frontend typecheck runs on TypeScript 7 (the native compiler).
+  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
+
+### Security
+
+- The bundled SQLite is now 3.54.1 (libsqlite3-sys 0.39.1). Earlier versions
+  could return uninitialised memory when opening a database together with a
+  crafted `-wal` file of a different page size (CVE-2026-119375,
+  RUSTSEC-2026-0459). Existing databases open and migrate unchanged.
+- Rust dependencies updated within their semver ranges (204 crates). This
+  includes rustls 0.23.48, which fixes four advisories: TLS master secrets and
+  resumption PSKs exposed by `Debug` formatting, unbounded Brotli certificate
+  decompression, a poisoned key-exchange record from an unauthenticated
+  ServerHello, and ECH-rejection data exposure.
+- Behind a proxy that adds its own `X-Forwarded-For` header line instead of
+  merging into the client's (HAProxy's `option forwardfor`), the client chose
+  its own IP: only the first line was read, and that line is the one the
+  client sent. All lines are now read as one list and the real client is taken
+  from the end of the last line, so a client can no longer get a fresh login
+  rate-limit bucket per request or pass the `/metrics` and setup LAN checks by
+  sending the header itself. `X-Real-IP` is ignored when it appears more than
+  once.
+- With the default empty `trusted_proxies`, Alchemist behind a reverse proxy
+  (Traefik, Caddy or nginx in Docker, or on the same host) let the whole
+  internet through the setup page and `/metrics`: forwarding headers are
+  ignored, so every request appeared to come from the proxy's private
+  address, which counts as LAN. Requests that carry `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` from a peer not listed in `trusted_proxies` are
+  now refused by those two LAN checks (`403`, with a message naming the fix).
+  Logged-in use through the proxy is unchanged. To run setup through a proxy,
+  list the proxy's IP in `[system] trusted_proxies`, set
+  `ALCHEMIST_SETUP_TOKEN`, or open setup directly on the LAN address. A
+  warning naming the proxy's IP is logged once when this happens. Listing the
+  proxy also gives each client its own login and request rate limit; until
+  then all clients behind it share one. The config comment and configuration
+  reference no longer claim that an empty list trusts private-range proxies,
+  which has not been true since 0.3.5-rc.3.
+- Outbound secrets are now write-only everywhere, not only in the
+  notification target list. The raw config editor (`GET /api/settings/config`)
+  returned the config file verbatim and the unmasked config, so one request
+  read every webhook URL, bot token, app token, SMTP password and Radarr/Sonarr
+  API key; the ntfy `access_token` and the Radarr/Sonarr `api_key` were not
+  masked anywhere. All of them now read back as `********`, in the raw editor
+  text (comments are dropped from the displayed text when it contains a
+  secret; they were already dropped on save), the settings bundle and the
+  `config_updated` event. Saving the editor text, the settings bundle or the
+  setup wizard puts the stored secret back where `********` was sent. Before,
+  the setup wizard after `--reset-auth` saved the mask over the real
+  notification secrets.
+- A stored secret is no longer sent to an endpoint chosen by the request.
+  The notification test endpoint and the settings bundle restored a masked
+  secret by target name and type even when the URL, host, port, topic or chat
+  changed, so a caller could send a saved Gotify, webhook, ntfy or SMTP
+  credential to their own server (and the bundle saved that). A masked secret
+  is now only restored when the endpoint is unchanged; otherwise the request
+  fails with `400 NOTIFICATION_SECRET_REQUIRED` (or
+  `INTEGRATION_SECRET_REQUIRED` for a Radarr/Sonarr URL) and asks for the
+  secret. A masked secret with no saved counterpart, such as a target renamed
+  in the same save, is refused the same way instead of saving `********` as
+  the secret.
+- A failed notification test no longer echoes the secret in its error. HTTP
+  errors ended in `for url (...)`, which carried a Telegram bot token or a
+  whole Discord webhook URL; request URLs are now dropped from notification
+  errors and the message is redacted.
+- Revoking an API token or logging out now also ends an event stream
+  (`/api/events`) that credential already has open. The credential was only
+  checked when the stream connected, so a revoked token (for example a leaked
+  read-only dashboard token) kept receiving every log, file path and progress
+  event for as long as the connection lived. Logout and revocation end the
+  matching streams at once; every open stream also re-checks its credential
+  every 30 seconds, which catches expired sessions. A stream whose credential
+  cannot be checked three times in a row (database errors) ends too. Clients
+  reconnect and authenticate again, as the web UI already does.
+- Email notifications now connect only to an SMTP address that passed the
+  private-network check. The SMTP host was checked, but the mail library then
+  looked the name up again and tried every address it got, so a host with
+  one public and one internal record (for example `127.0.0.1` or
+  `169.254.169.254`) passed the check on the public one and could then reach
+  the internal one, with the SMTP login. The host is now looked up once, and
+  with `allow_local_notifications` off it is refused if any of its addresses
+  is private or local (as saving an HTTP target already did). The mail is
+  sent to the first address, the one the system resolver prefers; TLS still
+  checks the certificate against the host name. HTTP targets
+  already connected only to a checked address; at send time they now get the
+  same any-private-address rule.
+- `[system] https_only = true` now sends the HSTS header it was documented to
+  send (`Strict-Transport-Security: max-age=31536000`, without
+  `includeSubDomains`). Nothing read the setting before, so a site served over
+  HTTPS with it on got no HSTS, and a first visit or a typed `http://` address
+  could be downgraded. It is still off by default: once a browser has seen the
+  header over HTTPS it refuses plain HTTP to that host name for a year. A saved
+  change applies from the next request. The setting does not mark the session
+  cookie `Secure`; `ALCHEMIST_COOKIE_SECURE=true` still does that.
+
+### Changed (Docker)
+
+- The Docker image ships jellyfin-ffmpeg 8.1.3-2 (FFmpeg 8.1) instead of
+  7.1.4-3, still pinned and checksum-verified. The build now fails if the
+  installed `ffmpeg` or `ffprobe` does not run.
 
 ### Fixed (analysis)
 
-- Files whose video stream ends well before the container (truncated video,
+- Files whose video stream ends well before the audio (truncated video,
   audio carrying on) are now skipped with `video_ends_early`. Resume segments
   planned from the container duration ended up with no video, and
   jellyfin-ffmpeg segfaulted flushing a VAAPI encoder with zero frames, so the
   job failed after every retry. A cheap tail-only ffprobe (last 2 minutes,
   widening to 10 and 30) measures the gap; gaps over 2 s skip, and a failed
   probe never skips. The probe cache schema is bumped to v3.
+- Resume segments are planned over the video stream instead of the container
+  duration. Matroska's duration covers every track, so a subtitle cue running
+  past the last video frame stretched it, and segments planned from it could
+  start after the video had ended, with no frame to encode (the crash above).
+  The last segment still runs to the container end, so nothing after the video
+  is dropped. A part-done job whose segments now fall differently starts them
+  again instead of joining old and new ones.
+- `video_ends_early` no longer skips healthy files whose subtitles outlast the
+  video. The gap was measured against the container duration, which in
+  Matroska covers every track, so a last subtitle cue ending more than 2 s
+  after the video skipped the file (a DVD subtitle track with a 2^32 ms cue
+  duration gave `gap_secs=4294959.3`). It is now measured from the last video
+  packet to the end of the audio: a second tail-only ffprobe reads the audio
+  from the last video packet on, which on a healthy file is only its last few
+  seconds. If that probe fails, the gap is unknown and the file is not skipped.
+  With `delete_source` on, a subtitle-tail file whose subtitles are dropped or
+  filtered out keeps its source, because the output is shorter than the
+  container. Files cut off before the duration in their header, where video
+  and audio stop together, are not skipped either; they encode as far as their
+  data goes (with `delete_source` on, their source is kept, for the same
+  reason). The probe cache schema is bumped to v4, so
+  cached gaps are measured again; jobs already skipped with `video_ends_early`
+  stay skipped until they are re-analyzed or the file changes.
+- Files whose first video stream is not the film, such as cover art stored as
+  a still-image video track ahead of it, now encode the film. Analysis picked
+  the right stream (default first, then the largest picture, never an
+  attached picture), but the encode always took the first video stream
+  (`0:v:0`), so the output held the cover instead of the film, and the VMAF
+  check compared the encode against the cover and failed. The analyzed
+  stream's position is now recorded, and the encode and VMAF both use it
+  (`0:v:N`). The probe cache schema is bumped to v5, so files are probed again
+  once. A part-done job whose film is not the first video stream starts its
+  resume segments again instead of joining them with the old ones; other
+  part-done jobs resume as before.
 
 ### Fixed
 
+- ntfy and email notification targets can be saved again. Adding one, or
+  saving settings that contain one, failed with `500 CONFIG_SAVE_FAILED`
+  ("NOT NULL constraint failed: notification_targets.endpoint_url"): the
+  database table still has the columns of the first notification schema,
+  which require an endpoint URL and allow only `gotify`, `discord` or
+  `webhook` as the type, and neither target filled them in. The config file
+  had already been written by then, so the next restart refused to start
+  with the same error. Both now fill the old columns with allowed values
+  (the real type and settings are stored alongside, as for every other
+  target, and are what Alchemist reads). Existing rows and older databases
+  are unchanged; no migration is needed. Discord, Gotify, webhook and
+  Telegram targets were not affected.
+- VMAF checks no longer leave a log file named `-` in Alchemist's working
+  directory. The libvmaf option meant to send the log to standard output wrote
+  a file with that name on every run; the score is read from FFmpeg's output,
+  so the option is gone.
+- A failed self-update no longer leaves the engine paused. The install drained
+  the engine before its backup and download; with nothing running, that drain
+  became a pause within about 2 seconds, and a failed backup, download, hash
+  check or helper start never undid it, so queued work stopped until someone
+  pressed Resume. The install now holds the engine only while it runs and puts
+  it back as it was on any failure (a pause you set yourself stays). The
+  backup, download and hand-off also run on the server whatever the browser
+  does, and the About dialog waits up to 15 minutes for the answer instead of
+  giving up after 30 seconds while the install carried on.
+- `alchemist --mcp` no longer writes its startup logs to stdout. The MCP stdio
+  transport allows only protocol messages there, and the banner and startup
+  lines (about 37 of them, with colour codes) came before the first reply.
+  Terminal logs go to stderr in `--mcp` and `plan --json` modes, so
+  `plan --json` output is clean JSON too, and the "Press Enter to exit" prompt
+  after an error only appears in an interactive terminal.
+- Subtitle mode `extract` no longer drops subtitle tracks it cannot turn into
+  sidecar files. Image subtitles (DVD, PGS) and other codecs with no sidecar
+  format were silently removed (a file with 8 DVD subtitle tracks came out
+  with none); they are now kept inside the output file, and only text tracks
+  (SRT, ASS, VTT) are written as sidecars. Output verification expects the kept
+  tracks. An MP4 output, which cannot hold them, is skipped instead of losing
+  them.
+- A hung encode is now killed after its progress stands still for 10 minutes.
+  The watchdog only caught FFmpeg going silent (no output for 120 s); a wedged
+  VAAPI encoder kept FFmpeg printing the same progress tick, so one job sat at
+  86% for five and a half days holding a worker slot.
+- Files a few milliseconds longer than a whole number of resume segments (a
+  600.032 s episode with 600 s segments) no longer get a final segment with no
+  complete frame in it. av1_vaapi segfaulted flushing it, and the job failed
+  on every retry; tails under 5 s are now folded into the previous segment.
+- Re-encoded audio tracks are pinned to the source track's channel count
+  (`-ac:a:N`). TrueHD/Atmos can decode as 5.1 when decoding starts mid-film, so
+  the last resume segment could get a 5.1 Opus layout while the joined file's
+  header said 7.1; everything after that join failed to decode, and because
+  the track count and duration still matched, the source was deleted.
+- Resume segments are checked before they are joined: every segment's audio
+  codec, channel count, sample rate and codec header, and video codec and
+  size, must match the first segment's. On a mismatch the job fails, the
+  original is kept, and the segments are discarded so a retry starts clean.
+- Resume segments no longer pile up. They are removed when a job is cancelled
+  (queued or running) or fails without a further automatic retry, and at
+  startup a background sweep removes the segments of finished, cancelled,
+  failed and deleted jobs, plus `alchemist-resume-<id>` folders in the scratch
+  dir that no session owns. Only folders named the way Alchemist names resume
+  folders are ever deleted; queued and running jobs keep theirs.
+- Discarding a resume session now deletes its segment rows too. They were
+  left behind, and the next session for the same job picked them up; when the
+  old plan had more segments (for example after the source was replaced by a
+  shorter file), the join listed segment files that no longer existed and
+  failed on every retry.
+- Restarting Alchemist no longer cancels running encodes. Shutdown kills every
+  FFmpeg process, and that was recorded exactly like a user pressing Cancel,
+  so the jobs ended up `cancelled` and never resumed. Encodes interrupted by
+  shutdown are now queued again with their resume segments kept.
+- Cancelling a running encode sticks. A cancel surfaced as a transient
+  failure, and the retry path put the job back in the queue a few seconds
+  later.
 - The `logs` table no longer fills with raw ffmpeg stderr. Banner and metadata
   lines (stream listings, `Metadata:`, `Chapters:`, `_STATISTICS_*`, svt info,
   `analyzeduration` hints) were stored one row per line for every resume
@@ -26,6 +303,31 @@ description: Release history for Alchemist.
 - Log pruning deletes in small batches, and logs are also capped at 200,000
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
+- Files whose path is not valid UTF-8 (on Linux, typically a name in an older
+  encoding such as Latin-1, like `caf\xe9.mkv`) no longer go missing from the
+  library without a trace. Scans and the folder watcher failed to add them
+  (the library scan's log line, "Invalid input path", did not even name the
+  file), and nothing showed in the UI. They now appear in the job list as skipped with
+  the reason `path_not_utf8` ("File name is not valid UTF-8"), under the path
+  with the unreadable bytes shown as `�`, and a note to rename the file. They
+  still cannot be transcoded: job paths are stored as text, and storing such
+  paths losslessly would change every place a job path is read. The file is
+  never touched; restarting the entry fails because nothing exists at the path
+  shown. A rescan does not add it twice or queue it.
+- On the Jobs page, raising, lowering or resetting a job's priority and then
+  switching tab (or changing sort, page or search) before the request
+  returned no longer fills the new tab with the old tab's jobs. The refresh
+  after a job action used the view from when the action started, and being
+  the newest request it got past the out-of-order guard added in 0.3.5; the
+  wrong rows stayed until the next 5-second refresh. It now loads the view
+  showing when the action finishes.
+
+### Changed
+
+- The stdio MCP server (`alchemist --mcp`) no longer offers
+  `alchemist_engine_status` or `alchemist_scan_status`. It runs as its own
+  process, so they described that process's idle engine and scanner, not the
+  server's. Use the HTTP endpoint for live engine and scan state.
 
 ### Removed
 
@@ -42,6 +344,30 @@ description: Release history for Alchemist.
 
 ### Added
 
+- MCP over HTTP: the running server answers the Model Context Protocol at
+  `POST /api/mcp` (and `/api/v1/mcp`), so agents see the live engine, queue and
+  scanner. API tokens only (`Authorization: Bearer`; the session cookie and
+  cross-site `Origin`s are refused), and each tool follows the access rules of
+  the REST route it stands for. Read tools: engine status, job summary, job
+  list, job detail (last 50 log lines), savings, scan status, transcode
+  settings, system health and the plan dry run. With `[mcp] allow_writes =
+  true` (off by default, read live), full-access tokens also get tools to queue
+  a file, cancel, retry or reprioritise jobs, retry all failed jobs, pause,
+  resume or drain the engine, start a scan, and change transcode settings
+  (partial changes merged into the saved settings; unknown fields refused).
+  Write tools answer with the state after the action. There are no tools that
+  delete jobs, clear history or logs, or touch tokens, notifications or
+  integrations.
+- MCP tool `alchemist_plan_file`: a dry run of what Alchemist would do with a
+  file or folder (decision and reason, encoder, and for every audio and
+  subtitle track whether it is copied, converted, written as a sidecar, burned
+  in or dropped), without queueing anything. `alchemist plan` uses the same
+  code and now prints the per-track outcome too; `plan --json` gains
+  `audio_tracks`, `subtitle_tracks` and `filters` fields.
+- Settings → Transcode now shows the subtitle language filter (`keep_subtitle_languages`)
+  and the "always keep forced subtitles" switch (`keep_forced_subtitles`) when
+  subtitles are copied; both were config-only. The setup wizard explains what
+  each subtitle mode does to the tracks.
 - `files.scratch_dir`: resume segments are written there (e.g. a local SSD)
   instead of beside the output, so a busy library hard drive only sees the
   source read and the final write.

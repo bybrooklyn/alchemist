@@ -2,7 +2,53 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.0.0-rc.1] - 2026-12-11
+
+First release candidate for Alchemist 1.0.
+
+### Highlights
+
+- **MCP for AI agents.** The running server answers the Model Context
+  Protocol at `/api/mcp` with an API token: engine, queue, job, scan, savings
+  and settings tools, and `alchemist_plan_file`, a dry run that shows what
+  happens to every audio and subtitle track before a file is queued. Tools that
+  change state (queue, cancel, retry, engine control, scans, transcode
+  settings) are off unless `[mcp] allow_writes = true`.
+- **No more lost subtitles in extract mode.** DVD and PGS image subtitles stay
+  in the output instead of being dropped; the subtitle language filter is in
+  Settings.
+- **Sturdier encodes.** Hung encodes are killed, resume segments are checked
+  before joining and planned over the video, encodes interrupted by a restart
+  are queued again, cover art is never encoded in place of the film, and
+  healthy files are no longer skipped as "video ends early" because of
+  subtitle tracks.
+- **Security.** Fixes from a networking audit (client IP behind proxies, LAN
+  gates behind unlisted proxies, write-only secrets bound to their endpoint,
+  event streams that end on logout or revocation, SMTP DNS re-resolution,
+  HSTS for `https_only`), bundled SQLite 3.54.1 and rustls 0.23.48.
+- **FFmpeg 8.1 in Docker** (jellyfin-ffmpeg 8.1.3-2), validated with VAAPI
+  AV1 and HEVC encodes on Intel Arc.
+- **Dependencies:** minimum Rust 1.100.1; sqlx 0.9, sysinfo 0.40, notify 9,
+  argon2 0.6, walkdir 3, dirs 7, framer-motion 15, TypeScript 7 for the
+  typecheck.
+
+### Upgrade notes
+
+- Behind a reverse proxy that is not listed in `system.trusted_proxies`,
+  first-run setup and `/metrics` through the proxy now answer `403`. List the
+  proxy's IP, set `ALCHEMIST_SETUP_TOKEN`, or connect directly.
+- Outbound secrets (notification tokens and passwords, Radarr/Sonarr API keys)
+  read back as `********` everywhere, including the raw config editor.
+  Changing a notification or Radarr/Sonarr URL now requires re-entering its
+  secret.
+- With `allow_local_notifications` off, a notification host with any private
+  address is refused when sending.
+- `alchemist --mcp` (stdio) no longer offers engine or scan status; use the
+  HTTP endpoint for live state.
+- Every file is probed again once (probe cache v5). Part-done jobs whose film
+  is not the first video stream restart their resume segments.
+- Building from source needs Rust 1.100.1 or later.
+
 
 ### Changed (build)
 
@@ -33,6 +79,10 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
+- The bundled SQLite is now 3.54.1 (libsqlite3-sys 0.39.1). Earlier versions
+  could return uninitialised memory when opening a database together with a
+  crafted `-wal` file of a different page size (CVE-2026-119375,
+  RUSTSEC-2026-0459). Existing databases open and migrate unchanged.
 - Rust dependencies updated within their semver ranges (204 crates). This
   includes rustls 0.23.48, which fixes four advisories: TLS master secrets and
   resumption PSKs exposed by `Debug` formatting, unbounded Brotli certificate
