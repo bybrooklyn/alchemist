@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - Minimum supported Rust version raised from 1.88 to 1.100.1 (the current
   stable), so dependencies can move to releases that need newer Rust.
+- walkdir 3: library scans open each directory relative to its parent's
+  handle, so a folder renamed or swapped for a symlink mid-scan can no longer
+  make the scan fail or follow the link. Symlink handling is unchanged (a
+  symlinked library root is followed, symlinked folders inside it are not).
 
 ### Security
 
