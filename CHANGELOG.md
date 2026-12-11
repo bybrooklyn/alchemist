@@ -2,10 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.0.0-rc.2] - 2026-12-11
+
+Second release candidate for Alchemist 1.0. It fixes the problems found
+while smoke-testing 1.0.0-rc.1, most importantly settings lost when upgrading
+from 0.2.x. Everything in the 1.0.0-rc.1 notes below also applies.
 
 ### Fixed
 
+- **The Docker image now ships jellyfin-ffmpeg 8.1.3.** Release images are
+  built from `Dockerfile.runtime`, which still pinned 7.1.4, so the 1.0.0-rc.1
+  image ran FFmpeg 7.1.4 despite its notes. Both Dockerfiles now pin 8.1.3-2,
+  and a release check fails if they ever pin different versions.
 - Upgrading from 0.2.x no longer deletes settings on the first start. 0.2.x
   kept notification targets, schedule windows, extra watch folders, file
   settings (output extension, suffix, replace strategy, delete source) and
