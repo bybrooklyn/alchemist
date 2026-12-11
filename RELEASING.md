@@ -35,13 +35,16 @@ Then complete the release-candidate preflight:
 8. Create the annotated tag `v<next-rc-version>` on the exact merged commit.
 9. Verify the `Release Smoke` workflow passes for Linux, Windows, macOS, Docker,
    and the manually installed Jellyfin plugin artifact.
-10. Keep the RC in soak for at least seven days. Do not start another major
-    transcoding feature or promote stable while any new P1/P2 issue is open.
+10. Soak the RC until the smoke checklist (step 5) has passed against the
+    published RC artifacts and the `Release Smoke` workflow is green. There is
+    no minimum wait. Do not start another major transcoding feature or promote
+    stable while any new P1/P2 issue is open.
 
 ## Stable promotion
 
-Promote to stable only after a seven-day RC soak completes without a new P1/P2
-issue and the same automated preflight is still green.
+Promote to stable once the RC's smoke checks have passed against its published
+artifacts, no new P1/P2 issue is open, and the same automated preflight is still
+green.
 
 1. Run `just bump <stable-version>`.
 2. Update `CHANGELOG.md` and `docs/docs/changelog.md` for the stable cut.
