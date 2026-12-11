@@ -296,19 +296,7 @@ mod tests {
         let config = Arc::new(RwLock::new(config));
 
         let scanner = LibraryScanner::new(db.clone(), config);
-        scanner.start_scan().await?;
-
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-        loop {
-            let status = scanner.get_status().await;
-            if !status.is_running {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                anyhow::bail!("scanner did not finish in time");
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        run_scan_to_completion(&scanner).await?;
 
         let queued = db.get_jobs_by_status(crate::db::JobState::Queued).await?;
         assert_eq!(queued.len(), 1);

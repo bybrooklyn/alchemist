@@ -1939,7 +1939,8 @@ shows one job's data under another job's identity, including failure explanation
 
 ### [P2-63] Non-UTF-8 paths can never become jobs
 
-**Status: PARTIALLY RESOLVED (2026-12-10).** Such files are no longer silently
+**Status: RESOLVED (2026-12-10)** by making such files visible; lossless
+storage (fix item 1) is deferred, see below. Such files are no longer silently
 absent: `resolve_discovered_for_enqueue` (shared by the library scan, the
 processor scan, the watcher and the enqueue API) turns a non-UTF-8 input or
 output path into a `PreparedEnqueue` with `skip_reason = path_not_utf8` under
@@ -1956,7 +1957,7 @@ sibling still queued; second scan), `non_utf8_path_is_recorded_skipped_and_resta
 `skipped_path_rows_never_touch_existing_jobs_or_fail_the_batch`. Item 2 (probe
 cache key) needs no change today: on Unix the lookup also requires the stored
 `(dev, inode)` to match, so two names sharing a lossy path cannot share an
-entry. **Open:** fix item 1, lossless path storage so these files can be
+entry. **Deferred:** fix item 1, lossless path storage so these files can be
 processed. Every `job.input_path`/`output_path` reader (about 60 call sites,
 the API, the UI, temp/resume/ffconcat path helpers) would need a lossless
 form; judged too risky for 1.0. Library previews still count such a file as
