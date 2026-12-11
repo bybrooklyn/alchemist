@@ -3,7 +3,12 @@ title: Changelog
 description: Release history for Alchemist.
 ---
 
-## [Unreleased]
+## [1.0.0-rc.3] - 2026-12-11
+
+Third release candidate for Alchemist 1.0. The Jellyfin plugin is
+discontinued, and a page-load glitch found while smoke-testing 1.0.0-rc.2
+is fixed. Everything in the 1.0.0-rc.2 and 1.0.0-rc.1 notes below also
+applies.
 
 ### Fixed
 
