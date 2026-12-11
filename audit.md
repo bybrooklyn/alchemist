@@ -1939,6 +1939,29 @@ shows one job's data under another job's identity, including failure explanation
 
 ### [P2-63] Non-UTF-8 paths can never become jobs
 
+**Status: PARTIALLY RESOLVED (2026-12-10).** Such files are no longer silently
+absent: `resolve_discovered_for_enqueue` (shared by the library scan, the
+processor scan, the watcher and the enqueue API) turns a non-UTF-8 input or
+output path into a `PreparedEnqueue` with `skip_reason = path_not_utf8` under
+its lossy display path and real mtime. `enqueue_jobs_batch` inserts it as a
+`skipped` job with a `path_not_utf8` decision (`explanations.rs`,
+`JobExplanations.ts`, `docs/docs/errors.md#path_not_utf8`) using
+`ON CONFLICT DO NOTHING`, so a lossy path equal to a real file's row never
+touches that row or fails the batch, and rescans neither duplicate nor requeue
+it. The row is inert: a restart fails at the probe (nothing exists at the lossy
+path) and never writes next to the source. No schema change. Tests:
+`non_utf8_file_names_are_listed_as_skipped_not_dropped` (real scan; valid
+sibling still queued; second scan), `non_utf8_path_is_recorded_skipped_and_restart_never_encodes_it`
+(watcher path; restart fails, no output), and
+`skipped_path_rows_never_touch_existing_jobs_or_fail_the_batch`. Item 2 (probe
+cache key) needs no change today: on Unix the lookup also requires the stored
+`(dev, inode)` to match, so two names sharing a lossy path cannot share an
+entry. **Open:** fix item 1, lossless path storage so these files can be
+processed. Every `job.input_path`/`output_path` reader (about 60 call sites,
+the API, the UI, temp/resume/ffconcat path helpers) would need a lossless
+form; judged too risky for 1.0. Library previews still count such a file as
+it would plan, though enqueueing records it as skipped.
+
 **Files:**
 - `src/media/pipeline.rs:1237-1245` — `discovered.path.to_str()` → `Err("Invalid input path")`.
 - `src/db/types.rs:22-26` — `mtime_hash_string` falls back to `"0.0"`.

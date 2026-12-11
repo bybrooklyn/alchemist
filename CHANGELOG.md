@@ -210,6 +210,17 @@ All notable changes to this project will be documented in this file.
 - Log pruning deletes in small batches, and logs are also capped at 200,000
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
+- Files whose path is not valid UTF-8 (on Linux, typically a name in an older
+  encoding such as Latin-1, like `caf\xe9.mkv`) no longer go missing from the
+  library without a trace. Scans and the folder watcher failed to add them
+  with an "Invalid input path" log line that did not name the file, and
+  nothing showed in the UI. They now appear in the job list as skipped with
+  the reason `path_not_utf8` ("File name is not valid UTF-8"), under the path
+  with the unreadable bytes shown as `�`, and a note to rename the file. They
+  still cannot be transcoded: job paths are stored as text, and storing such
+  paths losslessly would change every place a job path is read. The file is
+  never touched; restarting the entry fails because nothing exists at the path
+  shown. A rescan does not add it twice or queue it.
 
 ### Changed
 
