@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-10
 
+> 2026-12-10, release prep: RG-26, RG-27, UX-19, UX-20, TD-29 and TD-30 recorded from the
+> 1.0 P2 work (none is P1/P2); every P1/P2 entry is resolved.
+>
 > 2026-12-10, separately: P2-72 (`video_ends_early` false positives from subtitle tracks), found while testing the extract-mode subtitle fix.
 >
 > 2026-12-10 round: focused networking sweep covering inbound HTTP (`server/mod.rs`,
@@ -3081,6 +3084,40 @@ Step 3 of the P2-32 fix asked for every other consumer to be audited, and this c
 
 ---
 
+### [TD-29] Security headers are missing from 401 and 429 responses
+
+**Files:**
+- `src/server/mod.rs` — `app_router` layer order: `security_headers_middleware` runs inside auth and rate limiting
+
+**Severity:** TD
+
+**Problem:**
+
+Requests refused by the auth middleware (401) or the rate limiter (429) never reach the security-headers layer, so they carry no CSP, frame or HSTS headers. Pages, assets and API answers carry them, so browsers still learn HSTS.
+
+**Fix:**
+
+1. Move `security_headers_middleware` outside auth and rate limiting in the layer stack; test a 401 and a 429 for the headers.
+
+---
+
+### [TD-30] Notification target ids change on every save
+
+**Files:**
+- `src/db/config.rs` — targets are re-inserted on each projection
+
+**Severity:** TD
+
+**Problem:**
+
+Each config save deletes and re-inserts the notification targets, so their ids change. Nothing depends on stable ids today, but any future per-target history or UI state keyed by id would break.
+
+**Fix:**
+
+1. Upsert by a stable key instead of delete-and-insert, or document ids as ephemeral.
+
+---
+
 ## Reliability Gaps
 
 ---
@@ -3716,6 +3753,41 @@ Browsers scope cookies by host, not by port. On a homelab box that serves severa
 
 ---
 
+### [RG-26] A config save writes `config.toml` before the database projection, so a projection failure can block the next start
+
+**Files:**
+- `src/server/settings.rs` — `save_config_or_response` / `save_config_and_project` write the file, then project to SQLite
+
+**Severity:** RG
+
+**Problem:**
+
+Settings saves write `config.toml` first and project it into the database second. When the projection fails (as ntfy and email targets did before 1.0.0-rc.1), the file already holds the new config, and startup projects the same file and fails the same way, so Alchemist will not start until the file is fixed by hand. The ntfy/email cause is fixed; the ordering is not.
+
+**Fix:**
+
+1. Project into the database inside a transaction first, then write the file, and roll back the transaction if the write fails; or validate the projection before writing.
+2. Test: inject a projection error and assert `config.toml` is unchanged and the server still starts.
+
+---
+
+### [RG-27] Intermittent React hydration error (#418) on the Jobs page
+
+**Files:**
+- `web/src/pages/jobs.astro`, `web/src/components/JobManager.tsx` — server-rendered markup vs. first client render
+
+**Severity:** RG
+
+**Problem:**
+
+React error #418 (hydration mismatch) appears now and then when the Jobs page loads (seen once in ten runs of one e2e test during the 1.0 P2 work). The page recovers, but the mismatch means something in the first render differs between server and client (likely a time- or locale-dependent value).
+
+**Fix:**
+
+1. Reproduce with the dev build (full error text), find the differing node, and render that value only after mount.
+
+---
+
 ## UX Gaps
 
 ---
@@ -4145,6 +4217,41 @@ Suppose the session ends while the Logs page is open, through logout in another 
 1. In `LogViewer`'s `onerror`, before scheduling the reconnect, make one cheap authenticated call through `apiFetch` (for example `GET /api/engine/status`). On a 401, `apiFetch` already redirects to `/login?next=…`; on any other failure, keep the current backoff.
 2. Give `HardwareSettings`' EventSource the same `onerror`, plus a reconnect, so it doesn't silently close for good after a non-200 reconnect.
 3. Better: move all three consumers (`useJobSSE`, `LogViewer`, `HardwareSettings`) onto one shared `lib/eventStream.ts` that owns the backoff, the 401 probe and listener cleanup.
+
+---
+
+### [UX-19] Closing a dialog stacked on job details removes `inert` from the page behind both
+
+**Files:**
+- `web/src/components/ui/Modal.tsx` — each open dialog toggles one shared `inert` attribute on the page
+
+**Severity:** UX
+
+**Problem:**
+
+With job details open, opening and closing a confirm dialog (Cancel job, then Keep running) clears `inert` on the page while the details dialog is still open, so screen readers can reach the content behind it. Tab trapping and the backdrop still work. The attribute is set and cleared per dialog without counting how many are open.
+
+**Fix:**
+
+1. Keep a count (or stack) of open modals and clear `inert` only when the last one closes.
+2. e2e: open details, open and close a confirm dialog, assert the page is still `inert`.
+
+---
+
+### [UX-20] Batch actions, clear-completed and enqueue refresh the view captured when they started
+
+**Files:**
+- `web/src/components/JobManager.tsx` — post-action refreshes other than the row-menu path fixed in 1.0.0-rc.1
+
+**Severity:** UX
+
+**Problem:**
+
+The row-menu actions now refresh the current view after they return. Batch actions, clear-completed and enqueue still call the fetch captured when the action started; the user can't change tab while those requests run, but a late search debounce or the empty-page step-back could still swap in the old view's rows until the next poll. Not reproduced.
+
+**Fix:**
+
+1. Route those refreshes through `latestFetchJobsRef` like the row actions.
 
 ---
 
