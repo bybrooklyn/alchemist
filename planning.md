@@ -1,14 +1,36 @@
 # Planning
 
-Last updated: 2026-09-27
+Last updated: 2026-12-11
 
 This file tracks current coordination notes only. Detailed historical execution logs belong in git history, `CHANGELOG.md`, and release notes.
 
+## 1.0.0 Release Evidence (2026-12-11)
+
+Promoted from 1.0.0-rc.3, whose published artifacts passed:
+
+- GitHub `Release Smoke`: Linux, macOS, Windows (native) and Docker.
+- Docker image: FFmpeg 8.1.3 (jellyfin-ffmpeg 8.1.3-2); fresh install, setup,
+  login, dashboard, one encode, one skip, one intentional failure, one
+  notification test send (12/12); five pages load with no console errors.
+- Linux x86_64 binary (SHA-256 matches the signed update manifest): the same
+  12/12.
+- 0.2.x upgrade (v0.2.5 fixture plus a 0.2.9-style config.toml, also without
+  config.toml and with `ALCHEMIST_CONFIG_MUTABLE=false`): 71/71, every
+  database-held setting kept.
+- No React hydration errors over 30 page loads per install (UX-21); legacy
+  `jellyfin` API tokens refused, listed and revocable.
+
+Not run: the manual Windows contributor check from `RELEASING.md` (`just
+install-w`, `just dev`, `just check` on real Windows). The owner chose to
+promote without it; the only Windows evidence is CI's native Windows smoke.
+The Jellyfin plugin was discontinued in 1.0.0-rc.3, so its manual install
+check no longer applies.
+
 ## Current Baseline
 
-- Stable version: `0.3.5`
-- Active version: `0.3.5`
-- Release line: 0.3.5 release hardening and dependency compatibility
+- Stable version: `1.0.0`
+- Active version: `1.0.0`
+- Release line: 1.0.0 (promoted from 1.0.0-rc.3)
 - Required orientation files: `AGENTS.md`, `CHANGELOG.md`, `VERSION`
 - Living planning sources:
   - `backlog.md` for active and future product work
