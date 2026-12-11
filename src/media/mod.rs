@@ -4,6 +4,7 @@ pub mod ffmpeg;
 pub mod health;
 pub mod log_filter;
 pub mod pipeline;
+pub mod plan_preview;
 pub mod planner;
 pub mod processor;
 pub mod scanner;

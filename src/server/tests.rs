@@ -4322,3 +4322,393 @@ async fn served_html_carries_matching_csp_nonce()
     cleanup_paths(&[config_path, db_path]);
     Ok(())
 }
+
+fn mcp_call(id: i64, method: &str, params: serde_json::Value) -> serde_json::Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+async fn mcp_post(
+    app: &Router,
+    token: &str,
+    message: serde_json::Value,
+) -> std::result::Result<(StatusCode, serde_json::Value), Box<dyn std::error::Error>> {
+    let response = app
+        .clone()
+        .oneshot(bearer_json_request(
+            Method::POST,
+            "/api/mcp",
+            token,
+            message,
+        ))
+        .await?;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await?;
+    let body = if bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&bytes)?
+    };
+    Ok((status, body))
+}
+
+async fn mcp_tool_names(
+    app: &Router,
+    token: &str,
+) -> std::result::Result<Vec<String>, Box<dyn std::error::Error>> {
+    let (status, body) = mcp_post(app, token, mcp_call(1, "tools/list", json!({}))).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    Ok(body["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+async fn mcp_tool(
+    app: &Router,
+    token: &str,
+    name: &str,
+    arguments: serde_json::Value,
+) -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let (status, body) = mcp_post(
+        app,
+        token,
+        mcp_call(
+            2,
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        ),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    Ok(body["result"].clone())
+}
+
+#[tokio::test]
+async fn mcp_write_tools_are_off_by_default() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+
+    let (status, init) = mcp_post(
+        &app,
+        &token,
+        mcp_call(1, "initialize", json!({ "protocolVersion": "2025-06-18" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(init["result"]["serverInfo"]["name"], "alchemist");
+
+    let names = mcp_tool_names(&app, &token).await?;
+    assert!(names.contains(&"alchemist_engine_status".to_string()));
+    assert!(names.contains(&"alchemist_plan_file".to_string()));
+    assert!(!names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!names.contains(&"alchemist_cancel_job".to_string()));
+
+    let result = mcp_tool(
+        &app,
+        &token,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(result["isError"], true);
+    assert!(
+        result["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("allow_writes")),
+        "{result}"
+    );
+    assert!(!state.agent.is_draining());
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_write_tools_act_on_the_running_engine_for_full_access_tokens()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) =
+        build_test_app(false, 8, |config| config.mcp.allow_writes = true).await?;
+    let full = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let read_only =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+
+    // A read-only token sees only the tools its REST rules allow.
+    let read_only_names = mcp_tool_names(&app, &read_only).await?;
+    assert!(read_only_names.contains(&"alchemist_engine_status".to_string()));
+    assert!(read_only_names.contains(&"alchemist_job_detail".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_plan_file".to_string()));
+    assert!(!read_only_names.contains(&"alchemist_transcode_settings".to_string()));
+    let refused = mcp_tool(
+        &app,
+        &read_only,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(refused["isError"], true);
+    assert!(!state.agent.is_draining());
+
+    // A full-access token drains the server's own engine, and gets the
+    // engine status read back after the action.
+    let full_names = mcp_tool_names(&app, &full).await?;
+    assert!(full_names.contains(&"alchemist_engine_control".to_string()));
+    assert!(!full_names.iter().any(|name| name.contains("delete")));
+    let drained = mcp_tool(
+        &app,
+        &full,
+        "alchemist_engine_control",
+        json!({ "action": "drain" }),
+    )
+    .await?;
+    assert_eq!(drained["isError"], false, "{drained}");
+    assert!(state.agent.is_draining());
+    assert_eq!(drained["structuredContent"]["status"], "draining");
+
+    let response = app
+        .clone()
+        .oneshot(bearer_request(
+            Method::GET,
+            "/api/engine/status",
+            &full,
+            Body::empty(),
+        ))
+        .await?;
+    let status: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?)?;
+    assert_eq!(status["status"], "draining");
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_settings_update_merges_into_the_saved_settings()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        config.mcp.allow_writes = true;
+        config.transcode.subtitle_mode = crate::config::SubtitleMode::Extract;
+        config.transcode.stream_rules.keep_original_language = true;
+    })
+    .await?;
+    let token = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+
+    let result = mcp_tool(
+        &app,
+        &token,
+        "alchemist_update_transcode_settings",
+        json!({ "changes": { "stream_rules": { "keep_subtitle_languages": ["eng"] } } }),
+    )
+    .await?;
+    assert_eq!(result["isError"], false, "{result}");
+    {
+        let config = state.config.read().await;
+        assert_eq!(
+            config.transcode.stream_rules.keep_subtitle_languages,
+            vec!["eng".to_string()]
+        );
+        // Fields not in `changes` keep their values.
+        assert_eq!(
+            config.transcode.subtitle_mode,
+            crate::config::SubtitleMode::Extract
+        );
+        assert!(config.transcode.stream_rules.keep_original_language);
+    }
+    let saved = crate::config::Config::load(&config_path)?;
+    assert_eq!(
+        saved.transcode.stream_rules.keep_subtitle_languages,
+        vec!["eng".to_string()]
+    );
+
+    let typo = mcp_tool(
+        &app,
+        &token,
+        "alchemist_update_transcode_settings",
+        json!({ "changes": { "subtitle_mod": "copy" } }),
+    )
+    .await?;
+    assert_eq!(typo["isError"], true);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_endpoint_requires_a_bearer_token_json_and_same_origin()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let session = create_session(state.db.as_ref()).await?;
+    let token =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+    let list = serde_json::to_vec(&mcp_call(1, "tools/list", json!({})))?;
+
+    let send = |request: Request<Body>| {
+        let app = app.clone();
+        async move { app.oneshot(request).await.map(|response| response.status()) }
+    };
+
+    // The browser session cookie is not accepted.
+    let cookie_request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::COOKIE, format!("alchemist_session={session}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(cookie_request).await?, StatusCode::UNAUTHORIZED);
+
+    // A page on another site cannot drive it.
+    let foreign_origin = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::HOST, "nas:3000")
+        .header(header::ORIGIN, "http://evil.example")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(foreign_origin).await?, StatusCode::FORBIDDEN);
+
+    let not_json = Request::builder()
+        .method(Method::POST)
+        .uri("/api/mcp")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(Body::from(list.clone()))?;
+    assert_eq!(send(not_json).await?, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let get = bearer_request(Method::GET, "/api/mcp", &token, Body::empty());
+    assert_eq!(send(get).await?, StatusCode::METHOD_NOT_ALLOWED);
+
+    // Notifications get 202 with no body; the versioned path works too.
+    let (status, _) = mcp_post(
+        &app,
+        &token,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let v1 = app
+        .clone()
+        .oneshot(bearer_json_request(
+            Method::POST,
+            "/api/v1/mcp",
+            &token,
+            mcp_call(3, "ping", json!({})),
+        ))
+        .await?;
+    assert_eq!(v1.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn mcp_job_tools_run_against_the_queue() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let library = temp_path("alchemist_mcp_library", "dir");
+    std::fs::create_dir_all(&library)?;
+    let movie = library.join("movie.mkv");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/test_h264_with_subtitles.mkv"),
+        &movie,
+    )?;
+    let library_root = library.display().to_string();
+    let (state, app, config_path, db_path) = build_test_app(false, 8, move |config| {
+        config.mcp.allow_writes = true;
+        config.scanner.directories = vec![library_root];
+    })
+    .await?;
+    let full = create_api_token(
+        state.db.as_ref(),
+        crate::db::ApiTokenAccessLevel::FullAccess,
+    )
+    .await?;
+    let read_only =
+        create_api_token(state.db.as_ref(), crate::db::ApiTokenAccessLevel::ReadOnly).await?;
+    let ok = |result: &serde_json::Value| {
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"].clone()
+    };
+
+    let enqueued = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_enqueue_file",
+        json!({ "path": movie.display().to_string() }),
+    )
+    .await?);
+    assert_eq!(enqueued["enqueued"], true, "{enqueued}");
+
+    // Both token kinds can list jobs and read a job's detail.
+    let mut job_id = None;
+    for token in [&full, &read_only] {
+        let listed = ok(&mcp_tool(
+            &app,
+            token,
+            "alchemist_list_jobs",
+            json!({ "status": "queued" }),
+        )
+        .await?);
+        let jobs = listed
+            .get("result")
+            .or_else(|| listed.get("jobs"))
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(jobs.len(), 1, "{listed}");
+        job_id = jobs[0]["id"].as_i64();
+    }
+    let Some(id) = job_id else {
+        panic!("queued job has no id");
+    };
+    let detail = ok(&mcp_tool(
+        &app,
+        &read_only,
+        "alchemist_job_detail",
+        json!({ "id": id }),
+    )
+    .await?);
+    assert_eq!(detail["job"]["id"], id, "{detail}");
+
+    let priority = ok(&mcp_tool(
+        &app,
+        &full,
+        "alchemist_set_job_priority",
+        json!({ "id": id, "priority": 5 }),
+    )
+    .await?);
+    assert_eq!(priority["priority"], 5, "{priority}");
+
+    let cancelled = ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
+    let restarted = ok(&mcp_tool(&app, &full, "alchemist_restart_job", json!({ "id": id })).await?);
+    assert_eq!(restarted["status"], "queued", "{restarted}");
+
+    ok(&mcp_tool(&app, &full, "alchemist_cancel_job", json!({ "id": id })).await?);
+    ok(&mcp_tool(&app, &full, "alchemist_retry_failed_jobs", json!({})).await?);
+    let job = state.db.get_job_by_id(id).await?;
+    assert_eq!(job.map(|job| job.status), Some(JobState::Queued));
+
+    let scan = ok(&mcp_tool(&app, &full, "alchemist_start_scan", json!({})).await?);
+    assert!(scan.get("is_running").is_some(), "{scan}");
+
+    cleanup_paths(&[config_path, db_path, library]);
+    Ok(())
+}

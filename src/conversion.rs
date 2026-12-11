@@ -464,7 +464,12 @@ fn planned_subtitle_summary(subtitles: &SubtitleStreamPlan) -> String {
         SubtitleStreamPlan::CopySelected { indices } => format!("copy {} tracks", indices.len()),
         SubtitleStreamPlan::Drop => "remove".to_string(),
         SubtitleStreamPlan::Burn { .. } => "burn in".to_string(),
-        SubtitleStreamPlan::Extract { .. } => "extract".to_string(),
+        SubtitleStreamPlan::Extract { keep_indices, .. } if keep_indices.is_empty() => {
+            "extract".to_string()
+        }
+        SubtitleStreamPlan::Extract { keep_indices, .. } => {
+            format!("extract, keep {} in file", keep_indices.len())
+        }
     }
 }
 

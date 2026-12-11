@@ -16,6 +16,40 @@ use std::time::Instant;
 use tokio::time::Duration;
 use uuid::Uuid;
 
+/// Who an authenticated `/api` request comes from. `auth_middleware` puts it
+/// in the request extensions for handlers that check each action themselves
+/// (the MCP endpoint applies the REST route rules per tool).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AuthPrincipal {
+    pub(crate) kind: PrincipalKind,
+    /// The credential came from the session cookie, which browsers attach on
+    /// their own, rather than from an `Authorization` header.
+    pub(crate) via_cookie: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrincipalKind {
+    Session,
+    ApiToken(ApiTokenAccessLevel),
+}
+
+/// Whether `principal` may make `method path` under the same rules
+/// `auth_middleware` applies to REST requests.
+pub(crate) fn principal_allows(principal: &AuthPrincipal, method: &Method, path: &str) -> bool {
+    match principal.kind {
+        PrincipalKind::Session | PrincipalKind::ApiToken(ApiTokenAccessLevel::FullAccess) => true,
+        PrincipalKind::ApiToken(ApiTokenAccessLevel::ReadOnly) => {
+            read_only_api_token_allows(method, path)
+        }
+        PrincipalKind::ApiToken(ApiTokenAccessLevel::ArrWebhook) => {
+            arr_webhook_api_token_allows(method, path)
+        }
+        PrincipalKind::ApiToken(ApiTokenAccessLevel::Jellyfin) => {
+            jellyfin_api_token_allows(method, path)
+        }
+    }
+}
+
 pub(crate) struct RateLimitEntry {
     pub(crate) tokens: f64,
     pub(crate) last_refill: Instant,
@@ -114,12 +148,12 @@ fn valid_request_id(value: &str) -> bool {
 
 pub(crate) async fn auth_middleware(
     State(state): State<Arc<AppState>>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
     let method = req.method().clone();
-    let normalized_path = normalize_api_path(path);
+    let normalized_path = normalize_api_path(&path);
 
     if state.setup_required.load(Ordering::Relaxed)
         && normalized_path != "/api/health"
@@ -194,13 +228,20 @@ pub(crate) async fn auth_middleware(
             .and_then(|h| h.to_str().ok())
             .and_then(|auth_str| auth_str.strip_prefix("Bearer ").map(str::to_string));
 
+        let via_cookie = token.is_none();
         if token.is_none() {
             token = get_cookie_value(req.headers(), "alchemist_session");
         }
 
         if let Some(t) = token {
             match state.db.get_session(&t).await {
-                Ok(Some(_session)) => return next.run(req).await,
+                Ok(Some(_session)) => {
+                    req.extensions_mut().insert(AuthPrincipal {
+                        kind: PrincipalKind::Session,
+                        via_cookie,
+                    });
+                    return next.run(req).await;
+                }
                 Ok(None) => {}
                 Err(err) => {
                     tracing::error!(error = %err, "session lookup failed");
@@ -215,6 +256,10 @@ pub(crate) async fn auth_middleware(
             match state.db.get_active_api_token(&t).await {
                 Ok(Some(api_token)) => {
                     let _ = state.db.update_api_token_last_used(api_token.id).await;
+                    req.extensions_mut().insert(AuthPrincipal {
+                        kind: PrincipalKind::ApiToken(api_token.access_level),
+                        via_cookie,
+                    });
                     match api_token.access_level {
                         ApiTokenAccessLevel::FullAccess => return next.run(req).await,
                         ApiTokenAccessLevel::ReadOnly => {
@@ -307,6 +352,12 @@ fn request_is_lan(req: &Request, trusted_proxies: &[IpAddr]) -> bool {
 }
 
 fn read_only_api_token_allows(method: &Method, path: &str) -> bool {
+    // The MCP endpoint takes JSON-RPC over POST and checks each tool against
+    // these same rules (see `principal_allows`). GET only answers 405 (no event
+    // stream), which MCP clients probe for.
+    if path == "/api/mcp" && matches!(*method, Method::POST | Method::GET | Method::HEAD) {
+        return true;
+    }
     if *method != Method::GET && *method != Method::HEAD {
         return false;
     }

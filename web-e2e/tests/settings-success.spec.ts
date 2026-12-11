@@ -407,3 +407,61 @@ test("system engine mode changes refresh runtime controls", async ({ page }) => 
   await expect(page.getByText("Mode set to throughput.").first()).toBeVisible();
   await expect(page.getByText(/Manual override active/i)).toBeVisible();
 });
+
+test("subtitle language rules round-trip through the transcode save payload", async ({ page }) => {
+  let savedBody: Record<string, unknown> | null = null;
+
+  await page.route("**/api/settings/transcode", async (route) => {
+    if (route.request().method() === "GET") {
+      await fulfillJson(route, 200, {
+        concurrent_jobs: 2,
+        size_reduction_threshold: 0.3,
+        min_bpp_threshold: 0.1,
+        min_file_size_mb: 100,
+        output_codec: "av1",
+        quality_profile: "balanced",
+        threads: 0,
+        allow_fallback: true,
+        hdr_mode: "preserve",
+        tonemap_algorithm: "hable",
+        tonemap_peak: 100,
+        tonemap_desat: 0.2,
+        subtitle_mode: "copy",
+        stream_rules: {
+          strip_audio_by_title: [],
+          keep_audio_languages: [],
+          keep_only_default_audio: false,
+          keep_original_language: true,
+          keep_subtitle_languages: [],
+          keep_forced_subtitles: true,
+        },
+      });
+      return;
+    }
+    savedBody = route.request().postDataJSON() as Record<string, unknown>;
+    await fulfillJson(route, 200, { status: "ok" });
+  });
+
+  await page.goto("/settings?tab=transcode");
+
+  const languages = page.getByLabel("Keep only these subtitle languages");
+  const forcedToggle = page.getByLabel("Always keep forced subtitles");
+  await expect(forcedToggle).toHaveCount(0);
+
+  await languages.fill("eng, jpn");
+  await expect(forcedToggle).toBeChecked();
+  await forcedToggle.uncheck({ force: true });
+
+  await page.getByRole("button", { name: "Save Settings" }).click();
+  await expect(page.getByText("Transcode settings saved.")).toBeVisible();
+
+  const rules = (savedBody as { stream_rules?: Record<string, unknown> } | null)?.stream_rules;
+  expect(rules?.keep_subtitle_languages).toEqual(["eng", "jpn"]);
+  expect(rules?.keep_forced_subtitles).toBe(false);
+  // Fields the page does not show are sent back unchanged.
+  expect(rules?.keep_original_language).toBe(true);
+
+  // The language filter only applies to copied subtitles.
+  await page.getByLabel("Subtitles", { exact: true }).selectOption("extract");
+  await expect(languages).toHaveCount(0);
+});

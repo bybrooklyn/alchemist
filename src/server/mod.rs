@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod conversion;
 pub mod jobs;
+pub mod mcp;
 pub mod metrics;
 pub mod middleware;
 pub mod scan;
@@ -571,6 +572,10 @@ fn app_router(state: Arc<AppState>) -> Router {
             get(get_engine_mode_handler).post(set_engine_mode_handler),
         )
         .route("/api/engine/status", get(engine_status_handler))
+        .route(
+            "/api/mcp",
+            post(mcp::mcp_post_handler).get(mcp::mcp_get_handler),
+        )
         .route("/api/processor/status", get(processor_status_handler))
         .route(
             "/api/settings/transcode",
@@ -807,6 +812,10 @@ fn v1_api_router() -> Router<Arc<AppState>> {
             get(get_engine_mode_handler).post(set_engine_mode_handler),
         )
         .route("/engine/status", get(engine_status_handler))
+        .route(
+            "/mcp",
+            post(mcp::mcp_post_handler).get(mcp::mcp_get_handler),
+        )
         .route("/processor/status", get(processor_status_handler))
         .route(
             "/settings/transcode",

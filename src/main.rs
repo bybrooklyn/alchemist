@@ -3,13 +3,12 @@
 use alchemist::db::{EventChannels, SystemEvent};
 use alchemist::error::Result;
 use alchemist::mcp::McpServer;
-use alchemist::media::pipeline::Planner as _;
+use alchemist::media::plan_preview::PlanPreview;
 use alchemist::system::hardware;
 use alchemist::version;
 use alchemist::wizard::ConfigWizard;
 use alchemist::{Agent, Transcoder, config, db, runtime};
 use clap::{Parser, Subcommand};
-use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -100,20 +99,6 @@ enum Commands {
     Selftest,
 }
 
-#[derive(Debug, Serialize)]
-struct CliPlanItem {
-    input_path: String,
-    output_path: Option<String>,
-    profile: Option<String>,
-    decision: String,
-    reason: String,
-    encoder: Option<String>,
-    backend: Option<String>,
-    rate_control: Option<String>,
-    fallback: Option<String>,
-    error: Option<String>,
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     // 0. Ensure CWD is set to executable directory (fixes double-click issues on Windows)
@@ -130,8 +115,14 @@ async fn main() -> Result<()> {
         Ok(_) => Ok(()),
         Err(e) => {
             error!("Application error: {}", e);
-            // On error, if we are in a terminal that might close, pause
-            if std::env::var("ALCHEMIST_NO_PAUSE").is_err() {
+            // On error, if we are in a terminal that might close, pause. Not
+            // when stdin/stdout are pipes (MCP over stdio, `plan --json`):
+            // the prompt would corrupt the output and swallow the next input.
+            use std::io::IsTerminal;
+            if std::env::var("ALCHEMIST_NO_PAUSE").is_err()
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal()
+            {
                 println!("\nPress Enter to exit...");
                 let mut input = String::new();
                 let _ = std::io::stdin().read_line(&mut input);
@@ -384,7 +375,7 @@ async fn run() -> Result<()> {
     let args = Args::parse();
     // Held for the lifetime of `run()` so the non-blocking file writer keeps
     // flushing; dropped on shutdown.
-    let _log_guard = init_logging(args.debug_flags);
+    let _log_guard = init_logging(args.debug_flags, terminal_logs_to_stderr(&args));
 
     if args.install {
         return install_binary(args.install_directory).await;
@@ -888,11 +879,7 @@ async fn run() -> Result<()> {
     );
 
     if args.mcp {
-        let library_scanner = Arc::new(alchemist::system::scanner::LibraryScanner::new(
-            db.clone(),
-            config.clone(),
-        ));
-        let mcp_server = McpServer::new(db, agent, Some(library_scanner));
+        let mcp_server = McpServer::new(db, config.clone(), hardware_state.clone());
         return mcp_server.run().await;
     }
 
@@ -1296,177 +1283,21 @@ async fn build_cli_plan(
     config_state: Arc<RwLock<config::Config>>,
     hardware_state: &hardware::HardwareState,
     directories: Vec<PathBuf>,
-) -> Result<Vec<CliPlanItem>> {
-    let files = tokio::task::spawn_blocking(move || {
-        let scanner = alchemist::media::scanner::Scanner::new();
-        scanner.scan(directories)
-    })
-    .await
-    .map_err(|err| alchemist::error::AlchemistError::Unknown(format!("scan task failed: {err}")))?;
-
-    let file_settings = match db.get_file_settings().await {
-        Ok(settings) => settings,
-        Err(err) => {
-            error!("Failed to fetch file settings, using defaults: {}", err);
-            alchemist::media::pipeline::default_file_settings()
-        }
-    };
+) -> Result<Vec<PlanPreview>> {
     let config_snapshot = Arc::new(config_state.read().await.clone());
     let hw_info = hardware_state.snapshot().await;
-    let planner = alchemist::media::planner::BasicPlanner::new(config_snapshot, hw_info);
-    let analyzer = alchemist::media::analyzer::FfmpegAnalyzer;
-
-    let mut items = Vec::new();
-    for discovered in files {
-        let input_path = discovered.path.clone();
-        let input_path_string = input_path.display().to_string();
-
-        if let Some(reason) = alchemist::media::pipeline::skip_reason_for_discovered_path(
-            db,
-            &input_path,
-            &file_settings,
-        )
-        .await?
-        {
-            items.push(CliPlanItem {
-                input_path: input_path_string,
-                output_path: None,
-                profile: None,
-                decision: "skip".to_string(),
-                reason: reason.to_string(),
-                encoder: None,
-                backend: None,
-                rate_control: None,
-                fallback: None,
-                error: None,
-            });
-            continue;
-        }
-
-        let output_path =
-            file_settings.output_path_for_source(&input_path, discovered.source_root.as_deref());
-        if output_path.exists() && !file_settings.should_replace_existing_output() {
-            items.push(CliPlanItem {
-                input_path: input_path_string,
-                output_path: Some(output_path.display().to_string()),
-                profile: None,
-                decision: "skip".to_string(),
-                reason: "output exists and replace strategy is keep".to_string(),
-                encoder: None,
-                backend: None,
-                rate_control: None,
-                fallback: None,
-                error: None,
-            });
-            continue;
-        }
-
-        let analysis = match analyzer.analyze_with_cache(db, &input_path).await {
-            Ok(analysis) => analysis,
-            Err(err) => {
-                items.push(CliPlanItem {
-                    input_path: input_path_string,
-                    output_path: Some(output_path.display().to_string()),
-                    profile: None,
-                    decision: "error".to_string(),
-                    reason: "analysis failed".to_string(),
-                    encoder: None,
-                    backend: None,
-                    rate_control: None,
-                    fallback: None,
-                    error: Some(err.to_string()),
-                });
-                continue;
-            }
-        };
-
-        let profile = match db.get_profile_for_path(&input_path.to_string_lossy()).await {
-            Ok(profile) => profile,
-            Err(err) => {
-                items.push(CliPlanItem {
-                    input_path: input_path_string,
-                    output_path: Some(output_path.display().to_string()),
-                    profile: None,
-                    decision: "error".to_string(),
-                    reason: "profile resolution failed".to_string(),
-                    encoder: None,
-                    backend: None,
-                    rate_control: None,
-                    fallback: None,
-                    error: Some(err.to_string()),
-                });
-                continue;
-            }
-        };
-
-        let plan = match planner
-            .plan(&analysis, &output_path, profile.as_ref())
-            .await
-        {
-            Ok(plan) => plan,
-            Err(err) => {
-                items.push(CliPlanItem {
-                    input_path: input_path_string,
-                    output_path: Some(output_path.display().to_string()),
-                    profile: profile.as_ref().map(|p| p.name.clone()),
-                    decision: "error".to_string(),
-                    reason: "planning failed".to_string(),
-                    encoder: None,
-                    backend: None,
-                    rate_control: None,
-                    fallback: None,
-                    error: Some(err.to_string()),
-                });
-                continue;
-            }
-        };
-
-        let (decision, reason) = match &plan.decision {
-            alchemist::media::pipeline::TranscodeDecision::Skip { reason } => {
-                ("skip".to_string(), reason.clone())
-            }
-            alchemist::media::pipeline::TranscodeDecision::Remux { reason } => {
-                ("remux".to_string(), reason.clone())
-            }
-            alchemist::media::pipeline::TranscodeDecision::Transcode { reason } => {
-                ("transcode".to_string(), reason.clone())
-            }
-        };
-
-        items.push(CliPlanItem {
-            input_path: input_path_string,
-            output_path: Some(output_path.display().to_string()),
-            profile: profile.as_ref().map(|p| p.name.clone()),
-            decision,
-            reason,
-            encoder: plan
-                .encoder
-                .map(|encoder| encoder.ffmpeg_encoder_name().to_string()),
-            backend: plan.backend.map(|backend| backend.as_str().to_string()),
-            rate_control: plan.rate_control.as_ref().map(format_rate_control),
-            fallback: plan
-                .fallback
-                .as_ref()
-                .map(|fallback| fallback.reason.clone()),
-            error: None,
-        });
-    }
-
-    Ok(items)
+    let set = alchemist::media::plan_preview::preview_paths(
+        db,
+        config_snapshot,
+        hw_info,
+        directories,
+        None,
+    )
+    .await?;
+    Ok(set.items)
 }
 
-fn format_rate_control(rate_control: &alchemist::media::pipeline::RateControl) -> String {
-    match rate_control {
-        alchemist::media::pipeline::RateControl::Crf { value } => format!("crf:{value}"),
-        alchemist::media::pipeline::RateControl::Cq { value } => format!("cq:{value}"),
-        alchemist::media::pipeline::RateControl::QsvQuality { value } => {
-            format!("qsv_quality:{value}")
-        }
-        alchemist::media::pipeline::RateControl::Bitrate { kbps } => format!("bitrate:{kbps}k"),
-    }
-}
-
-fn print_cli_plan(items: &[CliPlanItem]) {
+fn print_cli_plan(items: &[PlanPreview]) {
     for item in items {
         println!("{}", item.input_path);
         println!("  decision: {} — {}", item.decision, item.reason);
@@ -1489,8 +1320,19 @@ fn print_cli_plan(items: &[CliPlanItem]) {
         if let Some(error) = &item.error {
             println!("  error:    {}", error);
         }
+        for track in &item.audio_tracks {
+            println!("  audio {}:  {}", track.index, describe_track(track));
+        }
+        for track in &item.subtitle_tracks {
+            println!("  subs {}:   {}", track.index, describe_track(track));
+        }
         println!();
     }
+}
+
+fn describe_track(track: &alchemist::media::plan_preview::TrackPreview) -> String {
+    let language = track.language.as_deref().unwrap_or("und");
+    format!("{} ({}) -> {}", track.codec, language, track.action)
 }
 
 /// A writer that runs every formatted log record through `redact_secrets`
@@ -1543,12 +1385,30 @@ where
     }
 }
 
+/// Whether terminal logs must go to stderr because stdout carries machine
+/// output: JSON-RPC for `--mcp` (the MCP stdio transport allows nothing else on
+/// stdout) and the JSON document of `plan --json`.
+fn terminal_logs_to_stderr(args: &Args) -> bool {
+    args.mcp || matches!(args.command, Some(Commands::Plan { json: true, .. }))
+}
+
+fn terminal_log_writer(to_stderr: bool) -> tracing_subscriber::fmt::writer::BoxMakeWriter {
+    if to_stderr {
+        tracing_subscriber::fmt::writer::BoxMakeWriter::new(std::io::stderr)
+    } else {
+        tracing_subscriber::fmt::writer::BoxMakeWriter::new(std::io::stdout)
+    }
+}
+
 /// Initialise logging. Returns a `WorkerGuard` that must be kept alive for the
 /// duration of the program — dropping it flushes the non-blocking file writer.
 /// `None` is returned only when the log directory could not be created, in which
 /// case logging still works on stdout.
 #[must_use]
-fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+fn init_logging(
+    debug_flags: bool,
+    logs_to_stderr: bool,
+) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
@@ -1588,7 +1448,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
             registry
                 .with(
                     tracing_subscriber::fmt::layer()
-                        .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                        .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                            logs_to_stderr,
+                        )))
                         .with_target(true)
                         .with_thread_ids(debug_flags)
                         .with_thread_names(debug_flags)
@@ -1605,7 +1467,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
                 registry
                     .with(
                         tracing_subscriber::fmt::layer()
-                            .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                            .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                                logs_to_stderr,
+                            )))
                             .with_target(true)
                             .with_thread_ids(true)
                             .with_thread_names(true)
@@ -1616,7 +1480,9 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
                 registry
                     .with(
                         tracing_subscriber::fmt::layer()
-                            .with_writer(RedactingMakeWriter::new(std::io::stdout))
+                            .with_writer(RedactingMakeWriter::new(terminal_log_writer(
+                                logs_to_stderr,
+                            )))
                             .without_time()
                             .with_target(false)
                             .compact(),
@@ -1633,6 +1499,27 @@ fn init_logging(debug_flags: bool) -> Option<tracing_appender::non_blocking::Wor
 mod logging_tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn machine_output_modes_log_to_stderr() {
+        let parse = |argv: &[&str]| {
+            Args::try_parse_from(argv)
+                .unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"))
+        };
+        assert!(terminal_logs_to_stderr(&parse(&["alchemist", "--mcp"])));
+        assert!(terminal_logs_to_stderr(&parse(&[
+            "alchemist",
+            "plan",
+            "--json",
+            "/tmp/media"
+        ])));
+        assert!(!terminal_logs_to_stderr(&parse(&[
+            "alchemist",
+            "plan",
+            "/tmp/media"
+        ])));
+        assert!(!terminal_logs_to_stderr(&parse(&["alchemist"])));
+    }
 
     #[test]
     fn debug_flags_arg_parses() {

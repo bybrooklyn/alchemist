@@ -24,6 +24,20 @@ pub struct Config {
     pub system: SystemConfig,
     #[serde(default)]
     pub integrations: IntegrationsConfig,
+    #[serde(default)]
+    pub mcp: McpConfig,
+}
+
+/// The Model Context Protocol endpoint (`POST /api/mcp`) the server offers to
+/// AI agents. Reading is always available to API tokens; changing anything is
+/// opt-in.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
+pub struct McpConfig {
+    /// Offer tools that change state (queue files, cancel or retry jobs,
+    /// pause/resume the engine, start a scan, change transcode settings) to
+    /// full-access API tokens. Off by default: agents can only read.
+    #[serde(default)]
+    pub allow_writes: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
@@ -1104,6 +1118,7 @@ impl Default for Config {
                 log_format: LogFormat::default(),
             },
             integrations: IntegrationsConfig::default(),
+            mcp: McpConfig::default(),
         }
     }
 }
