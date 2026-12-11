@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Rust dependencies updated within their semver ranges (204 crates). This
+  includes rustls 0.23.48, which fixes four advisories: TLS master secrets and
+  resumption PSKs exposed by `Debug` formatting, unbounded Brotli certificate
+  decompression, a poisoned key-exchange record from an unauthenticated
+  ServerHello, and ECH-rejection data exposure.
+
 ### Fixed (analysis)
 
 - Files whose video stream ends well before the container (truncated video,
