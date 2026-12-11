@@ -235,7 +235,8 @@ impl Db {
             device_exclusion,
         );
 
-        let job = sqlx::query_as::<_, Job>(&sql)
+        // Audited: `device_exclusion` is built only from fixed literals.
+        let job = sqlx::query_as::<_, Job>(sqlx::AssertSqlSafe(sql))
             .fetch_optional(&self.pool)
             .await?;
 
@@ -1198,11 +1199,21 @@ impl Db {
         Ok(session)
     }
 
+    /// Deletes a job's resume session and its segment rows. The segment rows
+    /// reference the job, not the session, so deleting only the session left
+    /// them behind; a later session for the same job then picked them up and
+    /// joined segments that no longer existed.
     pub async fn delete_resume_session(&self, job_id: i64) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM job_resume_segments WHERE job_id = ?")
+            .bind(job_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM job_resume_sessions WHERE job_id = ?")
             .bind(job_id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -2665,6 +2676,68 @@ mod tests {
             after.is_empty(),
             "restart/reanalyze left stale failure explanations: {after:?}"
         );
+
+        drop(db);
+        let _ = std::fs::remove_file(db_path);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn deleting_a_resume_session_deletes_its_segment_rows()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let mut db_path = std::env::temp_dir();
+        db_path.push(format!(
+            "alchemist_resume_rows_{}.db",
+            rand::random::<u64>()
+        ));
+        let db = Db::new(db_path.to_string_lossy().as_ref()).await?;
+        let mut job_ids = Vec::new();
+        for name in ["resume-purged.mkv", "resume-kept.mkv"] {
+            let _ = db
+                .enqueue_job(
+                    Path::new(name),
+                    Path::new(&format!("out-{name}")),
+                    SystemTime::UNIX_EPOCH,
+                )
+                .await?;
+            let job = db
+                .get_job_by_input_path(name)
+                .await?
+                .ok_or_else(|| std::io::Error::other("missing job"))?;
+            db.upsert_resume_session(&UpsertJobResumeSessionInput {
+                job_id: job.id,
+                strategy: "segment_v1".to_string(),
+                plan_hash: "plan".to_string(),
+                mtime_hash: "mtime".to_string(),
+                temp_dir: format!("/tmp/alchemist-resume-{}", job.id),
+                concat_manifest_path: "concat.txt".to_string(),
+                segment_length_secs: 600,
+                status: "active".to_string(),
+            })
+            .await?;
+            for segment_index in 0..3 {
+                db.upsert_resume_segment(&UpsertJobResumeSegmentInput {
+                    job_id: job.id,
+                    segment_index,
+                    start_secs: segment_index as f64 * 600.0,
+                    duration_secs: 600.0,
+                    temp_path: format!("segment-{segment_index}.mkv"),
+                    status: "completed".to_string(),
+                    attempt_count: 1,
+                })
+                .await?;
+            }
+            job_ids.push(job.id);
+        }
+
+        db.delete_resume_session(job_ids[0]).await?;
+
+        assert!(db.get_resume_session(job_ids[0]).await?.is_none());
+        assert!(db.list_resume_segments(job_ids[0]).await?.is_empty());
+        assert_eq!(db.completed_resume_duration_secs(job_ids[0]).await?, 0.0);
+        // Other jobs keep theirs.
+        assert!(db.get_resume_session(job_ids[1]).await?.is_some());
+        assert_eq!(db.list_resume_segments(job_ids[1]).await?.len(), 3);
 
         drop(db);
         let _ = std::fs::remove_file(db_path);

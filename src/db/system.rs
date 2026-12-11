@@ -226,13 +226,14 @@ impl Db {
         Ok(session)
     }
 
-    pub async fn delete_session(&self, token: &str) -> Result<()> {
+    /// Delete a session. Returns whether a session was deleted.
+    pub async fn delete_session(&self, token: &str) -> Result<bool> {
         let token_hash = hash_session_token(token);
-        sqlx::query("DELETE FROM sessions WHERE token = ?")
+        let result = sqlx::query("DELETE FROM sessions WHERE token = ?")
             .bind(&token_hash)
             .execute(&self.pool)
             .await?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 
     pub async fn list_api_tokens(&self) -> Result<Vec<ApiToken>> {
@@ -302,6 +303,16 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row)
+    }
+
+    /// Whether the API token with this id exists and has not been revoked.
+    pub async fn api_token_is_active(&self, id: i64) -> Result<bool> {
+        let row: Option<(i64,)> =
+            sqlx::query_as("SELECT id FROM api_tokens WHERE id = ? AND revoked_at IS NULL")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.is_some())
     }
 
     pub async fn update_api_token_last_used(&self, id: i64) -> Result<()> {
@@ -443,10 +454,10 @@ impl Db {
         Ok(())
     }
     pub async fn create_online_backup(&self, path: &std::path::Path) -> Result<()> {
-        // Escape single quotes by doubling so paths containing ' don't break
-        // (or allow injection into) the SQL string literal.
-        let path_str = path.to_string_lossy().replace('\'', "''");
-        sqlx::query(&format!("VACUUM INTO '{}'", path_str))
+        // VACUUM INTO takes an expression, so the path is a bound parameter
+        // rather than text spliced into the statement.
+        sqlx::query("VACUUM INTO ?")
+            .bind(path.to_string_lossy().into_owned())
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -474,6 +485,32 @@ mod tests {
 
         assert_eq!(db.prune_logs_to_row_cap(1).await?, 1);
         assert_eq!(db.get_logs(100, 0).await?.len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn online_backup_handles_quotes_in_the_path()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let token: u64 = rand::random();
+        let dir = std::env::temp_dir().join(format!("alchemist backup's {token}"));
+        std::fs::create_dir_all(&dir)?;
+        let db = Db::new(dir.join("live.db").to_string_lossy().as_ref()).await?;
+        let _ = db
+            .enqueue_job(
+                Path::new("movie.mkv"),
+                Path::new("movie-alchemist.mkv"),
+                SystemTime::UNIX_EPOCH,
+            )
+            .await?;
+
+        let backup_path = dir.join("it's a backup.db");
+        db.create_online_backup(&backup_path).await?;
+
+        let backup = Db::new(backup_path.to_string_lossy().as_ref()).await?;
+        assert!(backup.get_job_by_input_path("movie.mkv").await?.is_some());
+        drop(backup);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 

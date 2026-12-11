@@ -27,6 +27,13 @@ const qualityOptions: Array<{ value: SetupSettings["transcode"]["quality_profile
     { value: "quality", label: "Quality", description: "Takes longer per file to keep more detail." },
 ];
 
+const SUBTITLE_MODE_HELP: Record<SetupSettings["transcode"]["subtitle_mode"], string> = {
+    copy: "Every subtitle track is kept in the new file.",
+    burn: "One text subtitle track is drawn onto the video. Files without one are skipped.",
+    extract: "Text tracks are saved as separate files. Image tracks (DVD, PGS) stay inside the video file.",
+    none: "Every subtitle track is removed.",
+};
+
 export default function ProcessingStep({ transcode, files, quality, onTranscodeChange, onFilesChange, onQualityChange }: ProcessingStepProps) {
     const updateTranscode = (patch: Partial<SetupSettings["transcode"]>) => onTranscodeChange({ ...transcode, ...patch });
     const updateFiles = (patch: Partial<SetupSettings["files"]>) => onFilesChange({ ...files, ...patch });
@@ -117,7 +124,7 @@ export default function ProcessingStep({ transcode, files, quality, onTranscodeC
                     <LabeledInput label="Output extension" value={files.output_extension} onChange={(output_extension) => updateFiles({ output_extension })} placeholder="mkv" />
                     <LabeledInput label="Output suffix" value={files.output_suffix} onChange={(output_suffix) => updateFiles({ output_suffix })} placeholder="-alchemist" />
                     <LabeledSelect label="If the output already exists" value={files.replace_strategy} onChange={(replace_strategy) => updateFiles({ replace_strategy })} options={[{ value: "keep", label: "Keep existing output" }, { value: "replace", label: "Replace existing output" }]} />
-                    <LabeledSelect label="Subtitles" value={transcode.subtitle_mode} onChange={(subtitle_mode) => updateTranscode({ subtitle_mode: subtitle_mode as SetupSettings["transcode"]["subtitle_mode"] })} options={[{ value: "copy", label: "Copy subtitles" }, { value: "burn", label: "Burn one subtitle track" }, { value: "extract", label: "Extract to sidecar" }, { value: "none", label: "Drop subtitles" }]} />
+                    <LabeledSelect label="Subtitles" value={transcode.subtitle_mode} onChange={(subtitle_mode) => updateTranscode({ subtitle_mode: subtitle_mode as SetupSettings["transcode"]["subtitle_mode"] })} options={[{ value: "copy", label: "Copy subtitles" }, { value: "burn", label: "Burn one subtitle track" }, { value: "extract", label: "Extract to sidecar" }, { value: "none", label: "Drop subtitles" }]} helperText={SUBTITLE_MODE_HELP[transcode.subtitle_mode]} />
                     <div className="lg:col-span-2">
                         <LabeledInput label="Output folder (optional)" value={files.output_root ?? ""} onChange={(output_root) => updateFiles({ output_root: output_root || null })} placeholder="Leave blank to write beside the source" />
                     </div>

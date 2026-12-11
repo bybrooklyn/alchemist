@@ -334,11 +334,14 @@ pub(crate) async fn update_settings_bundle_handler(
     // The bundle GET masks outbound secrets, so a GET → PUT round-trip
     // arrives with sentinels where secrets were. Restore them from the
     // stored config before validating, or the mask would be persisted over
-    // the real secret (SEC-4).
+    // the real secret (SEC-4). A mask whose endpoint changed, or that has
+    // nothing stored behind it, is refused (P2-68).
     let mut payload = payload;
     {
         let stored = state.config.read().await;
-        crate::settings::restore_masked_config_notification_targets(&mut payload, &stored);
+        if let Err(err) = crate::settings::restore_masked_config_secrets(&mut payload, &stored) {
+            return masked_secret_error_response(&err);
+        }
     }
     if let Err(err) = payload.validate() {
         return api_error_response(
@@ -501,12 +504,24 @@ fn config_validation_response(mut config: Config) -> ConfigValidationResponse {
     }
 }
 
+pub(crate) fn masked_secret_error_response(
+    err: &crate::settings::MaskedSecretError,
+) -> axum::response::Response {
+    api_error_response(StatusCode::BAD_REQUEST, err.code(), err.message())
+}
+
 pub(crate) async fn get_settings_config_handler(
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
     let raw_toml = match crate::settings::load_raw_config(state.config_path.as_path()) {
         Ok(raw_toml) => raw_toml,
         Err(err) => return config_read_error_response("load raw config", &err),
+    };
+    // Outbound secrets are write-only here too (P2-69): the editor shows the
+    // sentinel, and the PUT below restores it from the stored config.
+    let raw_toml = match crate::settings::mask_raw_config_secrets(&raw_toml) {
+        Ok(raw_toml) => raw_toml,
+        Err(err) => return config_read_error_response("mask raw config", &err),
     };
     let normalized = state.config.read().await.clone();
     axum::Json(crate::settings::config_response(raw_toml, normalized)).into_response()
@@ -534,7 +549,7 @@ pub(crate) async fn update_settings_config_handler(
     axum::Json(payload): axum::Json<RawConfigPayload>,
 ) -> impl IntoResponse {
     let _config_guard = state.config_update_lock.lock().await;
-    let config = match crate::settings::parse_raw_config(&payload.raw_toml) {
+    let mut config = match crate::settings::deserialize_raw_config(&payload.raw_toml) {
         Ok(config) => config,
         Err(err) => {
             return api_error_response(
@@ -544,6 +559,23 @@ pub(crate) async fn update_settings_config_handler(
             );
         }
     };
+    // The GET shows secrets as the sentinel. Restore them from the stored
+    // config before validating and saving, so the mask is never written
+    // over a real secret (P2-69), and refuse a mask whose endpoint changed
+    // (P2-68).
+    {
+        let stored = state.config.read().await;
+        if let Err(err) = crate::settings::restore_masked_config_secrets(&mut config, &stored) {
+            return masked_secret_error_response(&err);
+        }
+    }
+    if let Err(err) = crate::settings::finish_raw_config(&mut config) {
+        return api_error_response(
+            StatusCode::BAD_REQUEST,
+            "RAW_CONFIG_INVALID",
+            err.to_string(),
+        );
+    }
 
     if let Err(err) = config.validate() {
         return api_error_response(
@@ -599,7 +631,18 @@ pub(crate) async fn update_settings_config_handler(
     refresh_file_watcher(&state).await;
     state.scheduler.trigger();
 
-    axum::Json(crate::settings::config_response(payload.raw_toml, config)).into_response()
+    // Echo the text with secrets masked, like the GET: a secret typed into
+    // the editor is write-only too. The text parsed above, so masking cannot
+    // realistically fail; if it does, the save still stands and the echo is
+    // left empty rather than unmasked (the editor reloads with a GET).
+    let raw_toml = match crate::settings::mask_raw_config_secrets(&payload.raw_toml) {
+        Ok(raw_toml) => raw_toml,
+        Err(err) => {
+            tracing::warn!("Could not mask the saved raw config for the response: {err}");
+            String::new()
+        }
+    };
+    axum::Json(crate::settings::config_response(raw_toml, config)).into_response()
 }
 
 // Notification settings
@@ -947,15 +990,17 @@ pub(crate) async fn test_notification_handler(
     // verbatim — so a masked value here means "use the stored secret".
     // Resolve sentinels against the in-memory config target with the same
     // name and type before validating, or testing a saved target would
-    // always fail (SEC-4). Fresh targets (no stored counterpart) pass
-    // through and validate as before.
+    // always fail (SEC-4). A masked secret is only restored when the
+    // target's endpoint is unchanged, so a caller cannot have the stored
+    // secret sent to an endpoint of its choosing (P2-68). Fresh targets
+    // without masks pass through and validate as before.
     {
         let stored = state.config.read().await;
-        if let Some(prior) = stored.notifications.targets.iter().find(|candidate| {
-            candidate.name == target_config.name
-                && candidate.target_type == target_config.target_type
-        }) {
-            crate::settings::restore_masked_notification_target(&mut target_config, prior);
+        if let Err(err) = crate::settings::restore_notification_target_from(
+            &mut target_config,
+            &stored.notifications.targets,
+        ) {
+            return masked_secret_error_response(&err);
         }
     }
     if let Err(msg) = validate_notification_target(&state, &target_config).await {
@@ -977,9 +1022,20 @@ pub(crate) async fn test_notification_handler(
         Err(e) => api_error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "NOTIFICATION_TEST_FAILED",
-            format!("Test notification failed: {e}"),
+            notification_test_failure_message(&e.to_string()),
         ),
     }
+}
+
+/// The test endpoint's failure message. Senders already strip request URLs
+/// from HTTP errors; redacting as well keeps a token that some other error
+/// text carries (a Telegram bot token in a URL path, a `token=` pair) out of
+/// the response (P2-68).
+pub(crate) fn notification_test_failure_message(error: &str) -> String {
+    format!(
+        "Test notification failed: {}",
+        crate::redact::redact_secrets(error)
+    )
 }
 
 // API token settings
@@ -1053,7 +1109,11 @@ pub(crate) async fn revoke_api_token_handler(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     match state.db.revoke_api_token(id).await {
-        Ok(_) => api_ok_response(),
+        Ok(_) => {
+            // End any event stream the token still has open (P2-64).
+            super::sse::recheck_open_event_streams(&state);
+            api_ok_response()
+        }
         Err(err) if super::is_row_not_found(&err) => api_error_response(
             StatusCode::NOT_FOUND,
             "API_TOKEN_NOT_FOUND",

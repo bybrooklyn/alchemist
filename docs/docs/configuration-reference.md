@@ -49,7 +49,7 @@ manual update guidance instead.
 | `tonemap_algorithm` | string | `"hable"` | HDR tonemapping algorithm |
 | `tonemap_peak` | float | `1000.0` | Tonemap peak luminance target |
 | `tonemap_desat` | float | `0.2` | Tonemap desaturation factor |
-| `subtitle_mode` | string | `"copy"` | Subtitle handling: `copy`, `burn`, `extract`, or `none` |
+| `subtitle_mode` | string | `"copy"` | Subtitle handling: `copy`, `burn`, `extract`, or `none`. `extract` writes text tracks (SRT, ASS, VTT) as sidecar files and keeps image tracks (DVD, PGS) inside the output; an MP4 output that cannot hold them is skipped |
 
 ## `[transcode.stream_rules]`
 
@@ -58,6 +58,8 @@ manual update guidance instead.
 | `strip_audio_by_title` | list | `[]` | Remove audio tracks whose title contains any configured case-insensitive substring |
 | `keep_audio_languages` | list | `[]` | Keep only audio tracks with matching ISO 639-2 language tags; untagged tracks are kept |
 | `keep_only_default_audio` | bool | `false` | Keep only the default audio track after other filters run |
+| `keep_subtitle_languages` | list | `[]` | When subtitles are copied, keep only subtitle tracks with matching ISO 639-2 language tags; untagged tracks are kept. Empty keeps every track |
+| `keep_forced_subtitles` | bool | `true` | With `keep_subtitle_languages` set, also keep forced subtitle tracks whatever their language |
 
 ## `[hardware]`
 
@@ -148,8 +150,14 @@ requires at least one day in every window.
 | `engine_mode` | string | `"balanced"` | Runtime engine mode: `background`, `balanced`, or `throughput` |
 | `start_paused` | bool | `true` | Whether the background processing engine starts paused when the server boots, waiting for an explicit user action before it picks up jobs. Set to `false` to have it start running immediately |
 | `https_only` | bool | `false` | Add HSTS when Alchemist is served behind HTTPS. Do not enable for plain HTTP |
-| `trusted_proxies` | list | `[]` | Explicit reverse proxy IPs whose forwarded headers are trusted. Empty preserves private-range proxy compatibility |
+| `trusted_proxies` | list | `[]` | Reverse proxy IPs (exact addresses, e.g. `"172.18.0.2"`) whose `X-Forwarded-For` / `X-Real-IP` headers are trusted; requests from them are attributed to the client the headers name. Empty: forwarding headers are ignored and the TCP peer is treated as the client. Behind a reverse proxy, list the proxy's IP here: otherwise every client shares the proxy's rate-limit bucket, and the setup page and `/metrics` refuse requests that carry forwarding headers (`403`). A warning naming the proxy's IP is logged once when this happens |
 | `arr_path_translations` | list | `[]` | Optional path prefix mappings for ARR webhook ingestion, each entry `{ from, to }`; longest matching `from` prefix wins |
+
+## `[mcp]`
+
+| Field | Type | Default | Description |
+|------|------|---------|-------------|
+| `allow_writes` | bool | `false` | Offer MCP tools that change state (queue files, cancel or retry jobs, engine control, scans, transcode settings) to full-access API tokens. See [MCP Server](/docs/mcp) |
 
 ## Example
 

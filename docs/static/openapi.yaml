@@ -583,6 +583,41 @@ paths:
           description: Log file (text/plain attachment)
         default:
           $ref: "#/components/responses/Problem"
+  /api/v1/mcp:
+    post:
+      summary: Model Context Protocol (JSON-RPC 2.0, Streamable HTTP with JSON responses)
+      description: >-
+        MCP endpoint for AI agents. Needs an API token in the Authorization
+        header (the session cookie is refused). Read-only tokens get the read
+        tools their REST rules allow; tools that change state need a
+        full-access token and `[mcp] allow_writes = true`. See /docs/mcp.
+      security:
+        - bearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: One JSON-RPC 2.0 message (batches are refused).
+      responses:
+        "200":
+          description: JSON-RPC response
+          content:
+            application/json:
+              schema:
+                type: object
+        "202":
+          description: Notification accepted; no body
+        default:
+          $ref: "#/components/responses/Problem"
+    get:
+      summary: Not offered (no server-to-client event stream)
+      security:
+        - bearerToken: []
+      responses:
+        "405":
+          description: Method not allowed
   /api/v1/processor/status:
     get:
       summary: Get processor status

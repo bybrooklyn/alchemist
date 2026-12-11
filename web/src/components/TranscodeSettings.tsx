@@ -24,6 +24,8 @@ interface TranscodeSettingsPayload {
         strip_audio_by_title: string[];
         keep_audio_languages: string[];
         keep_only_default_audio: boolean;
+        keep_subtitle_languages: string[];
+        keep_forced_subtitles: boolean;
     };
 }
 
@@ -93,6 +95,8 @@ const defaultStreamRules: TranscodeSettingsPayload["stream_rules"] = {
     strip_audio_by_title: [],
     keep_audio_languages: [],
     keep_only_default_audio: false,
+    keep_subtitle_languages: [],
+    keep_forced_subtitles: true,
 };
 
 const commentaryShortcutKeywords = ["commentary", "director"];
@@ -156,7 +160,7 @@ export default function TranscodeSettings() {
             const data = await apiJson<TranscodeSettingsPayload>("/api/settings/transcode");
             setSettings({
                 ...data,
-                stream_rules: data.stream_rules ?? defaultStreamRules,
+                stream_rules: { ...defaultStreamRules, ...data.stream_rules },
             });
             setError("");
         } catch (err) {
@@ -273,10 +277,44 @@ export default function TranscodeSettings() {
                     </select>
                     {settings.subtitle_mode === "extract" && (
                         <p className="text-[13px] leading-relaxed text-helios-slate">
-                            Text subtitles (SRT, ASS, VTT) are saved as separate files. Image subtitles (PGS, DVD) can't be extracted and are dropped.
+                            Text subtitles (SRT, ASS, VTT) are saved as separate files. Image subtitles (PGS, DVD) can't become text, so they stay inside the video file. MP4 files can't hold them, so those files are skipped.
                         </p>
                     )}
                 </div>
+
+                {settings.subtitle_mode === "copy" && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="transcode-keep-subtitle-languages" className="block text-sm text-helios-slate">
+                            Keep only these subtitle languages
+                        </label>
+                        <CommaSeparatedInput
+                            id="transcode-keep-subtitle-languages"
+                            value={settings.stream_rules.keep_subtitle_languages}
+                            onChange={(val) =>
+                                updateStreamRules({
+                                    keep_subtitle_languages: val,
+                                })
+                            }
+                            placeholder="eng, jpn"
+                        />
+                        <p className="text-[13px] text-helios-slate">
+                            Language codes. Untagged tracks are always kept. Leave blank to keep every language.
+                        </p>
+                    </div>
+                )}
+
+                {settings.subtitle_mode === "copy" && settings.stream_rules.keep_subtitle_languages.length > 0 && (
+                    <ToggleRow
+                        title="Always keep forced subtitles"
+                        body="Forced tracks translate signs and foreign-language lines. Keep them even when their language isn't listed."
+                        checked={settings.stream_rules.keep_forced_subtitles}
+                        onChange={(checked) =>
+                            updateStreamRules({
+                                keep_forced_subtitles: checked,
+                            })
+                        }
+                    />
+                )}
 
                 <div className="divide-y divide-helios-line/80">
                     <ToggleRow

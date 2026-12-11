@@ -105,8 +105,8 @@ pub(crate) async fn system_resources_handler(State(state): State<Arc<AppState>>)
             let mut sys = state.sys.blocking_lock();
             sys.refresh_all();
 
-            let cpu_percent = sys.cpus().iter().map(|c| c.cpu_usage()).sum::<f32>()
-                / sys.cpus().len().max(1) as f32;
+            let cpu_percent =
+                sys.cpus().iter().map(|c| c.usage()).sum::<f32>() / sys.cpus().len().max(1) as f32;
             let cpu_count = sys.cpus().len();
             let memory_used_mb = sys.used_memory() / 1024 / 1024;
             let memory_total_mb = sys.total_memory() / 1024 / 1024;
@@ -808,15 +808,12 @@ pub(crate) async fn get_system_info_handler(
 ) -> impl IntoResponse {
     let version = crate::version::current().to_string();
     let os_version = sysinfo::System::long_os_version()
-        .or_else(sysinfo::System::name)
-        .map(|name| {
-            if let Some(ver) = sysinfo::System::os_version() {
-                format!("{} {}", name, ver)
-            } else {
-                name
-            }
+        .or_else(|_| sysinfo::System::name())
+        .map(|name| match sysinfo::System::os_version() {
+            Ok(ver) => format!("{} {}", name, ver),
+            Err(_) => name,
         })
-        .unwrap_or_else(|| std::env::consts::OS.to_string());
+        .unwrap_or_else(|_| std::env::consts::OS.to_string());
     let os_version = format!("{} {}", os_version, std::env::consts::ARCH);
 
     let is_docker = std::path::Path::new("/.dockerenv").exists()
@@ -877,17 +874,60 @@ pub(crate) async fn check_system_update_handler(State(state): State<Arc<AppState
     }
 }
 
+/// Clears `update_install_in_progress` when dropped, so every early return
+/// releases the single-install lock. The success path leaks it on purpose
+/// because the process is about to exit.
+pub(crate) struct InstallGuard(pub(crate) Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Keeps new jobs from starting while a self-update backs up, downloads and
+/// hands off to the helper. When dropped without [`Self::release_for_exit`]
+/// (any error return, a panic, a cancelled task) it puts the engine back the
+/// way it was: a manual pause that the update added is lifted, and a pause
+/// the user had set stays. Pausing directly, rather than draining, leaves
+/// the run loop nothing to convert behind the update's back (P2-71).
+pub(crate) struct EngineUpdateHold {
+    agent: Arc<crate::Agent>,
+    was_paused: bool,
+    armed: bool,
+}
+
+impl EngineUpdateHold {
+    pub(crate) fn engage(agent: Arc<crate::Agent>) -> Self {
+        let was_paused = agent.is_manual_paused();
+        agent.pause();
+        Self {
+            agent,
+            was_paused,
+            armed: true,
+        }
+    }
+
+    /// The helper has taken over and the process is about to exit: leave
+    /// the engine held.
+    fn release_for_exit(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for EngineUpdateHold {
+    fn drop(&mut self) {
+        if self.armed && !self.was_paused {
+            self.agent.resume();
+            info!("Update did not complete; engine resumed.");
+        }
+    }
+}
+
 pub(crate) async fn install_system_update_handler(State(state): State<Arc<AppState>>) -> Response {
     // Reject concurrent installs. The atomic is cleared via the RAII guard on
     // every early-return path; the success path leaks the guard intentionally
     // because the process is about to exit anyway.
-    struct InstallGuard(Arc<std::sync::atomic::AtomicBool>);
-    impl Drop for InstallGuard {
-        fn drop(&mut self) {
-            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
     if state
         .update_install_in_progress
         .compare_exchange(
@@ -970,7 +1010,7 @@ pub(crate) async fn install_system_update_handler(State(state): State<Arc<AppSta
     };
 
     // Fail fast on insufficient disk space or an unwritable install directory,
-    // before we drain jobs, take a backup, or download anything.
+    // before we hold the engine, take a backup, or download anything.
     if let Err(err) = crate::update::preflight_update_environment(asset.size) {
         return api_error_response(
             StatusCode::INSUFFICIENT_STORAGE,
@@ -979,8 +1019,51 @@ pub(crate) async fn install_system_update_handler(State(state): State<Arc<AppSta
         );
     }
 
-    state.agent.drain();
-    let backup_path = match create_update_backup(&state, &version).await {
+    // Backup, download and hand-off run in their own task, so a client that
+    // gives up (a browser timeout, a closed tab) cannot cancel the install
+    // halfway; the engine hold inside restores the engine if it fails.
+    let backup_dir = crate::runtime::temp_dir().join("updates");
+    let install = tokio::spawn(apply_update_install(
+        state,
+        install_guard,
+        status,
+        asset,
+        version,
+        backup_dir,
+        |asset, version| async move { crate::update::stage_update_asset(&asset, &version).await },
+    ));
+    match install.await {
+        Ok(response) => response,
+        Err(err) => {
+            error!("Update install task failed: {err}");
+            api_error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "UPDATE_INSTALL_FAILED",
+                "The update install stopped unexpectedly; see the server log.",
+            )
+        }
+    }
+}
+
+/// Back up, stage and hand off a verified update with the engine held. Any
+/// failure returns the error response and, through [`EngineUpdateHold`],
+/// leaves the engine in the state it was in before. `stage` downloads and
+/// verifies the asset (`crate::update::stage_update_asset` in production).
+pub(crate) async fn apply_update_install<Stage, StageFut>(
+    state: Arc<AppState>,
+    install_guard: InstallGuard,
+    status: crate::update::UpdateStatus,
+    asset: crate::update::UpdateAssetStatus,
+    version: String,
+    backup_dir: std::path::PathBuf,
+    stage: Stage,
+) -> Response
+where
+    Stage: FnOnce(crate::update::UpdateAssetStatus, String) -> StageFut,
+    StageFut: std::future::Future<Output = anyhow::Result<crate::update::StagedUpdate>>,
+{
+    let engine_hold = EngineUpdateHold::engage(state.agent.clone());
+    let backup_path = match create_update_backup(&state, &version, &backup_dir).await {
         Ok(path) => path,
         Err(err) => {
             return api_error_response(
@@ -990,7 +1073,7 @@ pub(crate) async fn install_system_update_handler(State(state): State<Arc<AppSta
             );
         }
     };
-    let staged = match crate::update::stage_update_asset(&asset, &version).await {
+    let staged = match stage(asset, version).await {
         Ok(staged) => staged,
         Err(err) => {
             return api_error_response(
@@ -1010,6 +1093,7 @@ pub(crate) async fn install_system_update_handler(State(state): State<Arc<AppSta
             );
         }
     };
+    engine_hold.release_for_exit();
 
     info!(
         version = %staged.version,
@@ -1073,10 +1157,9 @@ const PRE_UPDATE_BACKUP_RETENTION: usize = 5;
 async fn create_update_backup(
     state: &AppState,
     version: &str,
+    backup_dir: &std::path::Path,
 ) -> anyhow::Result<std::path::PathBuf> {
-    let mut backup_dir = crate::runtime::temp_dir();
-    backup_dir.push("updates");
-    tokio::fs::create_dir_all(&backup_dir).await?;
+    tokio::fs::create_dir_all(backup_dir).await?;
     let safe_version = version
         .chars()
         .map(|ch| {
@@ -1097,8 +1180,9 @@ async fn create_update_backup(
     state.db.create_online_backup(&backup_path).await?;
 
     // Config snapshot alongside the DB so a rollback can restore both. Best
-    // effort: a missing/unreadable config must not block the update.
-    let config_path = crate::runtime::config_path();
+    // effort: a missing/unreadable config must not block the update. This is
+    // the config file the server runs with (`runtime::config_path()`).
+    let config_path = state.config_path.clone();
     if tokio::fs::try_exists(&config_path).await.unwrap_or(false) {
         let config_backup = backup_dir.join(format!("{stem}.config.toml"));
         if let Err(err) = tokio::fs::copy(&config_path, &config_backup).await {
@@ -1111,7 +1195,7 @@ async fn create_update_backup(
     }
 
     // Prune old pre-update backups so the directory does not grow unbounded.
-    if let Err(err) = prune_pre_update_backups(&backup_dir, PRE_UPDATE_BACKUP_RETENTION).await {
+    if let Err(err) = prune_pre_update_backups(backup_dir, PRE_UPDATE_BACKUP_RETENTION).await {
         tracing::warn!("Failed to prune old pre-update backups (continuing): {err}");
     }
 

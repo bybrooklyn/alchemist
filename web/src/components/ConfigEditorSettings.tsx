@@ -103,10 +103,17 @@ export default function ConfigEditorSettings() {
     return (
         <div className="space-y-4" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <p className="text-[13px] text-helios-slate">
-                    The raw config file. Source: <span className="font-mono text-helios-ink">{sourceOfTruth}</span>
-                    {" · "}Sync: <span className="font-mono text-helios-ink">{projectionStatus}</span>
-                </p>
+                <div className="space-y-1 text-[13px] text-helios-slate">
+                    <p>
+                        The raw config file. Source: <span className="font-mono text-helios-ink">{sourceOfTruth}</span>
+                        {" · "}Sync: <span className="font-mono text-helios-ink">{projectionStatus}</span>
+                    </p>
+                    <p>
+                        Saved secrets (tokens, passwords, webhook URLs, API keys) show as{" "}
+                        <span className="font-mono text-helios-ink">********</span> and are kept when saved
+                        unchanged. Re-enter a secret when you change the URL or host it is sent to.
+                    </p>
+                </div>
                 <button
                     type="button"
                     onClick={() => void fetchConfig()}

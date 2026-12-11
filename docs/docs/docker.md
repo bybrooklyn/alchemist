@@ -99,6 +99,15 @@ non-private source IP, so the gate rejects them. Two fixes:
 - Set `ALCHEMIST_SETUP_TOKEN=<secret>` and open
   `http://host:3000/setup?token=<secret>`.
 
+Setup through a reverse proxy (Traefik, Caddy, nginx) is refused
+too unless the proxy's IP is listed in `[system] trusted_proxies`:
+the request carries forwarding headers, and without the listing
+Alchemist cannot tell who the real client is. List the proxy
+(e.g. `trusted_proxies = ["172.18.0.2"]`) and restart, use
+`ALCHEMIST_SETUP_TOKEN`, or open setup directly on the LAN
+address. Listing the proxy also gives each client behind it its
+own login rate limit instead of one shared bucket.
+
 ## Health check
 
 The image ships a `HEALTHCHECK` against `/api/health`, so

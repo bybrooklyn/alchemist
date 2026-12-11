@@ -8,7 +8,7 @@ exclude = ["whytho"]
 name = "alchemist"
 version = "0.3.5"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100.1"
 license = "AGPL-3.0-or-later"
 build = "build.rs"
 
@@ -29,26 +29,26 @@ clap = { version = "4.6", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tracing-appender = "0.2"
-walkdir = "2"
+walkdir = "3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "macros", "chrono", "migrate"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "chrono", "migrate"] }
 chrono = { version = "0.4", features = ["serde"] }
 num_cpus = "1.17"
 inquire = { version = "0.9" }
 futures = { version = "0.3" }
-toml = "1.1"
+toml = { version = "1.1", features = ["preserve_order"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 rayon = "1.12"
 thiserror = "2.0.19"
-notify = { version = "8" }
+notify = { version = "9" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 rust-embed = { version = "8", features = ["axum"] }
 mime_guess = "2.0"
-argon2 = "0.5.3"
+argon2 = "0.6"
 rand = "0.10"
-sysinfo = "0.38"
+sysinfo = "0.40"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 base64 = "0.23"
@@ -61,7 +61,7 @@ prometheus = "0.14"
 strum = { version = "0.28", features = ["derive"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-dirs = "6"
+dirs = "7"
 
 [dev-dependencies]
 http-body-util = "0.1"

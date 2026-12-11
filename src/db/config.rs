@@ -83,7 +83,9 @@ impl Db {
             recursive_expr, profile_expr, enabled_filter
         );
 
-        let dirs = sqlx::query_as::<_, WatchDir>(&query)
+        // Audited: every interpolated fragment above is a fixed literal chosen
+        // by schema introspection; no caller data reaches the SQL text.
+        let dirs = sqlx::query_as::<_, WatchDir>(sqlx::AssertSqlSafe(query))
             .fetch_all(&self.pool)
             .await?;
         Ok(dirs)

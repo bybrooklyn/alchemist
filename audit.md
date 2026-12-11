@@ -1,7 +1,24 @@
 # Audit Findings
 
-Last updated: 2026-09-28
+Last updated: 2026-12-10
 
+> 2026-12-10, separately: P2-72 (`video_ends_early` false positives from subtitle tracks), found while testing the extract-mode subtitle fix.
+>
+> 2026-12-10 round: focused networking sweep covering inbound HTTP (`server/mod.rs`,
+> `auth.rs`, `middleware.rs`, `sse.rs`, `webhooks.rs`, `metrics.rs`, `wizard.rs`, the
+> settings/test-notification handlers), outbound HTTP (`notifications.rs`,
+> `integrations.rs`, `update.rs`) and the frontend clients (`web/src/lib/api.ts`, the
+> EventSource consumers). 13 new findings: eight P2 (P2-64..71), two RG (RG-24, RG-25),
+> two TD (TD-27, TD-28) and one UX (UX-18). Dropped nine candidates that did not verify
+> or did not reproduce: a `config_updated` SSE key leak (`ConfigEvent` is never emitted),
+> the 120 s update-download timeout (archives are about 8 MB), the `per_page=50` stable
+> lookup (the latest stable is at position 22), a login dummy-hash timing oracle (the
+> hash parses; both verifications take 13 ms), HTTP/1.1 six-connection SSE exhaustion
+> (needs six SSE tabs), the setup-complete race (those callers already have setup
+> trust), Arr season-pack payload coverage (can't be checked offline), IPv6
+> rate-limiter map growth (hardening only), and `/metrics` refusing Tailscale CGNAT
+> addresses (by design).
+>
 > 2026-09-28 round: focused sweep of file detection (`media/scanner.rs`,
 > `system/watcher.rs`), probing (`media/analyzer.rs`, `db/probe_cache.rs`,
 > probe failure paths), and the jobs screen (frontend `jobs/` + `server/jobs.rs`).
@@ -1928,6 +1945,361 @@ distinct non-UTF-8 paths could theoretically share a cache entry.)
 
 ---
 
+### [P2-64] Revoked API tokens and logged-out sessions keep their live event stream
+
+**Status: RESOLVED (2026-12-10).** `auth_middleware` adds an `AuthCredential`
+extension (session token or API token id) next to PR #22's `AuthPrincipal`, which
+is unchanged. `sse_handler` wraps the stream in `take_until(credential_ended(..))`:
+the credential is re-checked every 30 s (`CREDENTIAL_RECHECK_INTERVAL`; one indexed
+query per stream per interval, none per event) and at once when
+`AppState::credential_changes` (a `watch` channel) moves. `logout_handler` bumps it
+only when a session row was actually deleted (`delete_session` now returns whether
+it did), and `revoke_api_token_handler` on success. A failed check is retried;
+three in a row end the stream. Tests: `revoking_a_token_ends_its_open_event_stream`,
+`logging_out_ends_only_that_sessions_event_stream` (another session's stream stays
+open), `credential_watch_ends_once_the_session_is_gone` (periodic path, stays
+pending across several checks first),
+`credential_watch_survives_one_failed_check_but_not_repeated_ones`.
+
+**Files:**
+- `src/server/sse.rs:207–248` — `sse_handler` returns an endless `Sse` stream with a 15 s keep-alive and never checks the credential again.
+- `src/server/middleware.rs:190–264` — `auth_middleware` validates the session or API token once, when the request starts.
+- `src/db/system.rs:315–330` — `revoke_api_token` only sets `revoked_at`. `src/server/auth.rs:115–136`: `logout_handler` only deletes the session row.
+
+**Severity:** P2
+
+**Validation:** Code inspection. Nothing in `src/` closes an open SSE stream or checks its credential again. `sse_connections` is only a counter, and neither revoke nor logout touches the event channels.
+
+**Problem:**
+
+`/api/events` is the only long-lived authenticated route. Read-only and `jellyfin` tokens may open it (`middleware.rs:316`, `:359`), and the Jellyfin plugin keeps it open permanently by design. Authentication happens only at connect. When an operator revokes a leaked token, or a user logs out or their session expires, an already-open stream keeps delivering every `log`, `status`, `decision`, `progress` and `disk_space_low` event for as long as the TCP connection lives. That includes file paths and ffmpeg diagnostics. The 15 s keep-alive comment stops an idle proxy from ever timing the stream out. Revocation, the control an operator reaches for after a leak, has no effect on the client most likely to be holding the stream.
+
+Scenario: a read-only dashboard token leaks. The holder runs `curl -N -H 'Authorization: Bearer …' http://host:3000/api/v1/events`. The operator revokes the token under Settings → API tokens, and the curl keeps receiving events indefinitely.
+
+**Fix:**
+
+1. In `auth_middleware`, record what authenticated the request as a request extension, e.g. `AuthPrincipal::Session { token_hash }` or `AuthPrincipal::ApiToken { id }`.
+2. In `sse_handler`, take `Extension<AuthPrincipal>` and end the stream when the credential stops being valid. Wrap it with `futures::StreamExt::take_until(revoked)`, where `revoked` is a future that loops on a 30 s `tokio::time::interval`, re-checks the session row or `revoked_at IS NULL`, and resolves on the first failure.
+3. Optionally have `revoke_api_token_handler` and `logout_handler` publish on a small `tokio::sync::broadcast` channel, so that matching streams end immediately rather than within the check interval.
+4. Test in `src/server/tests.rs`: open `/api/events` with a read-only token, revoke the token, and assert the body stream ends within the check interval.
+
+---
+
+### [P2-65] Behind HAProxy, the client IP comes from an attacker-supplied `X-Forwarded-For` line
+
+**Status: RESOLVED (2026-12-10).** `resolved_client_ip` walks every `X-Forwarded-For`
+line, last line first, and stops at a line that is not text or a hop that does not
+parse. `X-Real-IP` is used only when exactly one line is present. Unit tests:
+`xff_chain_spans_every_header_line_and_the_last_line_wins`,
+`xff_walk_stops_at_a_header_line_that_is_not_text`,
+`repeated_x_real_ip_lines_are_ignored`.
+
+**Files:**
+- `src/server/middleware.rs:518–531` — `resolved_client_ip` reads `headers.get("X-Forwarded-For")`, which returns only the **first** header line.
+- `src/server/middleware.rs:535–540` — the same applies to `X-Real-IP`.
+- Consumers: `middleware.rs:372` (global rate-limit key), `src/server/auth.rs:32–34` (login rate-limit key), `middleware.rs:155–164` (`/metrics` LAN gate), `middleware.rs:124–149` (setup LAN gate).
+
+**Severity:** P2
+
+**Validation:**
+- **Scratch crate:** it holds a verbatim copy of `resolved_client_ip` and `http 1.4.2`. With two appended XFF lines (`192.168.1.50` from the client, then `203.0.113.9` from the proxy) and the trusted proxy `10.0.0.2` as peer, it resolves to `192.168.1.50` with `is_lan_ip = true`.
+- **`http` crate:** `HeaderMap::get` is documented as "If there are multiple values associated with the key, then the first one is returned".
+- **HAProxy 2.8 docs:** `option forwardfor` in `doc/configuration.txt` says: "this header is always appended at the end of the existing header list, the server must be configured to always use the last occurrence of this header only … it is really possible that the client has already brought one."
+
+**Problem:**
+
+The right-to-left walk added for P2-33 is correct for proxies that merge everything into one comma-separated value, such as nginx's `$proxy_add_x_forwarded_for`. However, it only walks the first `X-Forwarded-For` line. HAProxy's `option forwardfor`, and any proxy that adds its own header line instead of merging, leaves the client's line first and appends the real address as a second line. Repeated header lines form one ordered list (RFC 9110 §5.3). The real client is therefore the rightmost element of the *last* line, which Alchemist never reads.
+
+When HAProxy is listed in `trusted_proxies`, a remote client that sends its own `X-Forwarded-For` header chooses its own identity:
+
+- **Rate limits:** a fresh value per request gives a fresh login bucket per attempt. Neither the login limiter (10 burst, 1 per second, `auth.rs:34`) nor the global limiter ever engages, so password guessing is unlimited.
+- **LAN gates:** `X-Forwarded-For: 192.168.1.50` passes the `/metrics` LAN gate when metrics are enabled, and the setup gate while setup is pending.
+
+Preconditions: a proxy that appends a separate header line, listed in `trusted_proxies`, which is the documented way to run behind a proxy. Same class and severity as P2-33 and RG-10.
+
+**Fix:**
+
+1. Build the chain from every line, not just the first:
+   ```rust
+   let chain: Vec<&str> = headers
+       .get_all("X-Forwarded-For")
+       .iter()
+       .filter_map(|value| value.to_str().ok())
+       .flat_map(|value| value.split(','))
+       .collect();
+   for candidate in chain.iter().rev() {
+       let Ok(ip) = candidate.trim().parse::<IpAddr>() else { break };
+       // unchanged: skip trusted hops, return the first untrusted one
+   }
+   ```
+2. Ignore `X-Real-IP` when more than one line is present (`headers.get_all("X-Real-IP").iter().count() != 1`) and fall back to the peer.
+3. Add a unit test next to `xff_chain_is_walked_right_to_left_ignoring_attacker_injected_hops`. It should `append` two XFF lines (spoofed first, real second) and assert that the real address wins.
+
+---
+
+### [P2-66] Empty `trusted_proxies` is still documented as trusting private-range proxies, but forwarded headers have been ignored since 0.3.5-rc.3 (regression of P2-3 / P2-33)
+
+**Status: RESOLVED (2026-12-10).** Fixes 1–5 applied. The safer code behaviour is
+kept and the config comment, `AppState` comment and configuration reference now say
+that an empty list ignores forwarding headers. The setup and `/metrics` LAN gates
+refuse a request that carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded` from a
+peer that is not a trusted proxy (loopback included while the list is empty), with
+a 403 message that names `trusted_proxies`, `ALCHEMIST_SETUP_TOKEN` and a direct
+connection. A warning naming the peer is logged once per process (flag in
+`AppState`), from the rate-limit middleware as well as the gates. The unreachable
+private-range branch in `is_trusted_peer` is gone. The shared rate-limit bucket is
+not changed in code: separating clients behind an unlisted proxy would mean
+trusting a header any client can forge, so the warning and docs point operators to
+`trusted_proxies`. Tests: `setup_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`logged_in_requests_through_an_unlisted_proxy_still_work`,
+`listed_proxy_forwards_the_real_client_to_the_setup_gate`,
+`ignored_forwarding_headers_are_warned_about_once`.
+
+**Files:**
+- `src/server/middleware.rs:502–504` — `if trusted_proxies.is_empty() { return peer_ip; }`.
+- `src/server/middleware.rs:559–564` — `is_trusted_peer`'s "Legacy: trust all private ranges when no explicit list is configured" branch, which `resolved_client_ip` can no longer reach.
+- `src/server/middleware.rs:290–304` — the "access permitted via forwarded headers" warning fires only when the resolved IP differs from the peer, which never happens with an empty list.
+- `src/config.rs:882–888`, `src/server/mod.rs:196`, `docs/docs/configuration-reference.md:151` — these say "Leave empty to preserve the previous behaviour (trust all RFC-1918 private addresses)", "Empty = trust all private ranges" and "Empty preserves private-range proxy compatibility".
+- `CHANGELOG.md:403–406` — 0.3.5-rc.3 made the resolver ignore forwarded headers unless the peer is a *configured* trusted proxy.
+
+**Severity:** P2
+
+**Validation:** `git log -S'if trusted_proxies.is_empty() {'` points to commit `3f59d977` ("resolve client IP from right of XFF chain"), first tagged `0.3.5-rc.3`. The existing unit test `forwarded_headers_ignored_when_no_trusted_proxies_configured` pins the code behaviour. In the scratch crate, peer `172.18.0.2` with `X-Forwarded-For: 203.0.113.9` and an empty list resolves to `172.18.0.2`, with `is_lan_ip = true`.
+
+**Problem:**
+
+P2-3 was closed on "Empty = previous behavior preserved", meaning private-range proxies are trusted. P2-33 was closed on per-client rate-limit buckets behind a proxy. The 0.3.5-rc.3 hardening reversed the empty-list case but left three docs unchanged: the config comment, the `AppState` comment and the configuration reference. All three still tell operators that a proxy on a private address needs no configuration.
+
+Take an operator who follows them: Alchemist runs in Docker behind a Traefik, nginx or Caddy container on a bridge network, with `trusted_proxies = []`. Every request resolves to the proxy's `172.x` address, with two consequences:
+
+- **Every remote client counts as LAN.** `/metrics` answers the internet when `metrics_enabled` is set. A pending first-run setup, or one reopened with `--reset-auth`, is reachable from the internet. Nothing warns, because the only warning compares the resolved IP with the peer.
+- **All users share one login bucket and one global bucket again.** One client hammering `/api/auth/login` locks everyone out of login, and one busy dashboard can push every user into `429 RATE_LIMIT_EXCEEDED`. This is the P2-33 outage, in the default configuration.
+
+**Fix:**
+
+1. Keep the safer code behaviour and correct all three docs to: "Empty: forwarded headers are ignored and the TCP peer is treated as the client. Behind a reverse proxy, list the proxy's IP here."
+2. Fail closed when a proxy is evidently in front. If the peer is untrusted and the request carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded`, make `request_is_lan` return `false` for the setup and `/metrics` gates. A client that adds those headers itself can only lock itself out, never in.
+3. Log a `warn!` once per process (`std::sync::Once`) when forwarded headers arrive from an untrusted peer. Name the peer IP and `system.trusted_proxies` in the message.
+4. Delete the unreachable legacy branch in `is_trusted_peer` (loopback or listed only), so the code stops implying the old behaviour.
+5. Tests: a proxied request with an empty list gets `403` from the setup gate and the metrics gate, and the warning is logged exactly once.
+
+---
+
+### [P2-67] Email notifications re-resolve the SMTP host, so a single DNS record set bypasses the SSRF guard
+
+**Files:**
+- `src/notifications.rs:190–216` — `resolve_allowed_ip` succeeds when **any** resolved address is public (`.find(|ip| !is_private_ip(*ip))`).
+- `src/notifications.rs:914–918` and `:1059–1062` — the returned IP is discarded (`.await?;`).
+- `src/notifications.rs:942–947` and `:1081–1090` — `AsyncSmtpTransport::relay` / `starttls_relay` / `builder_dangerous(&config.smtp_host)` connect by hostname.
+- `lettre-0.11.22/src/transport/smtp/client/async_net.rs:146–185` — `connect_tokio1` calls `lookup_host(server)` itself and tries every returned address in order until one connects.
+
+**Severity:** P2
+
+**Validation:** I read the locked lettre 0.11.22 source in `~/.cargo/registry`. HTTP targets are not affected, because `build_safe_client` pins the checked IP with `.resolve(host, …)` (`notifications.rs:231–235`).
+
+**Problem:**
+
+The 0.3.5-rc.3 changelog says SMTP targets now follow the SSRF and `allow_local_notifications` policy. They get the *check* but not the *pin*. Scenario, with `allow_local_notifications = false`:
+
+1. Set `smtp_host = mail.attacker.example`, whose A records are `203.0.113.5` and `127.0.0.1` (or `169.254.169.254`, or an RFC 1918 host).
+2. The guard sees the public address and passes.
+3. lettre resolves the name again and walks the list. If the public address refuses the connection, lettre moves on to the private one and talks SMTP to an internal service, sending any configured credentials.
+
+No timing race or DNS rebinding is needed; a static mixed record set is enough. The test-notification endpoint also returns the connect or greeting error text, which turns it into a port scanner for internal hosts. A full-access caller is needed to set the target, the same precondition as P2-6 and P2-32.
+
+**Fix:**
+
+1. Make `resolve_allowed_ip` return the whole list of checked addresses. When `allow_local` is false, reject the target if any address is private, matching `validate_notification_url` (`server/mod.rs:1241–1245`).
+2. Connect to the checked IP and use the hostname only for TLS. With lettre 0.11, use `AsyncSmtpTransport::builder_dangerous(ip.to_string())` with `.tls(Tls::Required(TlsParameters::new(config.smtp_host.clone())?))`, or `Tls::Wrapper(..)` for implicit TLS. The TCP destination is then the checked IP, and certificate verification still uses `smtp_host`.
+3. Move the email path into one helper shared by `send_email` and `send_daily_summary_target`; it is duplicated today.
+4. Test: a host that resolves to a public address and `127.0.0.1` is rejected when `allow_local_notifications = false`.
+
+---
+
+### [P2-68] The test endpoint and bundle PUT hand a stored notification secret to whatever endpoint the caller supplies
+
+**Status: RESOLVED (2026-12-10).** `restore_masked_notification_target` now returns a
+`Result` and restores a sentinel only when the target type's endpoint keys
+(`server_url`, `url`, `topic`, `chat_id`, `channel_id`, `smtp_host`, `smtp_port`,
+`security`, `username`) are unchanged; otherwise `400 NOTIFICATION_SECRET_REQUIRED`.
+A sentinel with no stored target of the same name and type is refused the same
+way. Target names need not be unique, so among same-named targets the first
+unclaimed one whose endpoint matches supplies the secret, and each stored target
+is claimed once per save. The test endpoint, bundle PUT, raw config PUT and setup completion share the
+rule (`restore_masked_config_secrets`, which also covers the Radarr/Sonarr keys).
+Notification errors drop the request URL (`reqwest::Error::without_url`) and the
+test endpoint's message goes through `redact_secrets`. Tests:
+`notification_test_refuses_a_masked_secret_for_a_changed_endpoint`,
+`notification_test_with_an_unchanged_masked_target_uses_the_stored_secret`,
+`notification_test_failure_does_not_echo_a_secret_url`,
+`notification_test_failure_message_redacts_a_telegram_token`, and the
+`settings::tests` restore tests.
+
+**Files:**
+- `src/server/settings.rs:941–983` — `test_notification_handler` restores masked secrets by matching name and type, sends the test, and returns `format!("Test notification failed: {e}")` without redaction.
+- `src/settings.rs:143–170` — `restore_masked_notification_target` restores every `********` field without checking that the non-secret fields (`server_url`, `url`, `smtp_host`, `chat_id`) are unchanged.
+- `src/settings.rs:183–191`, `src/server/settings.rs:329–341` — the bundle PUT does the same, then saves the result.
+- `src/notifications.rs:889–893` — Telegram carries the bot token in the URL path.
+- `reqwest-0.13.4/src/error.rs:279–281` — `Display` appends `" for url ({url})"`.
+
+**Severity:** P2
+
+**Validation:** Code inspection plus the reqwest `Display` impl. Telegram answers an unknown `chat_id` with HTTP 400, which `error_for_status()` turns into a `reqwest::Error` that carries the URL.
+
+**Problem:**
+
+SEC-4 made outbound secrets write-only, so that "a live admin session cannot harvest integration secrets in one GET". The restore path undoes that in two ways:
+
+1. **Error echo.** POST `/api/settings/notifications/test` with a saved Telegram target's `name` and `target_type`, `bot_token: "********"` and `chat_id: "0"`. The handler restores the real token, Telegram returns 400, and the response body reads: `Test notification failed: HTTP status client error (400 Bad Request) for url (https://api.telegram.org/bot<REAL_TOKEN>/sendMessage)`. Discord webhook targets leak their whole secret URL the same way on any non-2xx reply.
+2. **Redirected endpoint.** Send the same request for a Gotify target with `server_url: "https://attacker.example"` and `app_token: "********"`. The real token is restored and sent to the attacker as `X-Gotify-Key`. Generic webhooks (`url` + `auth_token`) and email (`smtp_host` + `password`) work the same way. Through the bundle PUT the change is saved, so every later event delivers the secret to the attacker.
+
+Preconditions: a full-access session or token, which is the SEC-4 threat model. During setup mode the bundle PUT needs no session (`middleware.rs:185–188`). After `--reset-auth`, any LAN client can therefore point a stored target at itself.
+
+**Fix:**
+
+1. Restore a sentinel only when the target's endpoint fields match the stored target's. Compare the non-secret keys for each type (`server_url`, `url`, `smtp_host`, `smtp_port`, `topic`, `chat_id`, `channel_id`) before restoring. On a mismatch, reject with `400 NOTIFICATION_SECRET_REQUIRED` ("re-enter the secret when changing the endpoint"). Put this rule in `restore_masked_notification_target`, so the test, bundle and any future path share it.
+2. Never return raw transport errors. Strip URLs in the senders with `reqwest::Error::without_url()` (available in 0.13.4), and pass the test-endpoint message through `crate::redact::redact_secrets`.
+3. Tests: a test-endpoint call with a changed `server_url` and a masked `app_token` returns 400 and sends nothing. A Telegram 400 response body contains no token.
+
+---
+
+### [P2-69] "Write-only" outbound secrets are still readable: raw config GET, ntfy `access_token`, and Radarr/Sonarr API keys
+
+**Status: RESOLVED (2026-12-10).** `access_token` is in `SECRET_KEYS`.
+`mask_config_secrets` masks notification targets, the legacy
+`notifications.discord_webhook` and `integrations.{radarr,sonarr}.api_key`, and is
+used by the bundle, the raw config response (`normalized`) and the `config_updated`
+event. `mask_raw_config_secrets` masks the same fields in the raw TOML through a
+`toml::Table` round trip (the `preserve_order` feature keeps key order; a file
+without secrets comes back verbatim; unparseable TOML is an error, never echoed).
+The raw config PUT restores sentinels between deserializing and validating
+(`deserialize_raw_config` / `finish_raw_config`) and echoes masked text. Setup
+completion, which posts the masked bundle back, restores too. The config editor
+explains the sentinel. Tests: `raw_config_get_masks_secrets_and_put_round_trip_keeps_them`,
+`raw_config_put_refuses_a_masked_key_for_a_changed_url`,
+`settings_bundle_masks_arr_keys_and_refuses_renamed_masked_targets`,
+`setup_complete_restores_secrets_masked_by_the_bundle`, and `settings::tests`.
+
+**Files:**
+- `src/server/settings.rs:504–513` — `get_settings_config_handler` returns `raw_toml` (the config file verbatim) and the unmasked `normalized` config.
+- `src/settings.rs:193–202` — `config_response` masks nothing.
+- `src/settings.rs:91–98` — `SECRET_KEYS` omits `access_token`, the ntfy credential (`src/notifications.rs:45–51`, `web/src/components/NotificationSettings.tsx:125,479`).
+- `src/settings.rs:71–80` — `bundle_response` masks notification targets only, so `integrations.radarr` and `integrations.sonarr` `api_key` (`src/config.rs:451–462`) go out in plaintext.
+- `src/server/middleware.rs:185–188` and `src/main.rs:671–691` — in setup mode (after `--reset-auth`, or with a fresh DB next to an existing config), `GET /api/settings/bundle` needs no session.
+
+**Severity:** P2
+
+**Validation:** Code inspection. `CHANGELOG.md:179–185` (SEC-4) lists the targets GET, the bundle and the SSE event as masked. `/api/settings/config` feeds the Config Editor (`web/src/components/ConfigEditorSettings.tsx:40`).
+
+**Problem:**
+
+SEC-4 claims "Outbound notification secrets are now write-only", but three read paths still return them:
+
+1. **Raw config.** `GET /api/settings/config` returns the whole TOML file, both as `raw_toml` and as `normalized`. That includes every Discord webhook URL, bot token, Gotify app token, SMTP password, ntfy token, and Radarr/Sonarr API key. One GET harvests them all, which is exactly what SEC-4 set out to prevent.
+2. **ntfy token.** ntfy's `access_token` is not in `SECRET_KEYS`, so even the masked paths (targets GET, bundle) return it in plaintext.
+3. **Radarr/Sonarr keys.** Their `api_key`, which gives full admin over those apps, is never masked. After `alchemist --reset-auth` (password recovery), the config stays loaded and the server is in setup mode. Until setup finishes, any LAN client can read both keys with an unauthenticated `GET /api/settings/bundle`. Setup mode already trusts LAN callers, but this read leaves no trace, whereas taking over setup is visible.
+
+**Fix:**
+
+1. Add `"access_token"` to `SECRET_KEYS`, with a regression test that runs an ntfy target through `bundle_response` and `notification_target_response`.
+2. Mask `integrations.radarr` and `integrations.sonarr` `api_key` with `MASKED_SECRET` in `bundle_response` and `config_response`. Restore it on the bundle PUT and the raw-config PUT when the incoming value is the sentinel and `url` is unchanged (the same rule as P2-68).
+3. For the raw editor, replace secret values with the sentinel before returning `raw_toml`: the targets' secret keys, `auth_token`, `endpoint_url` and `integrations.*.api_key`. Use `toml_edit` to keep comments and layout, or a `toml::Table` round trip if losing them is acceptable. On `PUT /api/settings/config`, restore sentinels from the stored config before `parse_raw_config`. Mask `normalized` with the same helpers.
+4. Test: GET `/api/settings/config` with a configured Telegram target and Radarr key contains neither secret, and a GET → PUT round trip keeps both.
+
+---
+
+### [P2-70] `system.https_only` is documented to add HSTS, but nothing reads it
+
+**Files:**
+- `src/config.rs:879–881` — `/// Enable HSTS header (only enable if running behind HTTPS)` / `pub https_only: bool`.
+- `docs/docs/configuration-reference.md:150` — "Add HSTS when Alchemist is served behind HTTPS."
+- `src/server/middleware.rs:30–82` — `security_headers_middleware` never sets `Strict-Transport-Security`.
+
+**Severity:** P2
+
+**Validation:** `grep -rn https_only src` matches only the field and its two defaults. No `STRICT_TRANSPORT_SECURITY` or `strict-transport-security` appears anywhere in `src/`.
+
+**Problem:**
+
+An operator serving Alchemist over HTTPS who sets `https_only = true` gets no HSTS header. A first visit, or a typed `http://` URL, can be SSL-stripped by an active network attacker. The session cookie is not `Secure` unless `ALCHEMIST_COOKIE_SECURE` is also set (`auth.rs:158–172`), so it then travels in clear. The setting appears to work but does nothing.
+
+**Fix:**
+
+1. Give `security_headers_middleware` access to config (`from_fn_with_state`). When `config.system.https_only` is true, insert `Strict-Transport-Security: max-age=31536000`. Leave out `includeSubDomains` by default, because homelab hosts often share a parent domain with plain-HTTP services.
+2. Have `https_only = true` also add `Secure` to the session cookie, so the two TLS settings cannot disagree. Document the interaction.
+3. Test: with `https_only = true` every response carries the header, and with the default no response does.
+
+---
+
+### [P2-71] A failed or slow self-update silently pauses the engine, and the UI aborts installs after 30 s
+
+**Status: RESOLVED (2026-12-10).** The backup → stage → helper tail moved into
+`apply_update_install`, which runs in a `tokio::spawn` task the handler awaits, so
+a client disconnect no longer cancels it. Instead of `drain()` it takes an
+`EngineUpdateHold`: it snapshots `is_manual_paused()`, pauses, and on drop (every
+error return, a panic, a cancelled task) resumes unless the user had paused; it is
+released only once the helper has started. Pausing directly leaves the run loop no
+drain to convert. `apiJson`/`apiAction` take `ApiFetchOptions`, and the About
+dialog's install passes a 15-minute `timeoutMs` and explains a timeout. The
+`active_jobs > 0` branch still drains on purpose (the "draining" reply), as before.
+Tests: `failed_update_install_leaves_a_running_engine_running` (fails against the
+old `drain()` call), `failed_update_install_keeps_a_user_pause`,
+`dropped_update_hold_resumes_the_engine`.
+
+**Files:**
+- `src/server/system.rs:982–1012` — `install_system_update_handler` calls `state.agent.drain()`, then `create_update_backup` (`VACUUM INTO`, `src/db/system.rs:445–453`), `stage_update_asset` and `spawn_update_helper`. Every error return after `drain()` leaves it set.
+- `src/media/processor.rs:626–641` — with no jobs in flight, the run loop turns a drain into `stop_drain()` + `pause()` within about 2 s.
+- `web/src/components/AboutDialog.tsx:86–106` — `installUpdate` goes through `apiJson`, so `apiFetch`'s 30 s default abort applies (`web/src/lib/api.ts:135, 152`).
+- `web/src/lib/api.ts:198, 206` — `apiJson` and `apiAction` take plain `RequestInit`, so no caller can pass `timeoutMs`.
+
+**Severity:** P2
+
+**Validation:** I built a scratch axum 0.8.9 server whose handler sleeps 3 s. `curl --max-time 1` gave up after 1 s, and the handler future was dropped at its await: its drop guard fired at stage 1, and the completion line never printed. Browsers close the HTTP/1.1 connection when a fetch is aborted, so the same happens here. The error returns that skip `stop_drain` come from reading the code.
+
+**Problem:**
+
+The handler only reaches `drain()` when no job is active (the `active_jobs > 0` branch returns early). Within about 2 s the run loop therefore sees "draining with nothing in flight", logs "Engine drain complete … Returning to paused state.", and pauses the engine. That is harmless when the install succeeds and the process exits.
+
+Every failure after that point leaves a running engine **paused**: backup failed, GitHub download or hash mismatch (`UPDATE_STAGE_FAILED`), or helper spawn failed. The error toast doesn't mention it, and no queued work runs until someone notices and presses Start/Resume (`jobs.rs:964`).
+
+The UI makes this more likely. When the install takes longer than 30 s (a large-database `VACUUM INTO` on a spinning disk, or a slow download), the browser aborts the request. The UI then shows the generic "Failed to install update.", because an `AbortError` isn't an `ApiError`. axum drops the handler at its current await, so the update is never applied and the engine is left paused. An abort that lands after the backup also leaves a full pre-update snapshot behind on each try.
+
+**Fix:**
+
+1. Record the engine state before `drain()` (`is_paused()`). On every error return after it, call `state.agent.stop_drain()`, and call `state.agent.resume()` if the engine was not paused before. A small guard struct that does this on `Drop`, disarmed just before `spawn_update_helper`, covers handler cancellation too.
+2. Make the install independent of the request. Validate, return `202 {"install_state":"staging"}`, and run backup, stage and spawn in a `tokio::spawn` task that owns `install_guard`; client disconnects don't cancel spawned tasks. Report progress through the update status, or as a new `SystemEvent` on the existing system channel.
+3. Let `apiJson` and `apiAction` accept `ApiFetchOptions`, so long calls (install, self-test) can pass `timeoutMs`.
+4. Test: with the engine running, make `stage_update_asset` fail, run one loop tick, and assert `!agent.is_paused() && !agent.is_draining()`.
+
+---
+
+### [P2-72] `video_ends_early` measures against the container duration, which subtitle tracks can stretch
+
+**Status: RESOLVED** (2026-12-10). Fixed 2026-12-10: the gap is measured from the last video packet to the end of the audio (a second tail-only ffprobe reads `-select_streams a` from the last video packet on; a failed probe leaves the gap unknown, never a skip). Resume segments are planned up to the video end, with the last one running to the container end; sessions whose segment rows were planned differently are discarded, and discarding a session now deletes its segment rows. Probe cache schema v4. Left as it was: with `delete_source` on, the check before deleting the source still compares the output with the container duration, so a subtitle-tail file whose subtitles are dropped or filtered keeps its source. Relaxing that check for files with subtitle tracks would also pass a file cut off (or still being copied) that has subtitle tracks.
+
+**Files:**
+- `src/media/analyzer.rs:133–135` — `video_end_gap` subtracts the last video packet's end from the container duration
+- `src/media/analyzer.rs:160–190` — `probe_video_end_gap` is called with `format.duration`
+- `src/media/planner.rs:249`, `:306–312` — any gap over `MAX_VIDEO_END_GAP_SECS` (2 s) skips the file
+
+**Severity:** P2
+
+**Problem:**
+
+The unreleased `video_ends_early` skip compares the end of the video stream with the container duration. In Matroska, the container duration is the end of the longest track, subtitle tracks included. A file whose last caption runs more than 2 s past the end of the video, which is common when an external SRT was muxed in or a credits subtitle lingers, is skipped as "video ends early" although its video and audio are complete.
+
+Seen in practice: a test MKV whose DVD subtitle packets had the "until next" duration FFmpeg gives PGS→dvdsub conversions (2³² ms) planned as `video_ends_early|gap_secs=4294959.3`; the same file with 2 s captions planned normally. The resume planner divides the same container duration into segments, so the protection the skip gives (no zero-video tail segment) is real, but it also catches healthy files.
+
+**Fix:**
+
+1. Measure the gap against the end of the audio streams (the case the check exists for: video truncated while audio carries on), or against the longest non-subtitle stream, instead of `format.duration`. The tail probe can read `-select_streams a` packets the same way it reads video.
+2. Plan resume segments from the video stream's end rather than the container duration, so a subtitle tail never produces a segment without video, independent of the skip.
+3. Bump the probe cache schema so cached gaps are re-measured.
+4. Test: an MKV with video and audio of 20 s and a subtitle cue from 19 s to 30 s plans as `transcode`; an MKV whose video stops at 10 s while audio runs to 20 s still skips.
+
+---
+
 ## Technical Debt
 
 ---
@@ -2535,6 +2907,55 @@ SSE-triggered refetch, so large libraries pay it constantly during scans.
 
 ---
 
+### [TD-27] Session expiry compares RFC 3339 text with `CURRENT_TIMESTAMP`, so sessions outlive `expires_at` by up to a day
+
+**Files:**
+- `src/db/system.rs:202–216` — `create_session` binds a `DateTime<Utc>`. sqlx-sqlite 0.8.6 stores it as `to_rfc3339_opts(AutoSi)` text, e.g. `2026-12-11T00:00:01.5+00:00` (`sqlx-sqlite-0.8.6/src/types/chrono.rs:64–71`).
+- `src/db/system.rs:218–227` — `get_session` checks `expires_at > CURRENT_TIMESTAMP`, which yields text like `2026-12-11 00:39:40`.
+- `src/db/system.rs:27–40` — both cleanup queries use `expires_at <= CURRENT_TIMESTAMP`.
+
+**Severity:** TD
+
+**Validation:** At 00:39 UTC, `sqlite3 :memory: "select CURRENT_TIMESTAMP, '2026-12-11T00:00:01.5+00:00' > CURRENT_TIMESTAMP, '2026-12-11T00:00:01.5+00:00' <= CURRENT_TIMESTAMP"` printed `2026-12-11 00:39:40|1|0`. The expired session is still accepted, and cleanup keeps it.
+
+**Problem:**
+
+The two values are compared as text. On the expiry date, character 10 is `T` (0x54) in the stored value but a space (0x20) in `CURRENT_TIMESTAMP`, so the stored value always compares greater. A session that expired at 00:00:01 UTC keeps authenticating until the date rolls over, up to about 24 h past its 30-day lifetime. The startup and maintenance cleanups (`main.rs:667`, `:864`) don't remove it either. The window is small, but authentication expiry should be exact.
+
+**Fix:**
+
+1. Bind the current time instead of using `CURRENT_TIMESTAMP`, so both sides use sqlx's format and the `idx_sessions_expires_at` index still applies:
+   ```rust
+   sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE token = ? AND expires_at > ?")
+       .bind(&token_hash)
+       .bind(Utc::now())
+   ```
+   Do the same in `cleanup_sessions` and `cleanup_expired_sessions` (`expires_at <= ?`). Every row was written by sqlx in the same `+00:00` form, so no migration is needed.
+2. Test: create a session with `expires_at = Utc::now() - 1 s` and assert that `get_session` returns `None` and `cleanup_expired_sessions` removes it.
+
+---
+
+### [TD-28] The notification-URL validator kept its own `is_private_ip`, without the P2-32 IPv4-mapped fix
+
+**Files:**
+- `src/server/mod.rs:1255–1273` — the `is_private_ip` copy used by `validate_notification_url` (`:1202–1253`). Its IPv6 branch never calls `to_ipv4_mapped()`.
+- `src/notifications.rs:1115–1140` — the delivery-time copy that P2-32 fixed.
+
+**Severity:** TD
+
+**Validation:** Code read. `Ipv6Addr::is_loopback` matches only `::1`, and neither `is_unique_local` nor `is_unicast_link_local` matches `::ffff:0:0/96`.
+
+**Problem:**
+
+Step 3 of the P2-32 fix asked for every other consumer to be audited, and this copy was missed. With `allow_local_notifications = false`, a target such as `http://[::ffff:127.0.0.1]:8080/hook`, or a host whose AAAA record is a mapped private address, passes validation on add. Every delivery then fails in `resolve_allowed_ip` with "no public IP address found". The saved target never delivers, though there is no SSRF, because delivery uses the fixed copy. Two SSRF classifiers drifting apart is how the next gap appears.
+
+**Fix:**
+
+1. Make `notifications::is_private_ip` `pub(crate)`, delete the `server/mod.rs` copy, and call the shared function from `validate_notification_url`.
+2. Test: with `allow_local = false`, `validate_notification_url("http://[::ffff:127.0.0.1]/", false)` and `validate_notification_url("http://[::ffff:169.254.169.254]/", false)` both return `Err`.
+
+---
+
 ## Reliability Gaps
 
 ---
@@ -3112,6 +3533,64 @@ never picks up the legitimate ones from the same refresh.
 
 ---
 
+### [RG-24] An unreachable Radarr/Sonarr stalls planning of every file by up to 20 s per service, boot analysis included
+
+**Files:**
+- `src/integrations.rs:85–124` — `titles()` caches only successes. Any failure returns `None`, and the next file fetches again.
+- `src/integrations.rs:18`, `:66–71` — a 20 s total timeout, a new client per call, and no connect timeout.
+- `src/integrations.rs:86–93`, `:139–145` — the cache lock is released during the fetch, so concurrent planners all fetch at once.
+- `src/media/planner.rs:173–181` — the lookup runs for every plan when `keep_original_language` is on. The analyzer never fills `metadata.original_language` (`analyzer.rs:542`, `:1422`), so in practice it runs for every file.
+- `src/media/processor.rs:495`, `:606` — the boot analysis pass plans every pending job, and the claim loop waits for that pass to finish.
+
+**Severity:** RG
+
+**Validation:** Code inspection. `reqwest-0.13.4/src/async_impl/client.rs:1438–1447` confirms that `ClientBuilder::timeout` covers the whole request, from connect until the body is finished.
+
+**Problem:**
+
+The integrations are meant to be best effort, but the cost of a failure is paid once per file. Suppose Radarr's host doesn't answer: a powered-off VM on another subnet, an offline Tailscale peer, or a firewall that silently drops packets. Each lookup waits the full 20 s. If Sonarr is also configured and unreachable, it then waits another 20 s. Because failures aren't cached, the next file repeats both waits.
+
+With `keep_original_language = true`, the boot analysis of 1,000 queued files therefore takes about 5.5 to 11 hours, and the engine starts no encodes until it ends. When Radarr is up but slow on a large library, concurrent planners each download the whole `/api/v3/movie` list at the same time. Each failure also logs a warning for every file.
+
+**Fix:**
+
+1. Cache failures for about 60 s per (kind, url): store `CacheEntry { fetched, titles: None }` and return `None` straight away while it is fresh. Include `connection.url` in the cache key, so that changing the URL takes effect immediately.
+2. Fetch once per service at a time: hold a per-kind `tokio::sync::Mutex` across the fetch, so concurrent callers wait for the one request in flight instead of starting their own.
+3. Build one shared `reqwest::Client` in a `OnceLock`, with `connect_timeout(Duration::from_secs(3))` alongside the total timeout.
+4. Test: point the connection at a TCP listener that accepts connections and never responds. A second `original_language_for` call inside the failure TTL must return immediately.
+
+---
+
+### [RG-25] One valueless cookie on the same host makes the session cookie invisible
+
+**Files:**
+- `src/server/middleware.rs:467–478` — `get_cookie_value` uses `iter.next()?` for the value, so one cookie pair without `=` makes the whole function return `None`.
+- Callers: `middleware.rs:197–199` (API auth) and `src/server/auth.rs:124` (logout).
+
+**Severity:** RG
+
+**Validation:** Scratch crate with a verbatim copy of the function. `Cookie: dismissed; alchemist_session=abc123` returns `None`; the same two pairs in the opposite order return `Some("abc123")`.
+
+**Problem:**
+
+Browsers scope cookies by host, not by port. On a homelab box that serves several apps on different ports, any of those apps can set a nameless cookie (`document.cookie = "dismissed"`). The browser then sends a bare `dismissed` pair, usually ahead of `alchemist_session`, because older cookies are listed first. The parser stops at that pair without looking further, so every API call returns 401 and `apiFetch` sends the user back to `/login`. Login succeeds and sets the cookie, but the next call is 401 again: a loop with no diagnostic. The trigger is rare, but it locks the user out completely.
+
+**Fix:**
+
+1. Skip malformed pairs instead of returning:
+   ```rust
+   for part in cookie_header.split(';') {
+       let Some((key, value)) = part.trim().split_once('=') else { continue };
+       if key.trim() == name {
+           return Some(value.trim().to_string());
+       }
+   }
+   None
+   ```
+2. Unit tests: a valueless pair before and after the session cookie, and an empty pair (`a=b;;alchemist_session=x`).
+
+---
+
 ## UX Gaps
 
 ---
@@ -3518,6 +3997,29 @@ page 1.
 
 1. After a mutation, if the page comes back empty and `page > 1`, step back one page
    and refetch (bounded loop, terminates at page 1); after enqueue, jump to page 1.
+
+---
+
+### [UX-18] The Logs page never notices its session ended; it shows "Reconnecting…" forever
+
+**Files:**
+- `web/src/components/LogViewer.tsx:157–171` — `onerror` closes the EventSource and reconnects with backoff (capped at 30 s), showing "Log stream unavailable. Reconnecting…".
+- `web/src/components/HardwareSettings.tsx:72–79` — that EventSource has no `onerror` at all.
+- `web/src/lib/api.ts:174–185` — the 401 → `/login?next=` redirect exists only inside `apiFetch`, and `EventSource` never goes through it.
+
+**Severity:** UX
+
+**Validation:** Code inspection. `EventSource` exposes no HTTP status, so a 401 surfaces only as `onerror`. The Jobs page recovers only because its 5 s visible poll (`JobManager.tsx:410–423`) calls `apiFetch`. The Logs page makes no periodic `apiFetch` call: `fetchHistory` runs only on mount and on `lagged`.
+
+**Problem:**
+
+Suppose the session ends while the Logs page is open, through logout in another tab, a revoked session, the 30-day expiry, or `--reset-auth`. Every reconnect to `/api/events` returns `401`. LogViewer treats that like a network blip and retries about every 30 s indefinitely. The banner says the stream is reconnecting, but it never can, and the user is never sent to `/login`. The page looks alive but receives nothing until it is reloaded by hand.
+
+**Fix:**
+
+1. In `LogViewer`'s `onerror`, before scheduling the reconnect, make one cheap authenticated call through `apiFetch` (for example `GET /api/engine/status`). On a 401, `apiFetch` already redirects to `/login?next=…`; on any other failure, keep the current backoff.
+2. Give `HardwareSettings`' EventSource the same `onerror`, plus a reconnect, so it doesn't silently close for good after a non-200 reconnect.
+3. Better: move all three consumers (`useJobSSE`, `LogViewer`, `HardwareSettings`) onto one shared `lib/eventStream.ts` that owns the backoff, the 401 probe and listener cleanup.
 
 ---
 

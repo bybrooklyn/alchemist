@@ -4,7 +4,7 @@ use super::middleware::{allow_login_attempt, get_cookie_value, resolved_client_i
 use super::{AppState, api_error_response};
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordVerifier},
+    password_hash::{PasswordVerifier, phc::PasswordHash},
 };
 use axum::{
     extract::{ConnectInfo, Request, State},
@@ -123,8 +123,13 @@ pub(crate) async fn logout_handler(
         .and_then(|auth_str| auth_str.strip_prefix("Bearer ").map(str::to_string))
         .or_else(|| get_cookie_value(req.headers(), "alchemist_session"));
 
-    if let Some(t) = token {
-        let _ = state.db.delete_session(&t).await;
+    // Only a logout that removed a real session wakes the open event streams,
+    // so unauthenticated logout requests cannot make every stream query the
+    // database.
+    if let Some(t) = token
+        && let Ok(true) = state.db.delete_session(&t).await
+    {
+        super::sse::recheck_open_event_streams(&state);
     }
 
     let cookie = build_clear_session_cookie();

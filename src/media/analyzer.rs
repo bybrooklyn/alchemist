@@ -25,7 +25,9 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
 ];
 // v2: streams carry `profile` (needed to tell DTS-HD MA from DTS core).
 // v3: metadata carries `video_end_gap_secs` (tail probe).
-const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v3";
+// v4: the gap is measured against the audio, not the container duration, and
+//     metadata carries `video_end_secs` (P2-72).
+const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v4";
 static FFPROBE_VERSION_MARKER: OnceCell<String> = OnceCell::const_new();
 
 async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output> {
@@ -61,16 +63,17 @@ async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output>
     }
 }
 
-/// Tail windows (seconds before the container end) tried in order. Healthy
-/// files answer on the first one; only damaged files pay for the wider reads.
+/// Tail windows (seconds before the container end) searched for the last
+/// video packet, in order. Healthy files answer on the first one; only damaged
+/// files pay for the wider reads.
 const TAIL_PROBE_WINDOWS_SECS: &[f64] = &[120.0, 600.0, 1800.0];
 
 #[derive(Debug, Clone, PartialEq)]
 enum TailProbe {
-    /// End of the last video packet (seconds, container timeline) and the
+    /// End of the last selected packet (seconds, container timeline) and the
     /// container start_time.
     Found { last_end: f64, start_time: f64 },
-    /// The window held no video packets.
+    /// The window held no packets of the selected streams.
     Empty,
 }
 
@@ -129,19 +132,53 @@ fn parse_tail_probe(json: &[u8]) -> Option<TailProbe> {
     })
 }
 
-/// Gap between the container duration and the end of the last video packet.
-fn video_end_gap(container_duration: f64, last_end: f64, start_time: f64) -> f64 {
-    (container_duration - (last_end - start_time)).max(0.0)
+/// Seconds by which the audio runs past the end of the video. Never negative.
+fn video_end_gap(audio_end: f64, video_end: f64) -> f64 {
+    (audio_end - video_end).max(0.0)
 }
 
-async fn tail_probe_window(path: &Path, from_secs: f64) -> Result<Option<TailProbe>> {
+/// What the tail probe learned about the end of the video stream. Both
+/// fields are `None` when the probe failed or was inconclusive.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct VideoEnd {
+    /// Seconds by which the audio runs past the last video packet; 0 when
+    /// the video ends last or there is no audio.
+    gap_secs: Option<f64>,
+    /// End of the last video packet, in seconds from the start of the file.
+    end_secs: Option<f64>,
+}
+
+/// Combines the last video packet's end (container timeline) with the audio
+/// probe read from that point on. `audio` is `None` when that probe failed:
+/// the gap is then unknown, and an unknown gap never skips.
+fn video_end_from_probes(video_end: f64, start_time: f64, audio: Option<TailProbe>) -> VideoEnd {
+    let gap_secs = match audio {
+        Some(TailProbe::Found { last_end, .. }) => Some(video_end_gap(last_end, video_end)),
+        // No audio packet from the last video packet on: the audio ended
+        // first, or there is none.
+        Some(TailProbe::Empty) => Some(0.0),
+        None => None,
+    };
+    VideoEnd {
+        gap_secs,
+        end_secs: Some(video_end - start_time),
+    }
+}
+
+/// Reads the packets of `streams` (an ffprobe stream specifier) from
+/// `from_secs` on the container timeline to the end of the file.
+async fn tail_probe_window(
+    path: &Path,
+    streams: &str,
+    from_secs: f64,
+) -> Result<Option<TailProbe>> {
     let interval = format!("{from_secs:.3}%");
     let output = run_ffprobe(
         &[
             "-v",
             "error",
             "-select_streams",
-            "v",
+            streams,
             "-read_intervals",
             &interval,
             "-print_format",
@@ -155,20 +192,36 @@ async fn tail_probe_window(path: &Path, from_secs: f64) -> Result<Option<TailPro
     Ok(parse_tail_probe(&output.stdout))
 }
 
-/// Measure how far the video stream ends before the container. Reads only
-/// the tail of the file. Any failure yields `None` (unknown, never a skip).
-async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64> {
+/// Measure where the video stream ends and how far the audio runs past it.
+///
+/// The container duration is not the reference: in Matroska it covers every
+/// track, so a subtitle cue that outlasts the video (or one with a bogus
+/// 2^32 ms duration) made healthy files look truncated (P2-72). The case this
+/// check exists for is video that stops while the audio carries on.
+///
+/// Reads only the tail of the file: the video in widening windows before the
+/// container end (`V`, which leaves out cover art), then the audio from the
+/// last video packet on, which for a healthy file is at most one GOP. Any
+/// failure yields unknown values (never a skip).
+async fn probe_video_end(path: &Path, container_duration: f64) -> VideoEnd {
+    let mut last_video = None;
     for &window in TAIL_PROBE_WINDOWS_SECS {
         let from = (container_duration - window).max(0.0);
-        match tail_probe_window(path, from).await {
+        match tail_probe_window(path, "V", from).await {
             Ok(Some(TailProbe::Found {
                 last_end,
                 start_time,
-            })) => return Some(video_end_gap(container_duration, last_end, start_time)),
+            })) => {
+                last_video = Some((last_end, start_time));
+                break;
+            }
             Ok(Some(TailProbe::Empty)) => {
                 if from <= 0.0 {
                     // Whole file scanned: the video stream has no packets.
-                    return Some(container_duration);
+                    return VideoEnd {
+                        gap_secs: Some(container_duration),
+                        end_secs: None,
+                    };
                 }
             }
             Ok(None) | Err(_) => {
@@ -176,17 +229,30 @@ async fn probe_video_end_gap(path: &Path, container_duration: f64) -> Option<f64
                     path = %path.display(),
                     "Tail probe failed; video end gap unknown"
                 );
-                return None;
+                return VideoEnd::default();
             }
         }
     }
-    // No video within the widest window: cannot tell a damaged file from a
-    // seek that landed nowhere, so treat as unknown.
-    tracing::warn!(
-        path = %path.display(),
-        "No video packets in the widest tail window; video end gap unknown"
-    );
-    None
+    let Some((video_end, start_time)) = last_video else {
+        // No video within the widest window: cannot tell a damaged file from
+        // a seek that landed nowhere, so treat as unknown.
+        tracing::warn!(
+            path = %path.display(),
+            "No video packets in the widest tail window; video end gap unknown"
+        );
+        return VideoEnd::default();
+    };
+    let audio = match tail_probe_window(path, "a", video_end).await {
+        Ok(Some(probe)) => Some(probe),
+        Ok(None) | Err(_) => {
+            tracing::warn!(
+                path = %path.display(),
+                "Audio tail probe failed; video end gap unknown"
+            );
+            None
+        }
+    };
+    video_end_from_probes(video_end, start_time, audio)
 }
 
 #[derive(Debug, Clone)]
@@ -373,12 +439,12 @@ impl AnalyzerTrait for FfmpegAnalyzer {
 
         // Truncated-video detection needs the container duration, which the
         // main probe already holds.
-        let video_end_gap_secs = match serde_json::from_slice::<FfprobeMetadata>(&output.stdout)
+        let video_end = match serde_json::from_slice::<FfprobeMetadata>(&output.stdout)
             .ok()
             .and_then(|probe| parse_f64(&probe.format.duration))
         {
-            Some(duration) if duration > 0.0 => probe_video_end_gap(&path, duration).await,
-            _ => None,
+            Some(duration) if duration > 0.0 => probe_video_end(&path, duration).await,
+            _ => VideoEnd::default(),
         };
 
         // Filesystem size as a fallback for the probe's `size` field, which
@@ -540,7 +606,8 @@ impl AnalyzerTrait for FfmpegAnalyzer {
                 audio_streams,
                 chapter_count: u32::try_from(metadata.chapters.len()).unwrap_or(u32::MAX),
                 original_language: None,
-                video_end_gap_secs,
+                video_end_gap_secs: video_end.gap_secs,
+                video_end_secs: video_end.end_secs,
             };
 
             let analysis_report = build_analyzer_report(
@@ -1421,6 +1488,7 @@ mod tests {
             chapter_count: 0,
             original_language: None,
             video_end_gap_secs: None,
+            video_end_secs: None,
         }
     }
 
@@ -1441,7 +1509,8 @@ mod tests {
         };
         assert!((last_end - 1672.741).abs() < 1e-9);
         assert_eq!(start_time, 0.0);
-        let gap = video_end_gap(1810.8, last_end, start_time);
+        // Audio carrying on to 1810.8 s: the truncated-video case.
+        let gap = video_end_gap(1810.8, last_end);
         assert!((gap - 138.059).abs() < 1e-6);
     }
 
@@ -1469,10 +1538,74 @@ mod tests {
             panic!("expected Found");
         };
         assert_eq!(last_end, 101.5);
-        // Healthy ts file: container 100.1 s, video ends at 101.5 - 1.4.
-        assert!(video_end_gap(100.1, last_end, start_time).abs() < 1e-9);
+        assert_eq!(start_time, 1.4);
+        // Healthy ts file: the audio ends with the video. The video end is
+        // reported from the start of the file.
+        let end = video_end_from_probes(
+            last_end,
+            start_time,
+            Some(TailProbe::Found {
+                last_end: 101.5,
+                start_time,
+            }),
+        );
+        assert_eq!(end.gap_secs, Some(0.0));
+        let end_secs = end.end_secs.unwrap_or_default();
+        assert!((end_secs - 100.1).abs() < 1e-9, "{end:?}");
         // Never negative.
-        assert_eq!(video_end_gap(50.0, 101.5, 0.0), 0.0);
+        assert_eq!(video_end_gap(50.0, 101.5), 0.0);
+    }
+
+    #[test]
+    fn video_end_gap_is_measured_against_the_audio() {
+        // Video and audio end together; whatever stretches the container (a
+        // subtitle cue, a 2^32 ms DVD subtitle duration) is not looked at.
+        let audio_with_video = Some(TailProbe::Found {
+            last_end: 20.0,
+            start_time: 0.0,
+        });
+        assert_eq!(
+            video_end_from_probes(20.0, 0.0, audio_with_video),
+            VideoEnd {
+                gap_secs: Some(0.0),
+                end_secs: Some(20.0),
+            }
+        );
+        // Audio a little past the video, within the limit.
+        let end = video_end_from_probes(
+            20.0,
+            0.0,
+            Some(TailProbe::Found {
+                last_end: 21.5,
+                start_time: 0.0,
+            }),
+        );
+        assert_eq!(end.gap_secs, Some(1.5));
+        // Video stops at 10 s, audio carries on to 20 s.
+        let end = video_end_from_probes(
+            10.0,
+            0.0,
+            Some(TailProbe::Found {
+                last_end: 20.0,
+                start_time: 0.0,
+            }),
+        );
+        assert_eq!(end.gap_secs, Some(10.0));
+        assert_eq!(end.end_secs, Some(10.0));
+        // No audio after the last video packet (audio ended first, or there
+        // is none): no gap.
+        assert_eq!(
+            video_end_from_probes(20.0, 0.0, Some(TailProbe::Empty)).gap_secs,
+            Some(0.0)
+        );
+        // The audio probe failed: the gap is unknown, the video end is not.
+        assert_eq!(
+            video_end_from_probes(20.0, 0.0, None),
+            VideoEnd {
+                gap_secs: None,
+                end_secs: Some(20.0),
+            }
+        );
     }
 
     #[test]
@@ -1480,9 +1613,11 @@ mod tests {
         let mut value = serde_json::to_value(metadata())?;
         if let Some(object) = value.as_object_mut() {
             object.remove("video_end_gap_secs");
+            object.remove("video_end_secs");
         }
         let parsed: MediaMetadata = serde_json::from_value(value)?;
         assert_eq!(parsed.video_end_gap_secs, None);
+        assert_eq!(parsed.video_end_secs, None);
         Ok(())
     }
 
