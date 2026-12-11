@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- The sidebar status, header, dashboard and jobs list no longer sometimes log
+  React error #418 and repaint as a page loads. Each started from data
+  another part of the page had already fetched instead of what the page was
+  built with (UX-21).
+
 ## [1.0.0-rc.2] - 2026-12-11
 
 Second release candidate for Alchemist 1.0. It fixes the problems found

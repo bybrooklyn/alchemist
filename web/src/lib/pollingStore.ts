@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-
 // Shared singleton polling lifecycle (extracted from statsStore.ts and
 // engineStatusStore.ts, which carried identical copies). Owns the timer,
 // the polling flag, and the visibility handling; the store supplies the
@@ -92,16 +90,4 @@ export function createPollingLifecycle(config: PollingLifecycleConfig): PollingL
     }
 
     return { startPolling, stopPolling, onVisibilityChange, scheduleNextPoll, cancelScheduled };
-}
-
-/** React binding for a `createPollingLifecycle` loop: subscribes on mount,
- *  unsubscribes on unmount, and reseeds from the latest snapshot. */
-export function usePollingSnapshot<T>(
-    getSnapshot: () => T,
-    subscribe: (listener: (value: T) => void) => () => void,
-): T {
-    const [value, setValue] = useState<T>(getSnapshot);
-
-    useEffect(() => subscribe(setValue), [subscribe]);
-    return value;
 }
