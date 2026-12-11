@@ -893,11 +893,14 @@ pub struct SystemConfig {
     /// Enable HSTS header (only enable if running behind HTTPS)
     #[serde(default)]
     pub https_only: bool,
-    /// Explicit list of reverse proxy IPs (e.g. "192.168.1.1") whose
-    /// X-Forwarded-For / X-Real-IP headers are trusted. When non-empty,
-    /// only these IPs (plus loopback) are trusted as proxies; private
-    /// ranges are no longer trusted by default. Leave empty to preserve
-    /// the previous behaviour (trust all RFC-1918 private addresses).
+    /// Reverse proxy IPs (e.g. "172.18.0.2") whose X-Forwarded-For /
+    /// X-Real-IP headers are trusted. When non-empty, requests from these
+    /// IPs (and loopback) are attributed to the client the headers name.
+    /// Empty (the default): forwarding headers are ignored and the TCP peer
+    /// is treated as the client, so behind a reverse proxy all clients share
+    /// the proxy's rate-limit bucket, and the setup page and `/metrics`
+    /// refuse requests that carry forwarding headers. Behind a reverse proxy,
+    /// list the proxy's IP here.
     #[serde(default)]
     pub trusted_proxies: Vec<String>,
     #[serde(default)]

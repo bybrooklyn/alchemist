@@ -14,6 +14,21 @@ All notable changes to this project will be documented in this file.
   rate-limit bucket per request or pass the `/metrics` and setup LAN checks by
   sending the header itself. `X-Real-IP` is ignored when it appears more than
   once.
+- With the default empty `trusted_proxies`, Alchemist behind a reverse proxy
+  (Traefik, Caddy or nginx in Docker, or on the same host) let the whole
+  internet through the setup page and `/metrics`: forwarding headers are
+  ignored, so every request appeared to come from the proxy's private
+  address, which counts as LAN. Requests that carry `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` from a peer not listed in `trusted_proxies` are
+  now refused by those two LAN checks (`403`, with a message naming the fix).
+  Logged-in use through the proxy is unchanged. To run setup through a proxy,
+  list the proxy's IP in `[system] trusted_proxies`, set
+  `ALCHEMIST_SETUP_TOKEN`, or open setup directly on the LAN address. A
+  warning naming the proxy's IP is logged once when this happens. Listing the
+  proxy also gives each client its own login and request rate limit; until
+  then all clients behind it share one. The config comment and configuration
+  reference no longer claim that an empty list trusts private-range proxies,
+  which has not been true since 0.3.5-rc.3.
 
 ### Fixed (analysis)
 

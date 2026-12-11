@@ -2025,6 +2025,23 @@ Preconditions: a proxy that appends a separate header line, listed in `trusted_p
 
 ### [P2-66] Empty `trusted_proxies` is still documented as trusting private-range proxies, but forwarded headers have been ignored since 0.3.5-rc.3 (regression of P2-3 / P2-33)
 
+**Status: RESOLVED (2026-12-10).** Fixes 1–5 applied. The safer code behaviour is
+kept and the config comment, `AppState` comment and configuration reference now say
+that an empty list ignores forwarding headers. The setup and `/metrics` LAN gates
+refuse a request that carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded` from a
+peer that is not a trusted proxy (loopback included while the list is empty), with
+a 403 message that names `trusted_proxies`, `ALCHEMIST_SETUP_TOKEN` and a direct
+connection. A warning naming the peer is logged once per process (flag in
+`AppState`), from the rate-limit middleware as well as the gates. The unreachable
+private-range branch in `is_trusted_peer` is gone. The shared rate-limit bucket is
+not changed in code: separating clients behind an unlisted proxy would mean
+trusting a header any client can forge, so the warning and docs point operators to
+`trusted_proxies`. Tests: `setup_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy`,
+`logged_in_requests_through_an_unlisted_proxy_still_work`,
+`listed_proxy_forwards_the_real_client_to_the_setup_gate`,
+`ignored_forwarding_headers_are_warned_about_once`.
+
 **Files:**
 - `src/server/middleware.rs:502–504` — `if trusted_proxies.is_empty() { return peer_ip; }`.
 - `src/server/middleware.rs:559–564` — `is_trusted_peer`'s "Legacy: trust all private ranges when no explicit list is configured" branch, which `resolved_client_ip` can no longer reach.

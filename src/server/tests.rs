@@ -48,6 +48,13 @@ where
     let mut config_value = crate::config::Config::default();
     configure(&mut config_value);
     config_value.save(&config_path)?;
+    // Parsed the way `run_server` parses them.
+    let trusted_proxies: Vec<IpAddr> = config_value
+        .system
+        .trusted_proxies
+        .iter()
+        .filter_map(|entry| entry.parse().ok())
+        .collect();
 
     let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
     let config = Arc::new(RwLock::new(config_value));
@@ -123,7 +130,8 @@ where
         login_rate_limiter: Mutex::new(HashMap::new()),
         global_rate_limiter: Mutex::new(HashMap::new()),
         sse_connections: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        trusted_proxies: Vec::new(),
+        trusted_proxies,
+        ignored_forwarding_warned: AtomicBool::new(false),
         setup_token: None,
         metrics: Arc::new(match crate::server::metrics::AlchemistMetrics::new() {
             Ok(metrics) => metrics,
@@ -1860,6 +1868,240 @@ async fn setup_html_routes_reject_public_clients()
     assert!(body.contains("only available from the local network"));
 
     cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+/// A request whose TCP peer is `peer`, carrying `headers` (e.g. the
+/// forwarding headers a reverse proxy adds).
+fn request_from_peer(
+    peer: [u8; 4],
+    method: Method,
+    uri: &str,
+    headers: &[(&'static str, &str)],
+) -> Request<Body> {
+    let mut request = match Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(Body::empty())
+    {
+        Ok(request) => request,
+        Err(err) => panic!("failed to build peer request: {err}"),
+    };
+    for (name, value) in headers {
+        let value = match header::HeaderValue::from_str(value) {
+            Ok(value) => value,
+            Err(err) => panic!("invalid test header value: {err}"),
+        };
+        request.headers_mut().append(*name, value);
+    }
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 3000))));
+    request
+}
+
+// P2-66: with the default empty `trusted_proxies`, forwarded headers are
+// ignored and the TCP peer counts as the client. Behind a Docker reverse
+// proxy every request then comes from the proxy's private address, so the
+// LAN gates must refuse requests that evidently came through a proxy rather
+// than wave the whole internet through as "LAN".
+const DOCKER_PROXY_PEER: [u8; 4] = [172, 18, 0, 2];
+
+#[tokio::test]
+async fn setup_gate_refuses_requests_forwarded_by_an_unlisted_proxy()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(true, 8, |_| {}).await?;
+
+    for forwarded in [
+        ("X-Forwarded-For", "203.0.113.9"),
+        ("X-Real-IP", "203.0.113.9"),
+        ("Forwarded", "for=203.0.113.9"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request_from_peer(
+                DOCKER_PROXY_PEER,
+                Method::GET,
+                "/api/setup/status",
+                &[forwarded],
+            ))
+            .await?;
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "{} from an unlisted private peer must not pass the setup gate",
+            forwarded.0
+        );
+        let body = body_text(response).await;
+        assert!(body.contains("SETUP_ACCESS_FORBIDDEN"));
+        assert!(
+            body.contains("trusted_proxies") && body.contains("ALCHEMIST_SETUP_TOKEN"),
+            "the refusal must name the ways out: {body}"
+        );
+    }
+
+    // A proxy on the same host (loopback peer) is not trusted either while
+    // the list is empty.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            [127, 0, 0, 1],
+            Method::GET,
+            "/setup",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Control: the same LAN peer without forwarding headers is a LAN client.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        config.system.metrics_enabled = true;
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/metrics",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(body_text(response).await.contains("METRICS_LAN_ONLY"));
+
+    // Control: a scraper on the Docker network, connecting directly.
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/metrics",
+            &[],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn logged_in_requests_through_an_unlisted_proxy_still_work()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // No lockout: only the setup and /metrics LAN gates change. A logged-in
+    // user behind an unlisted reverse proxy keeps working.
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    let token = create_session(state.db.as_ref()).await?;
+    let cookie = format!("alchemist_session={token}");
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/settings/bundle",
+            &[
+                ("X-Forwarded-For", "203.0.113.9"),
+                ("X-Real-IP", "203.0.113.9"),
+                ("Cookie", cookie.as_str()),
+            ],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn listed_proxy_forwards_the_real_client_to_the_setup_gate()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (_state, app, config_path, db_path) = build_test_app(true, 8, |config| {
+        config.system.trusted_proxies = vec!["172.18.0.2".to_string()];
+    })
+    .await?;
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[("X-Forwarded-For", "192.168.1.40")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/setup/status",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    cleanup_paths(&[config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn ignored_forwarding_headers_are_warned_about_once()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let peer = IpAddr::from(DOCKER_PROXY_PEER);
+
+    let (state, _app, config_path, db_path) = build_test_app(false, 8, |_| {}).await?;
+    assert!(
+        middleware::warn_ignored_forwarding_once(&state, peer),
+        "the first ignored forwarding header must log the warning"
+    );
+    assert!(
+        !middleware::warn_ignored_forwarding_once(&state, peer),
+        "the warning is logged once per process, not per request"
+    );
+
+    // Any proxied /api request (not only setup or /metrics) reaches the
+    // warning, so operators who never open setup still see it.
+    let (proxied_state, proxied_app, proxied_config, proxied_db) =
+        build_test_app(false, 8, |_| {}).await?;
+    let response = proxied_app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/api/health",
+            &[("X-Forwarded-For", "203.0.113.9")],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        !middleware::warn_ignored_forwarding_once(&proxied_state, peer),
+        "the proxied request should already have logged the warning"
+    );
+
+    cleanup_paths(&[config_path, db_path, proxied_config, proxied_db]);
     Ok(())
 }
 

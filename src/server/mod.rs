@@ -194,8 +194,13 @@ pub struct AppState {
     pub(crate) login_rate_limiter: Mutex<HashMap<IpAddr, RateLimitEntry>>,
     pub(crate) global_rate_limiter: Mutex<HashMap<IpAddr, RateLimitEntry>>,
     pub(crate) sse_connections: Arc<std::sync::atomic::AtomicUsize>,
-    /// IPs whose proxy headers are trusted. Empty = trust all private ranges.
+    /// Reverse proxies whose forwarding headers (`X-Forwarded-For`,
+    /// `X-Real-IP`) are honoured. Empty: forwarding headers are ignored and
+    /// the TCP peer is treated as the client.
     pub(crate) trusted_proxies: Vec<IpAddr>,
+    /// Set once the "forwarding headers from an unlisted proxy" warning has
+    /// been logged, so it appears once per process rather than per request.
+    pub(crate) ignored_forwarding_warned: AtomicBool,
     /// If set, setup endpoints require `?token=<value>` query parameter.
     pub(crate) setup_token: Option<String>,
     /// Persistent Prometheus counters and histograms. Updated by a
@@ -403,6 +408,7 @@ pub async fn run_server(args: RunServerArgs) -> Result<()> {
         global_rate_limiter: Mutex::new(HashMap::new()),
         sse_connections: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         trusted_proxies,
+        ignored_forwarding_warned: AtomicBool::new(false),
         setup_token,
         metrics: app_metrics,
     });

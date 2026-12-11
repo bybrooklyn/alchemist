@@ -159,26 +159,47 @@ pub(crate) async fn auth_middleware(
         && normalized_path != "/api/health"
         && normalized_path != "/api/ready"
     {
-        let allowed = if let Some(expected_token) = &state.setup_token {
+        let gate = if let Some(expected_token) = &state.setup_token {
             // Token mode: require `?token=<value>` regardless of client IP.
             // Percent-decode the raw query value first (browsers/clients may
             // URL-encode it) and compare in constant time so the comparison
             // cannot leak the token via response timing.
-            req.uri()
+            let token_ok = req
+                .uri()
                 .query()
                 .and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix("token=")))
                 .map(|t| constant_time_str_eq(&percent_decode(t), expected_token.as_str()))
-                .unwrap_or(false)
+                .unwrap_or(false);
+            if token_ok {
+                LanGate::Allowed
+            } else {
+                LanGate::Refused
+            }
         } else {
-            request_is_lan(&req, &state.trusted_proxies)
+            lan_gate(&req, &state)
         };
 
-        if !allowed {
-            return api_error_response(
-                StatusCode::FORBIDDEN,
-                "SETUP_ACCESS_FORBIDDEN",
-                "Alchemist setup is only available from the local network",
-            );
+        match gate {
+            LanGate::Allowed => {}
+            LanGate::Refused => {
+                return api_error_response(
+                    StatusCode::FORBIDDEN,
+                    "SETUP_ACCESS_FORBIDDEN",
+                    "Alchemist setup is only available from the local network",
+                );
+            }
+            LanGate::RefusedUnlistedProxy => {
+                return api_error_response(
+                    StatusCode::FORBIDDEN,
+                    "SETUP_ACCESS_FORBIDDEN",
+                    "Alchemist setup is only available from the local network. This \
+                     request came through a reverse proxy that is not listed in \
+                     system.trusted_proxies, so the real client is unknown. Add the \
+                     proxy's IP to system.trusted_proxies, or set \
+                     ALCHEMIST_SETUP_TOKEN and open /setup?token=<value>, or connect \
+                     to Alchemist directly from the local network.",
+                );
+            }
         }
     }
 
@@ -187,14 +208,22 @@ pub(crate) async fn auth_middleware(
     // Operators behind a reverse proxy can list the proxy in `trusted_proxies`
     // so the resolved client IP is used for the LAN check.
     if normalized_path == "/metrics" {
-        if request_is_lan(&req, &state.trusted_proxies) {
-            return next.run(req).await;
-        }
-        return api_error_response(
-            StatusCode::FORBIDDEN,
-            "METRICS_LAN_ONLY",
-            "Metrics are only available from the local network",
-        );
+        return match lan_gate(&req, &state) {
+            LanGate::Allowed => next.run(req).await,
+            LanGate::Refused => api_error_response(
+                StatusCode::FORBIDDEN,
+                "METRICS_LAN_ONLY",
+                "Metrics are only available from the local network",
+            ),
+            LanGate::RefusedUnlistedProxy => api_error_response(
+                StatusCode::FORBIDDEN,
+                "METRICS_LAN_ONLY",
+                "Metrics are only available from the local network. This request \
+                 came through a reverse proxy that is not listed in \
+                 system.trusted_proxies, so the real client is unknown. Add the \
+                 proxy's IP to system.trusted_proxies, or scrape Alchemist directly.",
+            ),
+        };
     }
 
     // 1. API Protection: Only lock down /api routes
@@ -325,6 +354,34 @@ fn normalize_api_path(path: &str) -> String {
     path.to_string()
 }
 
+/// Outcome of the LAN-only checks (setup while it is pending, `/metrics`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LanGate {
+    Allowed,
+    Refused,
+    /// Refused because the request came through a proxy that is not in
+    /// `trusted_proxies`, so the real client is unknown.
+    RefusedUnlistedProxy,
+}
+
+fn lan_gate(req: &Request, state: &AppState) -> LanGate {
+    // A request that carries forwarding headers from a peer that is not a
+    // trusted proxy evidently came through a proxy, and the real client
+    // behind it is unknown. The peer's own address (typically the proxy's
+    // private Docker or loopback address) says nothing about the client, so
+    // it must not count as LAN. A client that adds these headers itself can
+    // only lock itself out, never in.
+    if let Some(peer) = ignored_forwarding_peer(req, &state.trusted_proxies) {
+        warn_ignored_forwarding_once(state, peer);
+        return LanGate::RefusedUnlistedProxy;
+    }
+    if request_is_lan(req, &state.trusted_proxies) {
+        LanGate::Allowed
+    } else {
+        LanGate::Refused
+    }
+}
+
 fn request_is_lan(req: &Request, trusted_proxies: &[IpAddr]) -> bool {
     let direct_peer = req
         .extensions()
@@ -420,6 +477,9 @@ pub(crate) async fn rate_limit_middleware(
         return next.run(req).await;
     }
 
+    if let Some(peer) = ignored_forwarding_peer(&req, &state.trusted_proxies) {
+        warn_ignored_forwarding_once(&state, peer);
+    }
     let ip = request_ip(&req, &state.trusted_proxies).unwrap_or(IpAddr::from([0, 0, 0, 0]));
     if !allow_global_request(&state, ip).await {
         return api_error_response(
@@ -528,6 +588,45 @@ pub(crate) fn get_cookie_value(headers: &axum::http::HeaderMap, name: &str) -> O
     None
 }
 
+/// Log, once per process, that forwarding headers arrived from a peer that is
+/// not a trusted proxy and were ignored. Returns whether this call logged.
+pub(crate) fn warn_ignored_forwarding_once(state: &AppState, peer: IpAddr) -> bool {
+    if state
+        .ignored_forwarding_warned
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return false;
+    }
+    tracing::warn!(
+        peer_ip = %peer,
+        "A request from {peer} carries X-Forwarded-For / X-Real-IP / Forwarded \
+         headers, but {peer} is not listed in system.trusted_proxies, so Alchemist \
+         ignores them and treats {peer} as the client. If {peer} is your reverse \
+         proxy: every client behind it shares one rate-limit bucket, and the setup \
+         page and /metrics refuse requests that come through it. Add the proxy's IP \
+         to system.trusted_proxies to fix both. This warning is logged once."
+    );
+    true
+}
+
+/// Headers a reverse proxy adds to name the client it forwards for.
+const FORWARDING_HEADERS: [&str; 3] = ["X-Forwarded-For", "X-Real-IP", "Forwarded"];
+
+/// The TCP peer of a request that carries forwarding headers which were not
+/// honoured because the peer is not a trusted proxy. `None` when there are no
+/// such headers or when the peer is a trusted proxy.
+fn ignored_forwarding_peer(req: &Request, trusted_proxies: &[IpAddr]) -> Option<IpAddr> {
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| normalize_ip(info.0.ip()))?;
+    let forwarded = FORWARDING_HEADERS
+        .iter()
+        .any(|name| req.headers().contains_key(*name));
+    (forwarded && !forwarding_trusted(peer, trusted_proxies)).then_some(peer)
+}
+
 pub(crate) fn request_ip(req: &Request, trusted_proxies: &[IpAddr]) -> Option<IpAddr> {
     let peer_ip = req
         .extensions()
@@ -542,22 +641,14 @@ pub(crate) fn resolved_client_ip(
     headers: &HeaderMap,
     trusted_proxies: &[IpAddr],
 ) -> Option<IpAddr> {
-    let peer_ip = peer_ip.map(normalize_ip);
-
-    // When no trusted proxies are configured, forwarded headers are entirely
-    // untrustworthy: any client (including hosts on the LAN) can spoof
-    // `X-Forwarded-For` / `X-Real-IP` to impersonate an arbitrary source. In
-    // that mode we ignore forwarded headers completely and use the direct TCP
-    // peer address. This closes both the setup-gate LAN bypass and the
-    // per-IP rate-limit bypass.
-    if trusted_proxies.is_empty() {
-        return peer_ip;
-    }
-
-    // With trusted proxies configured, only honour forwarded headers when the
-    // direct TCP peer is itself a trusted reverse proxy (or loopback).
-    let peer = peer_ip?;
-    if !is_trusted_peer(peer, trusted_proxies) {
+    // Forwarded headers are only honoured when the direct TCP peer is a
+    // configured trusted proxy. With no trusted proxies configured they are
+    // ignored completely: any client (including hosts on the LAN) can spoof
+    // `X-Forwarded-For` / `X-Real-IP` to impersonate an arbitrary source, so
+    // the direct TCP peer is the client. This closes both the setup-gate LAN
+    // bypass and the per-IP rate-limit bypass.
+    let peer = peer_ip.map(normalize_ip)?;
+    if !forwarding_trusted(peer, trusted_proxies) {
         return Some(peer);
     }
 
@@ -614,33 +705,28 @@ fn rightmost_untrusted_forwarded_for(
     None
 }
 
-/// Returns true if the peer IP may be trusted to set forwarded headers.
-///
-/// When `trusted_proxies` is non-empty, only loopback addresses and the
-/// explicitly configured IPs are trusted, tightening the default which
-/// previously trusted all RFC-1918 private ranges.
+/// Whether forwarding headers from `peer` are honoured: only when at least
+/// one trusted proxy is configured and `peer` is one of them (or loopback).
+/// With an empty list nothing is trusted, not even loopback.
+fn forwarding_trusted(peer: IpAddr, trusted_proxies: &[IpAddr]) -> bool {
+    !trusted_proxies.is_empty() && is_trusted_peer(peer, trusted_proxies)
+}
+
+/// Whether `ip` is a trusted proxy hop: loopback or one of the configured
+/// `trusted_proxies`. Only consulted once `forwarding_trusted` has confirmed
+/// that the list is non-empty.
 fn is_trusted_peer(ip: IpAddr, trusted_proxies: &[IpAddr]) -> bool {
     let ip = normalize_ip(ip);
     let is_loopback = match ip {
         IpAddr::V4(v4) => v4.is_loopback(),
         IpAddr::V6(v6) => v6.is_loopback(),
     };
-    if is_loopback {
-        return true;
-    }
-    if trusted_proxies.is_empty() {
-        // Legacy: trust all private ranges when no explicit list is configured.
-        match ip {
-            IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
-            IpAddr::V6(v6) => v6.is_unique_local() || v6.is_unicast_link_local(),
-        }
-    } else {
-        trusted_proxies
+    is_loopback
+        || trusted_proxies
             .iter()
             .copied()
             .map(normalize_ip)
             .any(|trusted| trusted == ip)
-    }
 }
 
 fn is_lan_ip(ip: IpAddr) -> bool {
