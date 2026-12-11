@@ -263,6 +263,13 @@ All notable changes to this project will be documented in this file.
   paths losslessly would change every place a job path is read. The file is
   never touched; restarting the entry fails because nothing exists at the path
   shown. A rescan does not add it twice or queue it.
+- On the Jobs page, raising, lowering or resetting a job's priority and then
+  switching tab (or changing sort, page or search) before the request
+  returned no longer fills the new tab with the old tab's jobs. The refresh
+  after a job action used the view from when the action started, and being
+  the newest request it got past the out-of-order guard added in 0.3.5; the
+  wrong rows stayed until the next 5-second refresh. It now loads the view
+  showing when the action finishes.
 
 ### Changed
 

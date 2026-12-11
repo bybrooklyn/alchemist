@@ -578,3 +578,89 @@ test("failed job with no failure summary shows fallback message", async ({ page 
   await expect(page.getByText("Failure Reason")).toBeVisible();
   await expect(page.getByText(/No error details captured/)).toBeVisible();
 });
+
+test("row selection works from the keyboard and never carries over to another tab", async ({ page }) => {
+  // P2-47: Space must toggle a row, and changing the filter must drop the
+  // selection at once, so a batch action can only reach rows on screen.
+  let releaseFailed = () => {};
+  const failedReleased = new Promise<void>((resolve) => {
+    releaseFailed = resolve;
+  });
+  let batchBody: { action: string; ids: number[] } | null = null;
+
+  await page.route("**/api/jobs/table**", async (route) => {
+    const status = new URL(route.request().url()).searchParams.get("status");
+    if (status === "failed,cancelled") {
+      await failedReleased;
+      await fulfillJson(route, 200, [failedJob]);
+      return;
+    }
+    await fulfillJson(route, 200, [queuedJob, failedJob]);
+  });
+  await page.route("**/api/jobs/batch", async (route) => {
+    batchBody = route.request().postDataJSON() as { action: string; ids: number[] };
+    await fulfillJson(route, 200, { count: batchBody.ids.length });
+  });
+
+  await page.goto("/jobs");
+  const queuedBox = page.getByRole("checkbox", { name: "Select queued.mkv" });
+  const failedBox = page.getByRole("checkbox", { name: "Select failed.mkv" });
+  const selectAll = page.getByRole("checkbox", { name: "Select all loaded jobs" });
+  const selectionBar = page.getByText(/^\d+ selected$/);
+
+  await queuedBox.focus();
+  await page.keyboard.press("Space");
+  await expect(queuedBox).toBeChecked();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(queuedBox).not.toBeChecked();
+  await expect(selectionBar).toHaveCount(0);
+
+  await selectAll.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(selectionBar).toHaveCount(0);
+
+  await queuedBox.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("1 selected")).toBeVisible();
+
+  // The Failed tab's rows are still loading: the old selection must already
+  // be gone rather than waiting for the new rows to prune it.
+  const failedTab = page.getByRole("button", { name: /^Failed$/ });
+  await failedTab.click();
+  await expect(failedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(selectionBar).toHaveCount(0);
+  await expect(queuedBox).not.toBeChecked();
+
+  releaseFailed();
+  await expect(page.getByTitle("/media/queued.mkv")).toHaveCount(0);
+  await failedBox.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await page.getByRole("button", { name: "Delete" }).first().click();
+  await page.getByRole("dialog", { name: "Delete jobs" }).getByRole("button", { name: "Delete" }).click();
+
+  await expect.poll(() => batchBody).toEqual({ action: "delete", ids: [failedJob.id] });
+});
+
+test("shift-click selects a range of rows", async ({ page }) => {
+  await page.route("**/api/jobs/table**", async (route) => {
+    await fulfillJson(route, 200, [queuedJob, failedJob, cancelledJob, completedJob]);
+  });
+
+  await page.goto("/jobs");
+  await page.getByRole("checkbox", { name: "Select queued.mkv" }).click();
+  await page.getByRole("checkbox", { name: "Select cancelled.mkv" }).click({ modifiers: ["Shift"] });
+
+  await expect(page.getByText("3 selected")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Select failed.mkv" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Select completed.mkv" })).not.toBeChecked();
+
+  // A plain click afterwards toggles one row only.
+  await page.getByRole("checkbox", { name: "Select completed.mkv" }).click();
+  await expect(page.getByText("4 selected")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select failed.mkv" }).click();
+  await expect(page.getByText("3 selected")).toBeVisible();
+});
