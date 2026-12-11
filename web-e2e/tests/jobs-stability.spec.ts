@@ -419,3 +419,66 @@ test("a slow response for an earlier tab never replaces the current tab's rows",
   await expect(page.getByTitle(currentFailed.input_path)).toBeVisible();
   await expect(page.getByTitle(staleQueued.input_path)).toHaveCount(0);
 });
+
+test("a priority change that finishes after a tab switch refreshes the tab now showing", async ({ page }) => {
+  // The refresh after a row action used to run with the tab, sort, page and
+  // search from when the action started. Switching tabs while the action was
+  // in flight loaded the old tab's rows into the new tab until the next poll.
+  const queuedRow: JobFixture = { ...queuedJob, id: 71, input_path: "/media/priority-queued.mkv" };
+  const failedRow: JobFixture = {
+    ...queuedJob,
+    id: 72,
+    input_path: "/media/priority-failed.mkv",
+    status: "failed",
+  };
+  let releasePriority = () => {};
+  const priorityReleased = new Promise<void>((resolve) => {
+    releasePriority = resolve;
+  });
+  let released = false;
+  const statusesAfterRelease: Array<string | null> = [];
+
+  await page.route("**/api/jobs/table**", async (route) => {
+    const status = new URL(route.request().url()).searchParams.get("status");
+    if (released) {
+      statusesAfterRelease.push(status);
+    }
+    await fulfillJson(route, 200, status === "failed,cancelled" ? [failedRow] : [queuedRow, failedRow]);
+  });
+  await page.route(`**/api/jobs/${queuedRow.id}/priority`, async (route) => {
+    await priorityReleased;
+    await fulfillJson(route, 200, { id: queuedRow.id, priority: 10 });
+  });
+
+  await page.goto("/jobs");
+  const row = page.locator("tbody tr").filter({ has: page.getByTitle(queuedRow.input_path) });
+  await row.getByTitle("Actions").click();
+  await page.getByRole("menuitem", { name: "Raise priority" }).click();
+
+  const failedTab = page.getByRole("button", { name: /^Failed$/ });
+  await failedTab.click();
+  await expect(failedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTitle(failedRow.input_path)).toBeVisible();
+  await expect(page.getByTitle(queuedRow.input_path)).toHaveCount(0);
+
+  await page.evaluate((stalePath) => {
+    const flagged = window as unknown as { staleRowRendered: boolean };
+    flagged.staleRowRendered = false;
+    new MutationObserver(() => {
+      if (document.querySelector(`tbody [title="${stalePath}"]`)) {
+        flagged.staleRowRendered = true;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }, queuedRow.input_path);
+
+  released = true;
+  releasePriority();
+  // The success toast is shown once the follow-up refresh has finished.
+  await expect(page.getByText(`Priority raised for job #${queuedRow.id}.`).first()).toBeVisible();
+
+  expect(statusesAfterRelease.length).toBeGreaterThan(0);
+  expect(statusesAfterRelease.every((status) => status === "failed,cancelled")).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { staleRowRendered: boolean }).staleRowRendered)).toBe(false);
+  await expect(failedTab).toHaveAttribute("aria-pressed", "true");
+  expect(await page.getByTitle(queuedRow.input_path).count()).toBe(0);
+});

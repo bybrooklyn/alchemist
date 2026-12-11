@@ -1457,6 +1457,16 @@ current tab's rows" holds the Queued response, switches to Failed, then releases
 `MutationObserver` so the 5 s poll cannot hide a stale render. It fails without the sequence
 check.
 
+A remaining path was fixed on 2026-12-10: the refresh after a job action (`onRefresh` from
+`useJobDetailController`, used by row-menu and detail-modal priority changes) called the
+`fetchJobs` closure from when the action started. Switching tab while the action's request was
+in flight made that refresh the newest request for the old view, so it passed the guard and
+replaced the new tab's rows until the next poll. `onRefresh` now goes through
+`latestFetchJobsRef`. Test: "a priority change that finishes after a tab switch refreshes the
+tab now showing" in the same spec. Batch actions, clear-completed and enqueue still call
+`fetchJobs` directly: they wait for their request while a `ConfirmDialog` or the Add file
+dialog keeps the page inert, so the view cannot change underneath them.
+
 **Files:**
 - `web/src/components/JobManager.tsx:368–411` — `fetchJobs` closes over tab/sort/page/search at call time and unconditionally `setJobs(data)`; there is no sequence token or AbortController.
 - `web/src/components/JobManager.tsx:421–438` — the 5 s poll plus SSE-triggered throttled refreshes multiply concurrent in-flight requests across filter changes.

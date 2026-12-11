@@ -388,8 +388,14 @@ function JobManager() {
     }, [activeTab, debouncedSearch, page, sortBy, sortDesc, reasonCode, failureCode]);
 
     const fetchJobsRef = useRef<() => Promise<void>>(async () => undefined);
+    // The refresh after a job action runs once the action's request returns.
+    // By then the user may have changed tab, sort, page or search; a fetch
+    // for the view captured when the action started would be the newest
+    // request, pass the sequence guard and replace the current rows.
+    const latestFetchJobsRef = useRef(fetchJobs);
 
     useEffect(() => {
+        latestFetchJobsRef.current = fetchJobs;
         fetchJobsRef.current = async () => {
             await fetchJobs(true);
         };
@@ -442,7 +448,7 @@ function JobManager() {
         focusedEmptyState,
     } = useJobDetailController({
         onRefresh: async () => {
-            await fetchJobs();
+            await latestFetchJobsRef.current();
         },
     });
 

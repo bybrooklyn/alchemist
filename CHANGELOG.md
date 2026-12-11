@@ -199,6 +199,13 @@ All notable changes to this project will be documented in this file.
 - Log pruning deletes in small batches, and logs are also capped at 200,000
   rows in addition to `log_retention_days`. At startup, existing ffmpeg banner
   rows are removed in the background (safe to repeat; no schema change).
+- On the Jobs page, raising, lowering or resetting a job's priority and then
+  switching tab (or changing sort, page or search) before the request
+  returned no longer fills the new tab with the old tab's jobs. The refresh
+  after a job action used the view from when the action started, and being
+  the newest request it got past the out-of-order guard added in 0.3.5; the
+  wrong rows stayed until the next 5-second refresh. It now loads the view
+  showing when the action finishes.
 
 ### Changed
 
