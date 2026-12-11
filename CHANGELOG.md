@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file.
   splicing it into the statement.
 - framer-motion 15 for UI animations (exiting dialogs are now `inert` while
   they animate out; layout and drag code loads on demand).
+- The frontend typecheck runs on TypeScript 7 (the native compiler).
+  TypeScript 6 stays installed for `astro check`, which does not support 7 yet.
 
 ### Security
 

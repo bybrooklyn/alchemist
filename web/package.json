@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "typecheck": "astro sync && tsc -p tsconfig.json --noEmit",
+    "typecheck": "astro sync && node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit",
     "check": "astro check",
     "build": "astro build",
     "preview": "astro preview",
@@ -32,7 +32,8 @@
     "autoprefixer": "^10.7.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "typescript7": "npm:typescript@7.0.2"
   },
   "overrides": {
     "baseline-browser-mapping": "^2.11.25",
