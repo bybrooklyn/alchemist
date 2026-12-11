@@ -97,7 +97,7 @@ impl ConfigWizard {
         let directories = Self::prompt_directories()?;
 
         // Build config
-        let config = Config {
+        let mut config = Config {
             appearance: crate::config::AppearanceConfig::default(),
             updates: crate::config::UpdatesConfig::default(),
             transcode: crate::config::TranscodeConfig {
@@ -144,6 +144,20 @@ impl ConfigWizard {
             mcp: crate::config::McpConfig::default(),
         };
 
+        // The wizard does not ask about watch folders, notifications,
+        // schedules, file settings or the theme. Keep what the database holds
+        // for them (a lost config, or a 0.2.x install), or the next start
+        // would project this file's empty sections over them (P1-18).
+        if let Some(db) = db {
+            let adoption = crate::settings::adopt_database_settings(db, &mut config).await?;
+            if adoption.changed_config() {
+                println!("\nKept from the database: {}.", adoption.summary());
+            }
+            for note in &adoption.notes {
+                println!("  Note: {}", note);
+            }
+        }
+
         // Show summary
         Self::show_summary(&config);
 
@@ -158,6 +172,19 @@ impl ConfigWizard {
 
         // Write to file
         Self::write_config(config_path, &config)?;
+
+        // config.toml now holds everything a 0.2.x database held, so startup
+        // must not adopt it again: a row removed from the file before the
+        // next start stays removed (P1-18). If this fails, the next start
+        // finds nothing new to adopt and finishes it instead.
+        if let Some(db) = db
+            && db.legacy_settings_adoption_pending().await?
+            && let Err(err) = db.finish_legacy_settings_adoption().await
+        {
+            println!(
+                "Note: could not record that the database's settings are in config.toml: {err}"
+            );
+        }
 
         // Create user if requested
         if let Some((username, password)) = admin_user

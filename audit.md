@@ -1,7 +1,12 @@
 # Audit Findings
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
+> 2026-12-11, 1.0.0 blocker: P1-18. Upgrading from 0.2.x deleted the notification
+> targets, schedule windows, watch folders and theme that 0.2.x kept only in the
+> database, and reset its file settings. Verified with the published 1.0.0-rc.1
+> binary; resolved on `fix/legacy-settings-upgrade`.
+>
 > 2026-12-10, release prep: RG-26, RG-27, UX-19, UX-20, TD-29 and TD-30 recorded from the
 > 1.0 P2 work (none is P1/P2); every P1/P2 entry is resolved.
 >
@@ -408,6 +413,123 @@ A separate `stalled` flag distinguishes the watchdog kill. It now returns
 Last output:\n…")`, which `map_failure` classifies as `JobFailure::Transient` — so the job
 is marked `Failed`, gets a real explanation, and is retried with backoff. The user's
 cancel channel still returns `Cancelled`.
+
+---
+
+### [P1-18] Upgrading from 0.2.x deletes notification targets, schedule windows, watch folders and the theme on first start
+
+**Status: RESOLVED (2026-12-11).**
+
+**Files:**
+- `src/main.rs:514–528` — startup called `project_config_to_db` right after opening the database; now calls `settings::adopt_and_project`.
+- `src/main.rs:135–190` — `apply_reloaded_config`, the config-file reload, which projected the same way, including the defaults a missing file loads as.
+- `src/db/config.rs:885–920` — `replace_config_projection` replaces `watch_dirs`, `notification_targets`, `schedule_windows`, `file_settings` and the `active_theme_id` preference with config.toml.
+- `src/db/config.rs:33–58` — `flag_legacy_settings_database` (fix), called from `Db::new` before migrations (`src/db/mod.rs:117`).
+- `src/db/config.rs:955–1067` — the marker accessors and `get_database_settings` (fix).
+- `src/settings.rs:115–466` — `adopt_and_project`, `merge_database_settings`, `notification_target_from_row`, `save_adopted_config` (fix).
+- `src/wizard.rs:148–186` — the CLI wizard (`alchemist --wizard`) wrote empty sections (fix).
+
+**Severity:** P1
+
+**Problem:**
+
+Alchemist 0.2.x kept extra watch folders, notification targets, schedule windows, file
+settings and the theme only in the database: `git show v0.2.9:src/config.rs` has no such
+sections and there is no projection. 0.3.0 made config.toml their source of truth, and
+every start since runs `project_config_to_db`, which replaces those tables with what
+config.toml says. A 0.2.x config.toml says nothing about them, so the first start after
+upgrading deleted every notification target, schedule window, database-managed watch
+folder and the theme, and reset file settings to `mkv` / `-alchemist` / `keep`. Media and
+job history survived. Reproduced with the published 1.0.0-rc.1 binary on
+`tests/fixtures/db_v0_2_5.sqlite`: after one start those rows were gone and file settings
+went from `mp4|-legacy|replace` to `mkv|-alchemist|keep`. A lost config file did the same
+to any install, since the missing file loads as `Config::default()`, which is then
+projected. `tests/integration_db_upgrade.rs` checked the migrated database but never ran
+the startup projection, so it missed this.
+
+```rust
+let db = Arc::new(db::Db::new(db_path.to_string_lossy().as_ref()).await?);
+alchemist::settings::project_config_to_db(db.as_ref(), &config).await?; // replaces the tables
+```
+
+**Fix (applied):**
+
+1. `Db::new` reads `schema_info.schema_version` before migrating. At 2 or lower (what
+   0.2.x leaves; 3 comes from `20260320090000_jobs_archived`, which shipped with the
+   projection in 0.3.0, and the projection commit is its ancestor), or when it does not
+   parse, it inserts `legacy_settings_adoption = pending`. This runs before migrations
+   because each migration commits on its own, so an interrupted run would hide the old
+   version. A fresh database has no `schema_info` yet and is not marked.
+2. Startup and the config reload call `settings::adopt_and_project`. The database's
+   settings are adopted when config.toml is missing (it is then the only copy) or the
+   marker is `pending`. Lists are merged: watch folders by path, targets by type and
+   settings, windows by value, anything the config already has is skipped. File settings
+   and the theme are taken only while the config still has the defaults.
+3. With an existing config, the adopted config is checked to serialize and load back.
+   The old file is copied to `config.toml.before-db-settings.bak`, config.toml is saved,
+   then projected, and the marker becomes `done`. So adoption runs once, and a later
+   removal from config.toml stays removed. If `ALCHEMIST_CONFIG_MUTABLE=false` or the
+   save fails, the adopted settings are used for that run and kept in the database, the
+   marker stays `pending`, and the next start tries again.
+4. With no config file, the config is rebuilt from the database in memory. Nothing is
+   written and the marker is untouched, so setup mode appears exactly as before. The
+   setup wizard starts from the settings bundle, which now carries those settings with
+   secrets masked. Its save restores the secrets from the running config and writes
+   everything to config.toml.
+5. A database that never belonged to 0.2.x gets no marker, so its rows are still
+   replaced by config.toml, as before.
+6. CLI overrides are applied after the adoption save, so `--append` and
+   `--output-directory` never reach config.toml.
+7. 0.2.x shapes are mapped. Notification targets are read through their v2 columns,
+   which migration `20260407110000` fills from `target_type` / `endpoint_url` /
+   `auth_token`. The JSON null that a missing token becomes is dropped: TOML cannot hold
+   it, and the save failed with `unsupported unit type`. 0.2.x event names
+   (`completed`, `failed`, `queued`) are normalized. Schedule days are parsed from JSON,
+   and watch folders keep `recursive`. Secrets go into config.toml as the database
+   stored them.
+8. Rows that cannot be represented are logged by name and reason, with no secret, and
+   are not carried over:
+   - a target that cannot send: a Gotify target without a token, or an empty URL;
+   - a schedule window that fails validation;
+   - file settings with a path separator.
+
+   Two kinds of row are kept in a changed form:
+   - a target with no event Alchemist sends is kept but disabled;
+   - a target with no name gets its type's name.
+
+   The `extensions` column and rows with `enabled = 0` are reported but not carried
+   over. config.toml has no field for either, and no release ever wrote them.
+9. `alchemist --wizard` starts the sections it does not ask about from the database, so
+   recreating a lost config no longer empties them. After writing, it marks a pending
+   database `done`.
+10. A config reload refuses a missing config.toml and keeps the running config.
+    Renaming the file away sends `Modify(Name(From))` for its path, which reloads, and
+    `Config::load` then returned the defaults, which the projection wrote over the
+    database. This path predates 1.0.0-rc.1.
+
+Tests:
+
+- `tests/integration_db_upgrade.rs` runs `adopt_and_project` on the v0.2.5 fixture, with
+  extra Gotify and webhook rows (one with no token), a non-recursive folder and a
+  disabled window. The database is reopened for each start. The tests cover:
+  - a 0.2.x-style config.toml (`v0_2_5_upgrade_with_legacy_config_keeps_database_settings`);
+  - no config file, then the wizard's bundle round trip (`v0_2_5_upgrade_without_config_file_keeps_database_settings`);
+  - deletion after adoption, of one target and then of every section (`settings_removed_from_config_after_adoption_stay_removed`);
+  - a read-only config (`read_only_config_keeps_database_settings_until_saved`);
+  - CLI overrides (`cli_overrides_are_not_saved_by_adoption`);
+  - a non-0.2.x database whose stray rows are still replaced (`current_install_database_rows_missing_from_config_are_replaced`).
+- With `adopt_and_project` reduced to the old projection-only behaviour, all five 0.2.x
+  tests fail: the database comes back empty with `mkv|-alchemist|keep`.
+- Unit tests in `src/settings.rs` cover the row mapping, and
+  `db::config::tests::legacy_settings_flag_follows_the_pre_migration_schema_version`
+  covers the marker.
+- `tests::config_reload_of_a_missing_file_keeps_settings` in `src/main.rs` covers the
+  reload. It fails without the guard.
+- Checked live with the built binary on fixture copies:
+  - a 0.2.x config, over two starts;
+  - no config, then a real `POST /api/setup/complete` with the bundle: config.toml got
+    the real webhook URL and every row survived;
+  - `alchemist --wizard` under a pseudo-terminal.
 
 ---
 
@@ -4548,3 +4670,13 @@ pinned against its sibling `analyze_job_only_marks_job_failed_without_decision_o
 which still asserts the opposite for the transient path. P1-17 has no automated test — the
 watchdog's 120 s timeout is not configurable, and making it so to test a three-line flag
 change was not worth the surface.
+
+**The 2026-12-11 1.0.0 blocker (one P1): RESOLVED.**
+
+1. **[P1-18] 0.2.x upgrade wipes database-held settings.** Before the projection,
+   startup adopts what a 0.2.x database holds into config.toml, once. With a missing
+   config file it rebuilds the config from the database without writing it. A reload
+   that finds config.toml missing keeps the running config. Five integration tests run
+   the real startup path on the v0.2.5 fixture, and all five fail against the old
+   projection-only behaviour. `cargo fmt`, clippy with
+   `-D clippy::unwrap_used -D clippy::expect_used`, and the full `cargo test` pass.

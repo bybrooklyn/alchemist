@@ -1,9 +1,14 @@
-use crate::config::{Config, NotificationTargetConfig};
-use crate::db::Db;
+use crate::config::{
+    CliOverrides, Config, FileSettingsConfig, NOTIFICATION_EVENT_ENCODE_COMPLETED,
+    NOTIFICATION_EVENT_ENCODE_FAILED, NotificationTargetConfig, ScheduleWindowConfig,
+    WatchDirConfig,
+};
+use crate::db::{DatabaseSettings, Db, StoredNotificationTarget};
 use crate::error::{AlchemistError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tracing::{error, info, warn};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsBundleResponse {
@@ -25,6 +30,439 @@ pub async fn project_config_to_db(db: &Db, config: &Config) -> Result<()> {
     // report one error and the database still matches either the old or
     // the new config, never a mix.
     db.replace_config_projection(config).await
+}
+
+/// Where the config Alchemist starts with came from.
+#[derive(Debug, Clone, Copy)]
+pub struct ConfigSource<'a> {
+    pub path: &'a Path,
+    /// Whether the file existed. A missing file loads as the default config.
+    pub exists: bool,
+    /// `ALCHEMIST_CONFIG_MUTABLE`: whether Alchemist may write the file.
+    pub mutable: bool,
+}
+
+/// Settings copied from the database into the config (P1-18).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingsAdoption {
+    pub watch_dirs: usize,
+    pub notification_targets: usize,
+    pub schedule_windows: usize,
+    pub file_settings: bool,
+    pub theme: bool,
+    /// Database values that could not be carried over as they were, and
+    /// what happened to each instead. Never contains a secret.
+    pub notes: Vec<String>,
+}
+
+impl SettingsAdoption {
+    /// Whether anything was added to the config.
+    pub fn changed_config(&self) -> bool {
+        self.watch_dirs > 0
+            || self.notification_targets > 0
+            || self.schedule_windows > 0
+            || self.file_settings
+            || self.theme
+    }
+
+    /// The adopted settings as a short list, for logs.
+    pub fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if self.watch_dirs > 0 {
+            parts.push(format!("{} watch folder(s)", self.watch_dirs));
+        }
+        if self.notification_targets > 0 {
+            parts.push(format!(
+                "{} notification target(s)",
+                self.notification_targets
+            ));
+        }
+        if self.schedule_windows > 0 {
+            parts.push(format!("{} schedule window(s)", self.schedule_windows));
+        }
+        if self.file_settings {
+            parts.push("file settings".to_string());
+        }
+        if self.theme {
+            parts.push("theme".to_string());
+        }
+        parts.join(", ")
+    }
+}
+
+/// Startup and config reload: copy settings that only the database holds
+/// into the config, save it, then project the config to the database as
+/// before (P1-18).
+///
+/// Alchemist 0.2.x kept extra watch folders, notification targets, schedule
+/// windows, file settings and the theme only in the database. Since 0.3.0
+/// every start replaces those tables with what config.toml says, so the
+/// first start after an upgrade from 0.2.x deleted them. Adoption runs:
+///
+/// - when the config file is missing. The database is then the only copy,
+///   so this run's config is rebuilt from it. Nothing is written: the setup
+///   wizard starts from this config and its save writes them to config.toml.
+/// - when the database was last written by 0.2.x
+///   ([`Db::legacy_settings_adoption_pending`]). Rows the config lacks are
+///   added, config.toml is saved (after a backup copy), and the database is
+///   marked so this never runs again: a later removal from config.toml
+///   stays removed. With `ALCHEMIST_CONFIG_MUTABLE=false`, or when the save
+///   fails, the adopted settings are used for this run only and the next
+///   start tries again.
+///
+/// Any other database is a projection of config.toml and is left to it.
+/// `overrides` are applied after the save, so CLI flags never reach the file.
+pub async fn adopt_and_project(
+    db: &Db,
+    config: &mut Config,
+    source: ConfigSource<'_>,
+    overrides: &CliOverrides,
+) -> Result<SettingsAdoption> {
+    let pending = db.legacy_settings_adoption_pending().await?;
+    let adoption = if !source.exists || pending {
+        let adoption = adopt_database_settings(db, config).await?;
+        log_adoption(&adoption, source);
+        adoption
+    } else {
+        SettingsAdoption::default()
+    };
+
+    let mut finished = false;
+    if source.exists && pending {
+        if !adoption.changed_config() {
+            // config.toml already holds everything the database held.
+            finished = true;
+        } else if !source.mutable {
+            warn!(
+                "ALCHEMIST_CONFIG_MUTABLE is false, so the settings adopted from the database \
+                 ({}) are not written to {:?}. They are used for this run and kept in the \
+                 database. Add them to config.toml; until then every start adopts them again.",
+                adoption.summary(),
+                source.path
+            );
+        } else {
+            match save_adopted_config(source.path, config) {
+                Ok(backup) => {
+                    info!(
+                        "Saved the adopted settings to {:?}; the previous file is kept at {:?}.",
+                        source.path, backup
+                    );
+                    finished = true;
+                }
+                Err(err) => error!(
+                    "Could not save the settings adopted from the database to {:?}: {}. They \
+                     are used for this run and kept in the database; the next start tries \
+                     again.",
+                    source.path, err
+                ),
+            }
+        }
+    }
+
+    config.apply_cli_overrides(overrides);
+    project_config_to_db(db, config).await?;
+    if finished {
+        db.finish_legacy_settings_adoption().await?;
+    }
+    Ok(adoption)
+}
+
+/// Add every setting the database holds and `config` lacks to `config`
+/// (P1-18). Lists are merged: a watch folder, notification target or
+/// schedule window the config already has is skipped, every other row is
+/// appended. File settings and the theme are taken from the database only
+/// when the config still has the defaults. Nothing is saved.
+pub async fn adopt_database_settings(db: &Db, config: &mut Config) -> Result<SettingsAdoption> {
+    let held = db.get_database_settings().await?;
+    Ok(merge_database_settings(config, &held))
+}
+
+fn merge_database_settings(config: &mut Config, held: &DatabaseSettings) -> SettingsAdoption {
+    let mut adoption = SettingsAdoption::default();
+
+    for dir in &held.watch_dirs {
+        if let Some(extensions) = dir
+            .extensions
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            adoption.notes.push(format!(
+                "watch folder {}: the database lists file extensions {} for it. No Alchemist \
+                 release has read that column and config.toml has no field for it, so it is \
+                 not carried over (every folder is scanned for the usual video extensions).",
+                dir.path, extensions
+            ));
+        }
+        if !dir.enabled {
+            adoption.notes.push(format!(
+                "watch folder {} is disabled in the database (enabled = 0), so it was not \
+                 being watched. config.toml cannot hold a disabled watch folder, so it is not \
+                 carried over; add it in Settings to watch it.",
+                dir.path
+            ));
+            continue;
+        }
+        if dir.path.is_empty()
+            || config
+                .scanner
+                .extra_watch_dirs
+                .iter()
+                .any(|existing| existing.path == dir.path)
+        {
+            continue;
+        }
+        config.scanner.extra_watch_dirs.push(WatchDirConfig {
+            path: dir.path.clone(),
+            is_recursive: dir.is_recursive,
+        });
+        adoption.watch_dirs += 1;
+    }
+
+    let held_by_config = config.notifications.targets.clone();
+    for row in &held.notification_targets {
+        let Some(target) = notification_target_from_row(row, &mut adoption.notes) else {
+            continue;
+        };
+        // A target the config already sends to (same type and settings, for
+        // example one built from a legacy `discord_webhook` line) is kept as
+        // the config has it.
+        if held_by_config.iter().any(|existing| {
+            existing.target_type == target.target_type && existing.config_json == target.config_json
+        }) {
+            continue;
+        }
+        config.notifications.targets.push(target);
+        adoption.notification_targets += 1;
+    }
+
+    let windows_held_by_config = config.schedule.windows.clone();
+    for row in &held.schedule_windows {
+        let days_of_week = match serde_json::from_str::<Vec<i32>>(&row.days_of_week) {
+            Ok(days) => days,
+            Err(err) => {
+                adoption.notes.push(format!(
+                    "schedule window {}-{} is not carried over: its days {} are not a list of \
+                     day numbers ({err}). Add it again in Settings.",
+                    row.start_time, row.end_time, row.days_of_week
+                ));
+                continue;
+            }
+        };
+        let window = ScheduleWindowConfig {
+            start_time: row.start_time.trim().to_string(),
+            end_time: row.end_time.trim().to_string(),
+            days_of_week,
+            enabled: row.enabled,
+        };
+        if let Err(err) = window.validate() {
+            adoption.notes.push(format!(
+                "schedule window {}-{} is not carried over: {err}. Add it again in Settings.",
+                row.start_time, row.end_time
+            ));
+            continue;
+        }
+        if windows_held_by_config.contains(&window) {
+            continue;
+        }
+        config.schedule.windows.push(window);
+        adoption.schedule_windows += 1;
+    }
+
+    let stored = &held.file_settings;
+    let stored_output_root = stored
+        .output_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let defaults = FileSettingsConfig::default();
+    let stored_fields = (
+        stored.delete_source,
+        stored.output_extension.as_str(),
+        stored.output_suffix.as_str(),
+        stored.replace_strategy.as_str(),
+        stored_output_root,
+    );
+    if projected_file_fields(&config.files) == projected_file_fields(&defaults)
+        && stored_fields != projected_file_fields(&defaults)
+    {
+        let has_separator = |value: &str| value.contains('/') || value.contains('\\');
+        if has_separator(&stored.output_extension) || has_separator(&stored.output_suffix) {
+            adoption.notes.push(format!(
+                "file settings are not carried over: the output extension ({}) or suffix ({}) \
+                 contains a path separator. Set them again in Settings.",
+                stored.output_extension, stored.output_suffix
+            ));
+        } else {
+            config.files.delete_source = stored.delete_source;
+            config.files.output_extension = stored.output_extension.clone();
+            config.files.output_suffix = stored.output_suffix.clone();
+            config.files.replace_strategy = stored.replace_strategy.clone();
+            config.files.output_root = stored_output_root.map(str::to_string);
+            adoption.file_settings = true;
+        }
+    }
+
+    if config.appearance.active_theme_id.is_none()
+        && let Some(theme) = held
+            .active_theme_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    {
+        config.appearance.active_theme_id = Some(theme.to_string());
+        adoption.theme = true;
+    }
+
+    adoption
+}
+
+/// The file settings the projection writes to the database.
+fn projected_file_fields(files: &FileSettingsConfig) -> (bool, &str, &str, &str, Option<&str>) {
+    (
+        files.delete_source,
+        files.output_extension.as_str(),
+        files.output_suffix.as_str(),
+        files.replace_strategy.as_str(),
+        files.output_root.as_deref(),
+    )
+}
+
+/// A notification target row as a config target, in the shape a saved
+/// config.toml loads back. `None` when it cannot be represented, with the
+/// reason in `notes`.
+fn notification_target_from_row(
+    row: &StoredNotificationTarget,
+    notes: &mut Vec<String>,
+) -> Option<NotificationTargetConfig> {
+    let name = row.name.trim();
+    let mut config_map = match serde_json::from_str::<JsonValue>(&row.config_json) {
+        Ok(JsonValue::Object(map)) => map,
+        Ok(_) | Err(_) => {
+            notes.push(format!(
+                "notification target '{name}' ({}) is not carried over: its stored settings \
+                 are not a JSON object. Add it again in Settings.",
+                row.target_type
+            ));
+            return None;
+        }
+    };
+    // Migration 20260407110000 turns a 0.2.x target's missing token into a
+    // JSON null. TOML has no null, and a missing key means the same thing.
+    config_map.retain(|_, value| !value.is_null());
+    let events = match serde_json::from_str::<Vec<String>>(&row.events) {
+        Ok(events) => events,
+        Err(err) => {
+            notes.push(format!(
+                "notification target '{name}': its stored events {} could not be read \
+                 ({err}); it is treated as having none.",
+                row.events
+            ));
+            Vec::new()
+        }
+    };
+
+    let mut target = NotificationTargetConfig {
+        name: name.to_string(),
+        target_type: row.target_type.clone(),
+        config_json: JsonValue::Object(config_map),
+        endpoint_url: None,
+        auth_token: None,
+        events,
+        enabled: row.enabled,
+    };
+    // Maps the 0.2.x event names (`completed`, `failed`, `queued`) to the
+    // current ones and drops names Alchemist never sends.
+    target.migrate_legacy_shape();
+
+    if target.name.is_empty() {
+        target.name = match target.target_type.as_str() {
+            "discord_webhook" => "Discord",
+            "gotify" => "Gotify",
+            "webhook" => "Webhook",
+            other => other,
+        }
+        .to_string();
+        notes.push(format!(
+            "a {} notification target had no name; it is carried over as '{}'.",
+            target.target_type, target.name
+        ));
+    }
+    if target.events.is_empty() {
+        // No event it listens for exists, so it never sent anything. Keep it,
+        // disabled so it still sends nothing, with the 0.2.x default events
+        // ready for when it is turned on.
+        target.events = vec![
+            NOTIFICATION_EVENT_ENCODE_COMPLETED.to_string(),
+            NOTIFICATION_EVENT_ENCODE_FAILED.to_string(),
+        ];
+        target.enabled = false;
+        notes.push(format!(
+            "notification target '{}' listened for no event Alchemist sends, so it never \
+             sent anything. It is carried over disabled, with the completed and failed \
+             events selected.",
+            target.name
+        ));
+    }
+    if let Err(err) = target.validate() {
+        notes.push(format!(
+            "notification target '{}' ({}) is not carried over: {err}. Without that it \
+             cannot send; add it again in Settings.",
+            target.name, target.target_type
+        ));
+        return None;
+    }
+    Some(target)
+}
+
+fn log_adoption(adoption: &SettingsAdoption, source: ConfigSource<'_>) {
+    for note in &adoption.notes {
+        warn!("Settings from the database: {}", note);
+    }
+    if !adoption.changed_config() {
+        return;
+    }
+    if source.exists {
+        info!(
+            "Adopted settings that only the database held (Alchemist 0.2.x kept them there) \
+             into the config: {}.",
+            adoption.summary()
+        );
+    } else {
+        info!(
+            "No config file at {:?}: rebuilt {} from the database for this run so they are \
+             not erased. Finishing setup saves them to config.toml.",
+            source.path,
+            adoption.summary()
+        );
+    }
+}
+
+/// Save a config that gained adopted settings, keeping a copy of the file
+/// it replaces. Fails, leaving the file untouched, unless the new file would
+/// load back.
+fn save_adopted_config(path: &Path, config: &Config) -> Result<PathBuf> {
+    let mut canonical = config.clone();
+    canonical.canonicalize_for_save();
+    let raw_toml = toml::to_string_pretty(&canonical)
+        .map_err(|err| AlchemistError::Config(err.to_string()))?;
+    parse_raw_config(&raw_toml)?;
+
+    let mut backup_name = path
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_else(|| "config.toml".into());
+    backup_name.push(".before-db-settings.bak");
+    let backup = path.with_file_name(backup_name);
+    // An earlier attempt whose save then failed already made this copy of the
+    // same file.
+    if !backup.exists() {
+        std::fs::copy(path, &backup).map_err(AlchemistError::Io)?;
+    }
+    config
+        .save(path)
+        .map_err(|err| AlchemistError::Config(err.to_string()))?;
+    Ok(backup)
 }
 
 pub async fn save_config_and_project(db: &Db, config_path: &Path, config: &Config) -> Result<()> {
@@ -792,6 +1230,257 @@ mod tests {
             panic!("a masked API key must not follow a changed URL");
         };
         assert_eq!(err.code(), "INTEGRATION_SECRET_REQUIRED");
+    }
+
+    fn stored_target(
+        name: &str,
+        target_type: &str,
+        config_json: &str,
+        events: &str,
+        enabled: bool,
+    ) -> StoredNotificationTarget {
+        StoredNotificationTarget {
+            name: name.to_string(),
+            target_type: target_type.to_string(),
+            config_json: config_json.to_string(),
+            events: events.to_string(),
+            enabled,
+        }
+    }
+
+    fn database_settings() -> DatabaseSettings {
+        DatabaseSettings {
+            watch_dirs: Vec::new(),
+            notification_targets: Vec::new(),
+            schedule_windows: Vec::new(),
+            file_settings: crate::db::FileSettings {
+                id: 1,
+                delete_source: false,
+                output_extension: "mkv".to_string(),
+                output_suffix: "-alchemist".to_string(),
+                replace_strategy: "keep".to_string(),
+                output_root: None,
+            },
+            active_theme_id: None,
+        }
+    }
+
+    #[test]
+    fn legacy_notification_rows_become_targets_that_load_back() {
+        let mut held = database_settings();
+        held.notification_targets = vec![
+            // Migration 20260407110000 writes a tokenless 0.2.x webhook's
+            // token as JSON null.
+            stored_target(
+                "Hook",
+                "webhook",
+                r#"{"url":"https://hook.invalid","auth_token":null}"#,
+                r#"["completed","failed","queued"]"#,
+                true,
+            ),
+            stored_target(
+                "",
+                "gotify",
+                r#"{"server_url":"https://gotify.invalid","app_token":"GOTIFYSECRET"}"#,
+                r#"["failed"]"#,
+                true,
+            ),
+            stored_target(
+                "Muted",
+                "discord_webhook",
+                r#"{"webhook_url":"https://discord.invalid/api/webhooks/1/HOOKSECRET"}"#,
+                "[]",
+                true,
+            ),
+        ];
+
+        let mut config = Config::default();
+        let adoption = merge_database_settings(&mut config, &held);
+        assert_eq!(adoption.notification_targets, 3, "{adoption:?}");
+
+        let targets = &config.notifications.targets;
+        assert_eq!(
+            targets[0].config_json,
+            serde_json::json!({ "url": "https://hook.invalid" })
+        );
+        assert_eq!(
+            targets[0].events,
+            vec!["encode.completed", "encode.failed", "encode.queued"]
+        );
+        // A nameless target gets its type's name.
+        assert_eq!(targets[1].name, "Gotify");
+        // A target with no events never sent anything: kept, disabled.
+        assert!(!targets[2].enabled);
+        assert_eq!(targets[2].events, vec!["encode.completed", "encode.failed"]);
+
+        // The saved file loads back, which a JSON null would prevent.
+        let mut canonical = config.clone();
+        canonical.canonicalize_for_save();
+        let raw = match toml::to_string_pretty(&canonical) {
+            Ok(raw) => raw,
+            Err(err) => panic!("adopted config must serialize: {err}"),
+        };
+        let reloaded = match parse_raw_config(&raw) {
+            Ok(reloaded) => reloaded,
+            Err(err) => panic!("adopted config must load back: {err}"),
+        };
+        assert_eq!(reloaded.notifications.targets, config.notifications.targets);
+
+        let notes = adoption.notes.join("\n");
+        assert!(!notes.contains("SECRET"), "{notes}");
+    }
+
+    #[test]
+    fn unsendable_legacy_targets_are_skipped_with_a_note() {
+        let mut held = database_settings();
+        held.notification_targets = vec![
+            // 0.2.x let a Gotify target be saved without its token.
+            stored_target(
+                "Tokenless",
+                "gotify",
+                r#"{"server_url":"https://gotify.invalid","app_token":""}"#,
+                r#"["completed"]"#,
+                true,
+            ),
+            stored_target("Broken", "webhook", "not json", r#"["completed"]"#, true),
+        ];
+
+        let mut config = Config::default();
+        let adoption = merge_database_settings(&mut config, &held);
+        assert_eq!(adoption.notification_targets, 0);
+        assert!(config.notifications.targets.is_empty());
+        assert_eq!(adoption.notes.len(), 2, "{adoption:?}");
+        assert!(adoption.notes[0].contains("'Tokenless'"), "{adoption:?}");
+        assert!(adoption.notes[1].contains("'Broken'"), "{adoption:?}");
+    }
+
+    #[test]
+    fn targets_the_config_already_sends_to_are_not_duplicated() {
+        // A 0.2.x config line that the config folds into a target, and the
+        // same webhook in the database under another name.
+        let raw = "[transcode]\nsize_reduction_threshold = 0.3\nmin_bpp_threshold = 0.1\n\
+                   min_file_size_mb = 50\nconcurrent_jobs = 1\n\
+                   [hardware]\nallow_cpu_fallback = true\n\
+                   [scanner]\ndirectories = []\n\
+                   [notifications]\nenabled = true\nnotify_on_complete = true\n\
+                   notify_on_failure = false\n\
+                   discord_webhook = \"https://discord.invalid/api/webhooks/1/x\"\n";
+        let mut config = match parse_raw_config(raw) {
+            Ok(config) => config,
+            Err(err) => panic!("legacy config must parse: {err}"),
+        };
+        assert_eq!(config.notifications.targets.len(), 1);
+
+        let mut held = database_settings();
+        held.notification_targets = vec![
+            stored_target(
+                "Discord alerts",
+                "discord_webhook",
+                r#"{"webhook_url":"https://discord.invalid/api/webhooks/1/x"}"#,
+                r#"["failed","completed"]"#,
+                true,
+            ),
+            stored_target(
+                "Other",
+                "webhook",
+                r#"{"url":"https://hook.invalid"}"#,
+                r#"["failed"]"#,
+                true,
+            ),
+        ];
+        let adoption = merge_database_settings(&mut config, &held);
+        assert_eq!(adoption.notification_targets, 1, "{adoption:?}");
+        let names: Vec<&str> = config
+            .notifications
+            .targets
+            .iter()
+            .map(|target| target.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Discord", "Other"]);
+    }
+
+    #[test]
+    fn config_held_lists_are_merged_and_its_own_values_kept() {
+        let mut config = Config::default();
+        config.scanner.extra_watch_dirs = vec![WatchDirConfig {
+            path: "/srv/a".to_string(),
+            is_recursive: true,
+        }];
+        config.files.output_extension = "mp4".to_string();
+        config.appearance.active_theme_id = Some("ember".to_string());
+
+        let mut held = database_settings();
+        held.watch_dirs = vec![
+            crate::db::StoredWatchDir {
+                path: "/srv/a".to_string(),
+                is_recursive: false,
+                enabled: true,
+                extensions: None,
+            },
+            crate::db::StoredWatchDir {
+                path: "/srv/b".to_string(),
+                is_recursive: false,
+                enabled: true,
+                extensions: Some(r#"["mkv"]"#.to_string()),
+            },
+            crate::db::StoredWatchDir {
+                path: "/srv/off".to_string(),
+                is_recursive: true,
+                enabled: false,
+                extensions: None,
+            },
+        ];
+        held.file_settings.output_suffix = "-legacy".to_string();
+        held.active_theme_id = Some("midnight".to_string());
+
+        let adoption = merge_database_settings(&mut config, &held);
+        assert_eq!(adoption.watch_dirs, 1, "{adoption:?}");
+        assert_eq!(
+            config.scanner.extra_watch_dirs,
+            vec![
+                WatchDirConfig {
+                    path: "/srv/a".to_string(),
+                    is_recursive: true,
+                },
+                WatchDirConfig {
+                    path: "/srv/b".to_string(),
+                    is_recursive: false,
+                },
+            ]
+        );
+        // Non-default file settings and a theme in the config win.
+        assert!(!adoption.file_settings);
+        assert_eq!(config.files.output_suffix, "-alchemist");
+        assert!(!adoption.theme);
+        assert_eq!(config.appearance.active_theme_id.as_deref(), Some("ember"));
+        // The extensions column and the disabled folder are reported.
+        assert_eq!(adoption.notes.len(), 2, "{adoption:?}");
+        assert!(adoption.notes[0].contains("/srv/b"), "{adoption:?}");
+        assert!(adoption.notes[1].contains("/srv/off"), "{adoption:?}");
+    }
+
+    #[test]
+    fn invalid_legacy_schedule_windows_are_skipped_with_a_note() {
+        let mut held = database_settings();
+        let window = |id: i64, start: &str, end: &str, days: &str| crate::db::ScheduleWindow {
+            id,
+            start_time: start.to_string(),
+            end_time: end.to_string(),
+            days_of_week: days.to_string(),
+            enabled: true,
+        };
+        held.schedule_windows = vec![
+            window(1, "22:00", "06:00", "[1,2,3]"),
+            window(2, "03:00", "03:00", "[1]"),
+            window(3, "01:00", "02:00", "weekdays"),
+        ];
+
+        let mut config = Config::default();
+        let adoption = merge_database_settings(&mut config, &held);
+        assert_eq!(adoption.schedule_windows, 1, "{adoption:?}");
+        assert_eq!(config.schedule.windows[0].days_of_week, vec![1, 2, 3]);
+        assert_eq!(adoption.notes.len(), 2, "{adoption:?}");
+        assert!(config.validate().is_ok());
     }
 
     #[test]

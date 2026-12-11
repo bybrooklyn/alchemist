@@ -141,11 +141,34 @@ async fn apply_reloaded_config(
     hardware_probe_log: &Arc<RwLock<hardware::HardwareProbeLog>>,
     event_channels: &Arc<EventChannels>,
 ) -> Result<hardware::HardwareInfo> {
-    let new_config = config::Config::load(config_path)
+    // A config file event also arrives when config.toml is renamed away or
+    // an editor briefly replaces it. `Config::load` returns the defaults for
+    // a missing file, and projecting those would replace every watch folder,
+    // notification target, schedule window and file setting in the database
+    // with nothing. Keep the running config instead (P1-18).
+    if !config_path.exists() {
+        return Err(alchemist::error::AlchemistError::Config(format!(
+            "{config_path:?} no longer exists; keeping the running configuration"
+        )));
+    }
+    let mut new_config = config::Config::load(config_path)
         .map_err(|err| alchemist::error::AlchemistError::Config(err.to_string()))?;
     let (detected_hardware, probe_log) = hardware::detect_hardware_with_log(&new_config).await?;
     let new_limit = new_config.transcode.concurrent_jobs;
-    alchemist::settings::project_config_to_db(db.as_ref(), &new_config).await?;
+    // Same adoption as at startup: while settings from a 0.2.x database are
+    // not yet in config.toml (read-only config, or a failed save), projecting
+    // the reloaded file alone would delete them (P1-18).
+    alchemist::settings::adopt_and_project(
+        db.as_ref(),
+        &mut new_config,
+        alchemist::settings::ConfigSource {
+            path: config_path,
+            exists: true,
+            mutable: runtime::config_mutable(),
+        },
+        &config::CliOverrides::default(),
+    )
+    .await?;
     persist_hardware_detection_cache(db.as_ref(), &new_config, &detected_hardware, &probe_log)
         .await;
 
@@ -463,12 +486,13 @@ async fn run() -> Result<()> {
         (config, false, true)
     };
 
-    config.apply_cli_overrides(&config::CliOverrides {
+    // Applied after settings adoption below, so CLI flags never reach config.toml.
+    let cli_overrides = config::CliOverrides {
         codec: args.codec,
         append: args.append,
         allow_cpu_encoding: args.allow_cpu_encoding,
         output_directory: args.output_directory,
-    });
+    };
     info!(
         target: "startup",
         "Config loaded (path={:?}, exists={}, mutable={}, setup_mode={}) in {} ms",
@@ -488,7 +512,20 @@ async fn run() -> Result<()> {
         std::fs::create_dir_all(parent).map_err(alchemist::error::AlchemistError::Io)?;
     }
     let db = Arc::new(db::Db::new(db_path.to_string_lossy().as_ref()).await?);
-    alchemist::settings::project_config_to_db(db.as_ref(), &config).await?;
+    // Copy settings that only the database holds (Alchemist 0.2.x, or a lost
+    // config file) into the config before the projection replaces those
+    // tables with it (P1-18).
+    alchemist::settings::adopt_and_project(
+        db.as_ref(),
+        &mut config,
+        alchemist::settings::ConfigSource {
+            path: config_path.as_path(),
+            exists: config_exists,
+            mutable: config_mutable,
+        },
+        &cli_overrides,
+    )
+    .await?;
     info!(
         target: "startup",
         "Database initialized at {:?} in {} ms",
@@ -1804,6 +1841,89 @@ mod tests {
         drop(agent);
         drop(db);
         let _ = std::fs::remove_file(config_path);
+        let _ = std::fs::remove_file(db_path);
+        Ok(())
+    }
+
+    /// Renaming config.toml away fires a reload (`Modify(Name(From))` on its
+    /// path). The reload must keep the running config and the database's
+    /// settings, not project the defaults a missing file loads as (P1-18).
+    #[tokio::test]
+    async fn config_reload_of_a_missing_file_keeps_settings()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let rename_away = Event {
+            kind: EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+            paths: vec![PathBuf::from("/tmp/alchemist-config.toml")],
+            attrs: Default::default(),
+        };
+        assert!(should_reload_config_for_event(
+            &rename_away,
+            Path::new("/tmp/alchemist-config.toml")
+        ));
+
+        let db_path = temp_db_path("alchemist_config_reload_missing");
+        let config_path = temp_config_path("alchemist_config_reload_missing");
+        let db = Arc::new(db::Db::new(db_path.to_string_lossy().as_ref()).await?);
+
+        let mut running = config::Config::default();
+        running.scanner.extra_watch_dirs = vec![config::WatchDirConfig {
+            path: "/srv/media".to_string(),
+            is_recursive: true,
+        }];
+        running.appearance.active_theme_id = Some("midnight".to_string());
+        alchemist::settings::project_config_to_db(db.as_ref(), &running).await?;
+        let config_state = Arc::new(RwLock::new(running));
+
+        let hardware_state = hardware::HardwareState::new(None);
+        let hardware_probe_log = Arc::new(RwLock::new(hardware::HardwareProbeLog::default()));
+        let (jobs_tx, _) = broadcast::channel(100);
+        let (config_tx, _) = broadcast::channel(10);
+        let (system_tx, _) = broadcast::channel(10);
+        let event_channels = Arc::new(EventChannels {
+            jobs: jobs_tx,
+            config: config_tx,
+            system: system_tx,
+        });
+        let agent = Arc::new(
+            Agent::new(
+                db.clone(),
+                Arc::new(Transcoder::new()),
+                config_state.clone(),
+                hardware_state.clone(),
+                event_channels.clone(),
+                true,
+            )
+            .await,
+        );
+
+        let _ = std::fs::remove_file(&config_path);
+        let result = apply_reloaded_config(
+            &db,
+            config_path.as_path(),
+            &config_state,
+            &agent,
+            &hardware_state,
+            &hardware_probe_log,
+            &event_channels,
+        )
+        .await;
+        assert!(result.is_err(), "a missing config file must not reload");
+
+        let watch_dirs: Vec<String> = db
+            .get_watch_dirs()
+            .await?
+            .into_iter()
+            .map(|dir| dir.path)
+            .collect();
+        assert_eq!(watch_dirs, vec!["/srv/media".to_string()]);
+        assert_eq!(
+            db.get_preference("active_theme_id").await?.as_deref(),
+            Some("midnight")
+        );
+        assert_eq!(config_state.read().await.scanner.extra_watch_dirs.len(), 1);
+
+        drop(agent);
+        drop(db);
         let _ = std::fs::remove_file(db_path);
         Ok(())
     }
