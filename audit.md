@@ -1408,6 +1408,17 @@ against a `500` and then successfully. It fails if the id is built with `crypto.
 
 ### [P2-45] Modal focus/inert management re-runs on every parent render — focus is stolen mid-interaction and restored to stale elements
 
+**Status: RESOLVED (2026-09-04, b02e3e39; shipped in 0.3.5).** `Modal` keeps `onClose` and
+`disableClose` in refs and keys its focus/inert effect on `[open, manageFocus]`;
+`useJobDetailController` keys its effect on a derived `detailOpen` boolean. Regression tests
+(2026-12-10) in `web-e2e/tests/jobs-modal-focus.spec.ts` park focus on a dialog's Cancel
+button (Add file) and on "Cancel job" (job details), stream an SSE progress event that
+re-renders the page or replaces the focused job, and assert focus did not move. Each test
+fails when its effect gets the old dependencies back. A third test checks this does not
+fight framer-motion 15, which marks an exiting `AnimatePresence` child `inert` itself: a
+dialog closed and reopened inside its 200 ms exit animation is not left inert, holds focus,
+and the app shell is released on the final close.
+
 **Files:**
 - `web/src/components/ui/Modal.tsx:67–128` — the focus-trap effect keys on `[open, manageFocus, disableClose, onClose]`; every caller passes an inline arrow, so `onClose` is a new identity each render.
 - `web/src/components/jobs/useJobDetailController.tsx:50–116` — the equivalent effect keys on `[focusedJob]`, whose object identity changes on every SSE-driven refresh of the focused job.
