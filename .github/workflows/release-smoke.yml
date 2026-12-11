@@ -145,7 +145,7 @@ jobs:
               curl --fail --silent "http://127.0.0.1:${PORT}/api/health" | grep -F "\"version\":\"${{ inputs.version }}\""
               curl --fail --silent \
                 -H 'Content-Type: application/json' \
-                -d '{"username":"release-smoke","password":"release-smoke-password","size_reduction_threshold":0.3,"min_bpp_threshold":0.1,"min_file_size_mb":50,"concurrent_jobs":1,"output_codec":"av1","quality_profile":"balanced","directories":["/tmp"],"allow_cpu_encoding":true,}' \
+                -d '{"username":"release-smoke","password":"release-smoke-password","size_reduction_threshold":0.3,"min_bpp_threshold":0.1,"min_file_size_mb":50,"concurrent_jobs":1,"output_codec":"av1","quality_profile":"balanced","directories":["/tmp"],"allow_cpu_encoding":true}' \
                 "http://127.0.0.1:${PORT}/api/setup/complete"
               docker exec "${CONTAINER}" alchemist selftest
               exit 0
