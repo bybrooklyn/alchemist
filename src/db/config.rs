@@ -21,38 +21,52 @@ fn notification_config_string(config_json: &str, key: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Values for the legacy `target_type`, `endpoint_url` and `auth_token`
+/// columns of `notification_targets`. Reads use `target_type_v2` and
+/// `config_json`; these columns are only filled because the original table
+/// (migration `20260109240000`) still holds them with
+/// `endpoint_url TEXT NOT NULL` and
+/// `CHECK(target_type IN ('gotify', 'discord', 'webhook'))`, and SQLite cannot
+/// relax either without rebuilding the table. So every target type maps to
+/// one of those three legacy types and the endpoint is never NULL: an ntfy
+/// target (whose type is not in the list) or an email target (which has no
+/// HTTP endpoint) used to fail to save with a constraint error.
 fn notification_legacy_columns(
     target_type: &str,
     config_json: &str,
-) -> (String, Option<String>, Option<String>) {
+) -> (&'static str, String, Option<String>) {
+    let config_string =
+        |key: &str| notification_config_string(config_json, key).unwrap_or_default();
     match target_type {
-        "discord_webhook" => (
-            "discord".to_string(),
-            notification_config_string(config_json, "webhook_url"),
-            None,
-        ),
+        "discord_webhook" => ("discord", config_string("webhook_url"), None),
         "discord_bot" => (
-            "discord".to_string(),
-            Some("https://discord.com".to_string()),
+            "discord",
+            "https://discord.com".to_string(),
             notification_config_string(config_json, "bot_token"),
         ),
         "gotify" => (
-            "gotify".to_string(),
-            notification_config_string(config_json, "server_url"),
+            "gotify",
+            config_string("server_url"),
             notification_config_string(config_json, "app_token"),
         ),
+        "ntfy" => (
+            "webhook",
+            config_string("server_url"),
+            notification_config_string(config_json, "access_token"),
+        ),
         "webhook" => (
-            "webhook".to_string(),
-            notification_config_string(config_json, "url"),
+            "webhook",
+            config_string("url"),
             notification_config_string(config_json, "auth_token"),
         ),
         "telegram" => (
-            "webhook".to_string(),
-            Some("https://api.telegram.org".to_string()),
+            "webhook",
+            "https://api.telegram.org".to_string(),
             notification_config_string(config_json, "bot_token"),
         ),
-        "email" => ("webhook".to_string(), None, None),
-        other => (other.to_string(), None, None),
+        // Email has no HTTP endpoint; its SMTP settings live in config_json.
+        // Other types are refused by config validation before they get here.
+        _ => ("webhook", String::new(), None),
     }
 }
 

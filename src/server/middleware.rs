@@ -92,10 +92,32 @@ pub(crate) const LOGIN_RATE_LIMIT_REFILL_PER_SEC: f64 = 1.0;
 pub(crate) const GLOBAL_RATE_LIMIT_CAPACITY: f64 = 120.0;
 pub(crate) const GLOBAL_RATE_LIMIT_REFILL_PER_SEC: f64 = 60.0;
 
+/// HSTS value sent when `system.https_only` is on: one year, without
+/// `includeSubDomains`, because homelab hosts often share a parent domain
+/// with services that only speak plain HTTP.
+const HSTS_HEADER_VALUE: &str = "max-age=31536000";
+
 /// Middleware to add security headers to all responses.
-pub(crate) async fn security_headers_middleware(request: Request, next: Next) -> Response {
+pub(crate) async fn security_headers_middleware(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    // Read per request so a saved settings change applies at once.
+    let https_only = state.config.read().await.system.https_only;
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+
+    // HSTS only when the operator says Alchemist is served over HTTPS
+    // (P2-70). A browser that sees it over HTTPS refuses plain HTTP to this
+    // host until it expires, so it stays off by default; browsers ignore it
+    // on plain-HTTP responses.
+    if https_only {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static(HSTS_HEADER_VALUE),
+        );
+    }
 
     // Prevent clickjacking
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));

@@ -97,6 +97,26 @@ All notable changes to this project will be documented in this file.
   every 30 seconds, which catches expired sessions. A stream whose credential
   cannot be checked three times in a row (database errors) ends too. Clients
   reconnect and authenticate again, as the web UI already does.
+- Email notifications now connect only to an SMTP address that passed the
+  private-network check. The SMTP host was checked, but the mail library then
+  looked the name up again and tried every address it got, so a host with
+  one public and one internal record (for example `127.0.0.1` or
+  `169.254.169.254`) passed the check on the public one and could then reach
+  the internal one, with the SMTP login. The host is now looked up once, and
+  with `allow_local_notifications` off it is refused if any of its addresses
+  is private or local (as saving an HTTP target already did). The mail is
+  sent to the first address, the one the system resolver prefers; TLS still
+  checks the certificate against the host name. HTTP targets
+  already connected only to a checked address; at send time they now get the
+  same any-private-address rule.
+- `[system] https_only = true` now sends the HSTS header it was documented to
+  send (`Strict-Transport-Security: max-age=31536000`, without
+  `includeSubDomains`). Nothing read the setting before, so a site served over
+  HTTPS with it on got no HSTS, and a first visit or a typed `http://` address
+  could be downgraded. It is still off by default: once a browser has seen the
+  header over HTTPS it refuses plain HTTP to that host name for a year. A saved
+  change applies from the next request. The setting does not mark the session
+  cookie `Secure`; `ALCHEMIST_COOKIE_SECURE=true` still does that.
 
 ### Changed (Docker)
 
@@ -139,6 +159,18 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- ntfy and email notification targets can be saved again. Adding one, or
+  saving settings that contain one, failed with `500 CONFIG_SAVE_FAILED`
+  ("NOT NULL constraint failed: notification_targets.endpoint_url"): the
+  database table still has the columns of the first notification schema,
+  which require an endpoint URL and allow only `gotify`, `discord` or
+  `webhook` as the type, and neither target filled them in. The config file
+  had already been written by then, so the next restart refused to start
+  with the same error. Both now fill the old columns with allowed values
+  (the real type and settings are stored alongside, as for every other
+  target, and are what Alchemist reads). Existing rows and older databases
+  are unchanged; no migration is needed. Discord, Gotify, webhook and
+  Telegram targets were not affected.
 - A failed self-update no longer leaves the engine paused. The install drained
   the engine before its backup and download; with nothing running, that drain
   became a pause within about 2 seconds, and a failed backup, download, hash

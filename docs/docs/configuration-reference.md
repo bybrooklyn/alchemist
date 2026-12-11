@@ -149,7 +149,7 @@ requires at least one day in every window.
 | `metrics_enabled` | bool | `false` | Enable the Prometheus `/metrics` endpoint |
 | `engine_mode` | string | `"balanced"` | Runtime engine mode: `background`, `balanced`, or `throughput` |
 | `start_paused` | bool | `true` | Whether the background processing engine starts paused when the server boots, waiting for an explicit user action before it picks up jobs. Set to `false` to have it start running immediately |
-| `https_only` | bool | `false` | Add HSTS when Alchemist is served behind HTTPS. Do not enable for plain HTTP |
+| `https_only` | bool | `false` | Add HSTS (`Strict-Transport-Security: max-age=31536000`, without `includeSubDomains`) when Alchemist is served behind HTTPS. Do not enable for plain HTTP: a browser that has seen the header over HTTPS refuses plain HTTP to that host name for a year. Takes effect on the next request after saving. It does not mark the session cookie `Secure`; set `ALCHEMIST_COOKIE_SECURE=true` for that |
 | `trusted_proxies` | list | `[]` | Reverse proxy IPs (exact addresses, e.g. `"172.18.0.2"`) whose `X-Forwarded-For` / `X-Real-IP` headers are trusted; requests from them are attributed to the client the headers name. Empty: forwarding headers are ignored and the TCP peer is treated as the client. Behind a reverse proxy, list the proxy's IP here: otherwise every client shares the proxy's rate-limit bucket, and the setup page and `/metrics` refuse requests that carry forwarding headers (`403`). A warning naming the proxy's IP is logged once when this happens |
 | `arr_path_translations` | list | `[]` | Optional path prefix mappings for ARR webhook ingestion, each entry `{ from, to }`; longest matching `from` prefix wins |
 
