@@ -68,6 +68,8 @@ export interface EncodeStats {
     encode_speed: number;
     avg_bitrate_kbps: number;
     vmaf_score?: number;
+    source_chapter_count?: number | null;
+    output_chapter_count?: number | null;
 }
 
 export interface EncodeAttempt {

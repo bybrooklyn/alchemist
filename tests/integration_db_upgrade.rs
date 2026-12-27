@@ -109,7 +109,7 @@ async fn v0_2_5_fixture_upgrades_and_preserves_core_state() -> Result<()> {
             .fetch_one(&pool)
             .await?
             .get("value");
-    assert_eq!(schema_version, "18");
+    assert_eq!(schema_version, "19");
 
     let min_compatible_version: String =
         sqlx::query("SELECT value FROM schema_info WHERE key = 'min_compatible_version'")
@@ -160,6 +160,16 @@ async fn v0_2_5_fixture_upgrades_and_preserves_core_state() -> Result<()> {
         .map(|row| row.get::<String, _>("name"))
         .collect::<Vec<_>>();
     assert!(probe_cache_columns.iter().any(|name| name == "file_id"));
+
+    let encode_stats_columns = sqlx::query("PRAGMA table_info(encode_stats)")
+        .fetch_all(&pool)
+        .await?
+        .into_iter()
+        .map(|row| row.get::<String, _>("name"))
+        .collect::<Vec<_>>();
+    for column in ["source_chapter_count", "output_chapter_count"] {
+        assert!(encode_stats_columns.iter().any(|name| name == column));
+    }
 
     let decisions_columns = sqlx::query("PRAGMA table_info(decisions)")
         .fetch_all(&pool)

@@ -53,8 +53,9 @@ impl Db {
         let result = sqlx::query(
             "INSERT INTO encode_stats
              (job_id, input_size_bytes, output_size_bytes, compression_ratio,
-              encode_time_seconds, encode_speed, avg_bitrate_kbps, vmaf_score, output_codec)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              encode_time_seconds, encode_speed, avg_bitrate_kbps, vmaf_score, output_codec,
+              source_chapter_count, output_chapter_count)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(job_id) DO UPDATE SET
              input_size_bytes = excluded.input_size_bytes,
              output_size_bytes = excluded.output_size_bytes,
@@ -63,7 +64,9 @@ impl Db {
              encode_speed = excluded.encode_speed,
              avg_bitrate_kbps = excluded.avg_bitrate_kbps,
              vmaf_score = excluded.vmaf_score,
-             output_codec = excluded.output_codec",
+             output_codec = excluded.output_codec,
+             source_chapter_count = excluded.source_chapter_count,
+             output_chapter_count = excluded.output_chapter_count",
         )
         .bind(stats.job_id)
         .bind(stats.input_size as i64)
@@ -74,6 +77,8 @@ impl Db {
         .bind(stats.avg_bitrate)
         .bind(stats.vmaf_score)
         .bind(stats.output_codec)
+        .bind(stats.source_chapter_count)
+        .bind(stats.output_chapter_count)
         .execute(&self.pool)
         .await?;
 
@@ -155,6 +160,8 @@ impl Db {
                 e.encode_speed,
                 e.avg_bitrate_kbps,
                 e.vmaf_score,
+                e.source_chapter_count,
+                e.output_chapter_count,
                 e.created_at
              FROM encode_stats e
              JOIN jobs j ON e.job_id = j.id
@@ -297,6 +304,8 @@ impl Db {
                     e.encode_speed,
                     e.avg_bitrate_kbps,
                     e.vmaf_score,
+                    e.source_chapter_count,
+                    e.output_chapter_count,
                     e.created_at
                  FROM encode_stats e
                  JOIN jobs j ON e.job_id = j.id
@@ -743,6 +752,8 @@ mod tests {
             avg_bitrate: 1000.0,
             vmaf_score: Some(90.0),
             output_codec: Some("hevc".into()),
+            source_chapter_count: None,
+            output_chapter_count: None,
         })
         .await?;
 
@@ -756,6 +767,8 @@ mod tests {
             avg_bitrate: 1000.0,
             vmaf_score: Some(80.0),
             output_codec: Some("hevc".into()),
+            source_chapter_count: None,
+            output_chapter_count: None,
         })
         .await?;
 
@@ -823,6 +836,8 @@ mod tests {
                 avg_bitrate: 1000.0,
                 vmaf_score: Some(90.0),
                 output_codec: Some("hevc".into()),
+                source_chapter_count: None,
+                output_chapter_count: None,
             })
             .await?;
         }

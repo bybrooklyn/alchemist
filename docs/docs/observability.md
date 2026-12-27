@@ -58,7 +58,7 @@ state.
 A job that falls back from a hardware encoder to the CPU counts once for each,
 so this query shows hardware acceleration quietly failing:
 
-```promql
+```text
 sum by (backend) (increase(alchemist_encoder_selections_total[1h]))
 ```
 

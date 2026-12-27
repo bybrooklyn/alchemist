@@ -1337,31 +1337,27 @@ impl Pipeline {
         }
     }
 
-    async fn verify_chapter_preservation(
+    /// Chapters in the finished output, or `None` when the source has none to
+    /// lose or the output cannot be probed.
+    async fn count_output_chapters(
         &self,
         job_id: i64,
         metadata: &MediaMetadata,
         output_path: &Path,
-    ) {
+    ) -> Option<u32> {
         if metadata.chapter_count == 0 {
-            return;
+            return None;
         }
 
         match crate::media::analyzer::Analyzer::probe_chapter_count(output_path).await {
-            Ok(output_chapters) => {
-                if let Some(message) =
-                    chapter_preservation_warning(metadata.chapter_count, output_chapters)
-                {
-                    tracing::warn!(job_id, "{}", message);
-                    self.record_job_log(job_id, "warn", &message).await;
-                }
-            }
+            Ok(output_chapters) => Some(output_chapters),
             Err(err) => {
                 tracing::warn!(
                     job_id,
                     output_path = %output_path.display(),
                     "Failed to verify chapter preservation: {err}"
                 );
+                None
             }
         }
     }
@@ -3184,6 +3180,12 @@ impl Pipeline {
             0.0
         };
 
+        // Counted before the job turns Completed, so a client that reloads the
+        // job on that event already sees the result.
+        let output_chapter_count = self
+            .count_output_chapters(job_id, context.metadata, context.temp_output_path)
+            .await;
+
         self.db
             .save_encode_stats(crate::db::EncodeStatsInput {
                 job_id,
@@ -3202,6 +3204,8 @@ impl Pipeline {
                         .as_str()
                         .to_string(),
                 ),
+                source_chapter_count: Some(context.metadata.chapter_count),
+                output_chapter_count,
             })
             .await?;
 
@@ -3288,8 +3292,12 @@ impl Pipeline {
         )
         .await;
 
-        self.verify_chapter_preservation(job_id, context.metadata, context.output_path)
-            .await;
+        if let Some(message) = output_chapter_count
+            .and_then(|count| chapter_preservation_warning(context.metadata.chapter_count, count))
+        {
+            tracing::warn!(job_id, "{}", message);
+            self.record_job_log(job_id, "warn", &message).await;
+        }
 
         // Let Radarr/Sonarr pick up the new file (best effort, off the job path).
         {
@@ -5664,22 +5672,11 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn finalize_job_reprobes_encoded_output_duration_for_stats() -> anyhow::Result<()> {
-        let ffmpeg_available = std::process::Command::new("ffmpeg")
-            .arg("-version")
-            .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false);
-        let ffprobe_available = std::process::Command::new("ffprobe")
-            .arg("-version")
-            .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false);
-        if !ffmpeg_available || !ffprobe_available {
-            return Ok(());
-        }
-
+    /// Finalizes a generated one-second output that has no chapters, for a
+    /// source with `source_chapters`. Returns the saved stats and the job log.
+    async fn finalize_generated_output(
+        source_chapters: u32,
+    ) -> anyhow::Result<(crate::db::DetailedEncodeStats, Vec<crate::db::LogEntry>)> {
         let db_path = std::env::temp_dir().join(format!(
             "alchemist_finalize_duration_{}.db",
             rand::random::<u64>()
@@ -5802,7 +5799,7 @@ mod tests {
             subtitle_streams: Vec::new(),
             audio_streams: Vec::new(),
             dynamic_range: DynamicRange::Sdr,
-            chapter_count: 0,
+            chapter_count: source_chapters,
             original_language: None,
             video_end_gap_secs: None,
             video_end_secs: None,
@@ -5839,14 +5836,43 @@ mod tests {
             .await?;
 
         let stats = db.get_encode_stats_by_job_id(job_id).await?;
-        assert!(stats.encode_speed > 0.0);
-        assert!(stats.avg_bitrate_kbps > 0.0);
+        let logs = db.get_logs_for_job(job_id, 200).await?;
         assert!(output.exists());
         assert!(!temp_output.exists());
 
         db.pool.close().await;
         let _ = std::fs::remove_dir_all(temp_root);
         let _ = std::fs::remove_file(db_path);
+        Ok((stats, logs))
+    }
+
+    #[tokio::test]
+    async fn finalize_job_reprobes_encoded_output_duration_for_stats() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let (stats, logs) = finalize_generated_output(0).await?;
+        assert!(stats.encode_speed > 0.0);
+        assert!(stats.avg_bitrate_kbps > 0.0);
+        // Nothing to lose: the output is not probed for chapters.
+        assert_eq!(stats.source_chapter_count, Some(0));
+        assert_eq!(stats.output_chapter_count, None);
+        assert!(!logs.iter().any(|entry| entry.message.contains("chapters")));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn finalize_job_records_lost_chapters() -> anyhow::Result<()> {
+        if !ffmpeg_ready() {
+            return Ok(());
+        }
+        let (stats, logs) = finalize_generated_output(12).await?;
+        assert_eq!(stats.source_chapter_count, Some(12));
+        assert_eq!(stats.output_chapter_count, Some(0));
+        assert!(
+            logs.iter()
+                .any(|entry| entry.level == "warn" && entry.message.contains("fewer chapters"))
+        );
         Ok(())
     }
 

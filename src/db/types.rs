@@ -572,6 +572,10 @@ pub struct DetailedEncodeStats {
     pub encode_speed: f64,
     pub avg_bitrate_kbps: f64,
     pub vmaf_score: Option<f64>,
+    /// Chapters in the source and in the finished output. `None` when they were
+    /// not measured.
+    pub source_chapter_count: Option<i64>,
+    pub output_chapter_count: Option<i64>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -615,6 +619,8 @@ pub struct EncodeStatsInput {
     pub avg_bitrate: f64,
     pub vmaf_score: Option<f64>,
     pub output_codec: Option<String>,
+    pub source_chapter_count: Option<u32>,
+    pub output_chapter_count: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

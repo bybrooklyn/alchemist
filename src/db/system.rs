@@ -543,6 +543,8 @@ mod tests {
             avg_bitrate: 800.0,
             vmaf_score: Some(96.5),
             output_codec: Some("av1".to_string()),
+            source_chapter_count: None,
+            output_chapter_count: None,
         })
         .await?;
 

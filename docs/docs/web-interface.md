@@ -35,6 +35,7 @@ Click any job to open the detail panel:
 - Output stats (size, compression ratio, speed, VMAF)
 - Skip or failure reason in plain English, including known FFmpeg stderr signatures when available
 - Per-file attempt history for retries and reruns
+- A warning on completed jobs whose output has fewer chapters than the source
 - Queue position and blocked reason for queued jobs
 
 Right-click a job row to open the row action menu, including

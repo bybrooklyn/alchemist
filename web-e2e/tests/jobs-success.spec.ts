@@ -337,6 +337,39 @@ test("detail modal delete action removes the job and closes the modal", async ({
   await expect(page.getByTitle("/media/completed.mkv")).toHaveCount(0);
 });
 
+test("detail modal warns when an encode lost chapters", async ({ page }) => {
+  let detail: JobDetailFixture = {
+    ...completedDetail,
+    encode_stats: {
+      ...completedDetail.encode_stats!,
+      source_chapter_count: 12,
+      output_chapter_count: 0,
+    },
+  };
+  await page.route("**/api/jobs/table**", async (route) => {
+    await fulfillJson(route, 200, [completedJob]);
+  });
+  await page.route("**/api/jobs/4/details", async (route) => {
+    await fulfillJson(route, 200, detail);
+  });
+
+  await page.goto("/jobs");
+  await page.getByTitle("/media/completed.mkv").click();
+  await expect(
+    page.getByRole("dialog").getByText("The source had 12 chapters and the output has none."),
+  ).toBeVisible();
+
+  // All chapters kept: no warning.
+  detail = {
+    ...detail,
+    encode_stats: { ...detail.encode_stats!, output_chapter_count: 12 },
+  };
+  await page.getByRole("button", { name: "Close job details" }).click();
+  await page.getByTitle("/media/completed.mkv").click();
+  await expect(page.getByRole("dialog").getByText("Encode results")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/The source had/)).toHaveCount(0);
+});
+
 test("detail modal retry action refreshes the modal and table state", async ({ page }) => {
   let jobs = [failedJob];
   let currentDetail: JobDetailFixture = failedDetail;

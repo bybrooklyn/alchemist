@@ -69,6 +69,17 @@ function Explanation({ explanation, summaryOverride }: { explanation: Explanatio
     );
 }
 
+/** Warning for an encode whose output has fewer chapters than its source. */
+function lostChaptersMessage(stats: EncodeStats): string | null {
+    const source = stats.source_chapter_count;
+    const output = stats.output_chapter_count;
+    if (source == null || output == null || output >= source) return null;
+    const total = `${source} ${source === 1 ? "chapter" : "chapters"}`;
+    return output === 0
+        ? `The source had ${total} and the output has none.`
+        : `The source had ${total} and the output has only ${output}.`;
+}
+
 const secondaryButton =
     "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-helios-slate hover:bg-helios-surface-soft hover:text-helios-ink";
 
@@ -131,6 +142,7 @@ export function JobDetailModal({
         !completedEncodeStats &&
         !(status === "failed" || status === "skipped");
     const attempts = focusedJob?.encode_attempts ?? [];
+    const lostChapters = completedEncodeStats ? lostChaptersMessage(completedEncodeStats) : null;
     const bitrate = metadata ? (metadata.video_bitrate_bps ?? metadata.container_bitrate_bps) : undefined;
 
     return (
@@ -235,6 +247,14 @@ export function JobDetailModal({
 
                         {completedEncodeStats && (
                             <Section title="Encode results">
+                                {lostChapters && (
+                                    <p
+                                        role="status"
+                                        className="rounded-md border border-status-warning/20 bg-status-warning/10 px-3 py-2 text-sm text-helios-ink"
+                                    >
+                                        {lostChapters}
+                                    </p>
+                                )}
                                 <Facts
                                     rows={[
                                         ["Input size", formatBytes(completedEncodeStats.input_size_bytes)],

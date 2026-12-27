@@ -44,6 +44,8 @@ Database location:
 | `vmaf_score` | REAL | Optional VMAF score |
 | `created_at` | DATETIME | Insert timestamp |
 | `output_codec` | TEXT | Output codec recorded with the stats row |
+| `source_chapter_count` | INTEGER | Chapters in the source. NULL for encodes from before this was recorded |
+| `output_chapter_count` | INTEGER | Chapters in the finished output. NULL when not measured, or when the source has none |
 
 ## `decisions`
 
