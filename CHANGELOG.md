@@ -26,6 +26,12 @@ All notable changes to this project will be documented in this file.
   them had it, so filtering by `job_id` missed most of an encode.
 - Masking a webhook URL at the end of a JSON log message no longer cuts off the
   rest of the line, which left JSON that log tools could not parse.
+- The FFprobe cache survives a reboot or remount. It also compared the device
+  number of the volume, which btrfs, ZFS, NFS, SMB and overlay file systems can
+  change each time they are mounted, and then every file was probed again.
+- The FFprobe cache no longer grows without end. A new probe of a file replaces
+  its older rows, and rows unused for 90 days are deleted when their file no
+  longer has a job.
 
 ### Security
 

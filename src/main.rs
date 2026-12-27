@@ -689,6 +689,7 @@ async fn run() -> Result<()> {
                 Ok(_) => {}
                 Err(err) => error!("Failed to cap log rows: {}", err),
             }
+            prune_probe_cache(&cleanup_db).await;
         });
     }
 
@@ -888,6 +889,8 @@ async fn run() -> Result<()> {
                 Ok(_) => {}
                 Err(err) => error!("Failed to cap log rows: {}", err),
             }
+
+            prune_probe_cache(&maintenance_db).await;
 
             match maintenance_db.cleanup_expired_sessions().await {
                 Ok(count) => debug!("Removed {} expired sessions", count),
@@ -1370,6 +1373,18 @@ fn print_cli_plan(items: &[PlanPreview]) {
 fn describe_track(track: &alchemist::media::plan_preview::TrackPreview) -> String {
     let language = track.language.as_deref().unwrap_or("und");
     format!("{} ({}) -> {}", track.codec, language, track.action)
+}
+
+/// Drops cached FFprobe results that nothing will read again.
+async fn prune_probe_cache(db: &db::Db) {
+    match db
+        .prune_media_probe_cache(alchemist::db::PROBE_CACHE_MAX_IDLE_DAYS)
+        .await
+    {
+        Ok(count) if count > 0 => info!("Pruned {} stale media probe cache rows", count),
+        Ok(_) => {}
+        Err(err) => error!("Failed to prune the media probe cache: {}", err),
+    }
 }
 
 /// A writer that runs every formatted log record through `redact_secrets`

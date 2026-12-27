@@ -325,7 +325,8 @@ fn file_id_marker(metadata: &std::fs::Metadata) -> Option<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Some(format!("dev:{}:ino:{}", metadata.dev(), metadata.ino()))
+        // The inode alone: device numbers change when a volume is remounted.
+        Some(format!("ino:{}", metadata.ino()))
     }
     #[cfg(not(unix))]
     {

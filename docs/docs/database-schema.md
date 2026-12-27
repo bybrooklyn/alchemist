@@ -204,7 +204,12 @@ Tracks uploads from the Convert workflow and their generated outputs. Cleanup ru
 
 Caches FFprobe analysis for unchanged files. The analyzer
 uses the cache when the input path, mtime, size, and probe
-version all match.
+version all match, and the file still has the same inode
+(Linux and macOS).
+
+A new probe replaces the older rows of the same path. Once a
+day, rows that were not used for 90 days are deleted if the
+file no longer has a job.
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -217,6 +222,7 @@ version all match.
 | `created_at` | DATETIME | Insert timestamp |
 | `updated_at` | DATETIME | Last cache write timestamp |
 | `last_accessed_at` | DATETIME | Last successful cache read timestamp |
+| `file_id` | TEXT | Inode of the probed file (`ino:<n>`; rows from 1.0.0 and earlier also name the device, which is ignored). NULL on Windows |
 
 `(input_path, mtime_ns, size_bytes, probe_version)` is unique.
 
