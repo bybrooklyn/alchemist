@@ -12,9 +12,9 @@ All notable changes to this project will be documented in this file.
   acceleration that quietly stops working shows up in Grafana.
 - The job detail window warns when an encode lost chapters, such as "The source
   had 12 chapters and the output has none." The check existed before, but its
-  result only went to the job log, and the window shows the first 200 log lines,
-  so it was easy to miss. The counts are also in the job detail API as
-  `encode_stats.source_chapter_count` and `encode_stats.output_chapter_count`.
+  result only went to the job log, folded away under "Show FFmpeg output". The
+  counts are also in the job detail API as `encode_stats.source_chapter_count`
+  and `encode_stats.output_chapter_count`.
 
 ### Fixed
 

@@ -79,6 +79,23 @@ documentation, or iteration.
 - Runtime settings now expose one-click SQLite backup as a gzip download backed by SQLite's online snapshot path
 - README / release documentation should treat database backup as shipped product surface, not roadmap work
 
+### Observability (OBS-1, OBS-2)
+- `GET /metrics` behind `system.metrics_enabled`: jobs by state, encodes and
+  encode time by codec, encoder selections, bytes saved, failures by code
+- LAN-only on the main port. A separate listen address (`metrics.bind` in the
+  original spec) was not built
+- `system.log_format` / `ALCHEMIST_LOG_FORMAT`: JSON logs with `job_id` on the
+  lines of each job
+
+### FFprobe Result Cache (PERF-1)
+- `media_probe_cache` keyed by path, mtime, size, and FFprobe version, with the
+  inode as a check; stale rows are pruned daily
+
+### Chapter Preservation Check (ENC-2)
+- Source and output chapter counts are stored with the encode stats, and the job
+  detail warns when an encode lost chapters
+- Deleting the source after an encode does not check chapters yet
+
 ### Integration Surfaces
 - ARR webhook ingress accepts Sonarr/Radarr download/import events and reuses the standard enqueue-by-path rules
 - MCP v1 is read-only and exposes status, jobs, savings, scan state, and system health over stdio
@@ -168,21 +185,6 @@ documentation, or iteration.
   back, should call the media server's API from Alchemist instead of shipping
   a plugin for it
 
-### Prometheus Metrics (OBS-1)
-- Expose a `GET /metrics` endpoint behind a config flag (`metrics.enabled`, `metrics.bind`)
-- Export queue depth by state, encodes completed by codec, bytes saved, encode duration histogram, encoder selection counts, pipeline error counts
-- Gives self-hosters first-class Grafana dashboards without a custom scraper
-
-### Structured JSON Logging (OBS-2)
-- Add `log_format = "text" | "json"` config + `ALCHEMIST_LOG_FORMAT` env var
-- JSON mode emits `tracing-subscriber::fmt::json()` output for Loki / Elastic / Datadog ingestion
-- Small scope; trivial implementation on top of the existing subscriber
-
-### FFprobe Result Cache (PERF-1)
-- Add a `media_probe_cache` table keyed by `(path, mtime, size)` storing the serialized analyzer result
-- On scan, reuse cache hits and re-probe only on mtime/size mismatch; invalidate across FFmpeg versions
-- Large-library rescans are probe-dominated — expected wall-time win on slow disks
-
 ### Undo Last Encode (F-1)
 - Capture the original file's backup path on replace-mode encodes; keep for a configurable retention window
 - Expose "Restore original" in job detail; swap atomically, transition the job to a new terminal `Reverted` state
@@ -197,11 +199,6 @@ documentation, or iteration.
 - Ship a tiny embedded public-domain sample clip and a `alchemist selftest` CLI + UI button
 - Runs the full pipeline with the user's profile against the sample; reports stage, encoder, wall time, and success
 - Lets users tell "it's my config" apart from "the pipeline is broken" without guesswork
-
-### Chapter Preservation Check (ENC-2)
-- Record source chapter count in the analyzer; verify output chapter count during finalization
-- Attach a non-fatal warning to jobs that silently drop chapters and surface it in the detail modal
-- Catches a class of silent-quality-loss bugs that users otherwise notice weeks later
 
 ### Review-Before-Replace Finalization (F-11)
 - Add a third `review` finalization mode that completes the encode but parks the output in a pending-review state
