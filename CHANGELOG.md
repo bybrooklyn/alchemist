@@ -16,6 +16,17 @@ All notable changes to this project will be documented in this file.
 - `alchemist_jobs_total` in `/metrics` reports every job status, with 0 for a
   status without jobs. A status used to drop out of the scrape when its last
   job left it, so an empty queue looked like missing data.
+- JSON logs (`log_format = "json"`) carry `job_id` on the lines logged while a
+  job is worked on, as the observability docs already described. Almost none of
+  them had it, so filtering by `job_id` missed most of an encode.
+- Masking a webhook URL at the end of a JSON log message no longer cuts off the
+  rest of the line, which left JSON that log tools could not parse.
+
+### Security
+
+- Secret masking in logs also covers values in JSON form (`"token":"…"`) and
+  quoted values inside JSON log lines (`password=\"…\"`). Both were written
+  unmasked.
 
 ## [1.0.0] - 2026-12-11
 

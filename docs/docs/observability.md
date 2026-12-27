@@ -109,8 +109,10 @@ To watch a specific job:
 {job="alchemist"} | json | job_id="1234"
 ```
 
-Every job log line carries its `job_id` (via a `tracing` span), so a single
-encode is traceable end-to-end across analyze → plan → encode → finalize.
+Lines logged while a job is being worked on carry its `job_id` at the top level
+(via a `tracing` span), so a single encode is traceable end-to-end across
+analyze → plan → encode → finalize. Encodes on the separate CPU lane also carry
+`lane: "cpu"`.
 
 ## Log file
 

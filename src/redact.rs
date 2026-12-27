@@ -61,6 +61,16 @@ fn is_value_delimiter(b: u8, mask_through_spaces: bool) -> bool {
     )
 }
 
+/// Offset after the quote at `at`, which may be escaped (`\"`), or `at` itself
+/// when there is no quote.
+fn skip_quote(bytes: &[u8], at: usize) -> usize {
+    match (bytes.get(at), bytes.get(at + 1)) {
+        (Some(b'"' | b'\''), _) => at + 1,
+        (Some(b'\\'), Some(b'"' | b'\'')) => at + 2,
+        _ => at,
+    }
+}
+
 fn utf8_len(first: u8) -> usize {
     match first {
         b if b < 0x80 => 1,
@@ -92,18 +102,36 @@ fn redact_key_values(input: &str) -> String {
             let ends_cleanly = after_key >= bytes.len() || !is_key_char(bytes[after_key]);
             if ends_cleanly {
                 let mask_through_spaces = matches!(*key, "authorization" | "bearer");
-                let mut j = after_key;
+                // A JSON key is followed by its closing quote, which is escaped
+                // when the JSON is itself inside a string.
+                let after_quote = skip_quote(bytes, after_key);
+                let json_key = after_quote > after_key;
+                let mut j = after_quote;
                 while j < bytes.len() && bytes[j] == b' ' {
                     j += 1;
                 }
                 if j < bytes.len() && (bytes[j] == b'=' || bytes[j] == b':') {
                     j += 1;
-                    while j < bytes.len()
-                        && (bytes[j] == b' ' || bytes[j] == b'"' || bytes[j] == b'\'')
-                    {
-                        j += 1;
+                    let mut quoted_value = false;
+                    while j < bytes.len() {
+                        let next = skip_quote(bytes, j);
+                        if next > j {
+                            quoted_value = true;
+                            j = next;
+                        } else if bytes[j] == b' ' {
+                            j += 1;
+                        } else {
+                            break;
+                        }
                     }
                     let value_start = j;
+                    // `"token":null` and `"token":7` hold no secret, and a bare
+                    // `***` there would leave invalid JSON behind.
+                    if json_key && !quoted_value {
+                        result.push_str(&input[i..value_start]);
+                        i = value_start;
+                        continue;
+                    }
                     while j < bytes.len() && !is_value_delimiter(bytes[j], mask_through_spaces) {
                         j += 1;
                     }
@@ -189,20 +217,36 @@ fn mask_webhook_token(url: &str) -> Option<String> {
     }
 
     // Slack incoming webhooks carry the secret as the final path segment.
-    if lower.contains("hooks.slack.com/services/")
-        && let Some(idx) = url.rfind('/')
-    {
-        return Some(format!("{}/{}", &url[..idx], MASK));
+    const SLACK_MARKER: &str = "hooks.slack.com/services/";
+    if let Some(pos) = lower.find(SLACK_MARKER) {
+        let path_start = pos + SLACK_MARKER.len();
+        let path_end = path_start
+            + url[path_start..]
+                .find(ends_url)
+                .unwrap_or(url.len() - path_start);
+        let secret_start = url[..path_end].rfind('/').map_or(path_start, |idx| idx + 1);
+        return Some(format!(
+            "{}{}{}",
+            &url[..secret_start],
+            MASK,
+            &url[path_end..]
+        ));
     }
 
     None
 }
 
-/// End offset of the token that starts at `start`: the next `/` or `?`, or the
-/// end of the string.
+/// Characters that end a URL inside surrounding text, such as the closing quote
+/// of the JSON string that holds it.
+fn ends_url(c: char) -> bool {
+    matches!(c, '"' | '\'' | '\\' | ')' | '<' | '>')
+}
+
+/// End offset of the token that starts at `start`: the next `/` or `?`, the end
+/// of the URL, or the end of the string.
 fn token_end_from(url: &str, start: usize) -> usize {
     url.get(start..)
-        .and_then(|rest| rest.find(['/', '?']))
+        .and_then(|rest| rest.find(|c| matches!(c, '/' | '?') || ends_url(c)))
         .map(|i| start + i)
         .unwrap_or(url.len())
 }
@@ -275,6 +319,53 @@ mod tests {
             redact_secrets("POST https://api.telegram.org/bot123456:AA-Secret/sendMessage now"),
             "POST https://api.telegram.org/bot***/sendMessage now"
         );
+    }
+
+    /// JSON log lines are redacted after they are serialized, so masking must
+    /// stop at the string it is in and leave the line parseable.
+    #[test]
+    fn json_log_lines_stay_valid_json() -> Result<(), serde_json::Error> {
+        for (message, secret) in [
+            (
+                "https://discord.com/api/webhooks/1/SECRETTOKEN",
+                "SECRETTOKEN",
+            ),
+            (
+                "https://hooks.slack.com/services/T0/B0/SECRETTOKEN",
+                "SECRETTOKEN",
+            ),
+            (
+                "failed for url (https://discord.com/api/webhooks/1/SECRETTOKEN)",
+                "SECRETTOKEN",
+            ),
+            ("https://api.telegram.org/bot123:SECRETTOKEN", "SECRETTOKEN"),
+            ("password=\"hunter2\" rejected", "hunter2"),
+            ("body was {\"token\":\"hunter2\",\"ok\":true}", "hunter2"),
+            ("Authorization: Bearer hunter2", "hunter2"),
+        ] {
+            let line = serde_json::json!({
+                "message": message,
+                "target": "alchemist::notifications",
+            })
+            .to_string();
+            let redacted = redact_secrets(&line);
+            assert!(!redacted.contains(secret), "leaked in {redacted}");
+            let parsed: serde_json::Value = serde_json::from_str(&redacted)?;
+            assert_eq!(parsed["target"], "alchemist::notifications", "{redacted}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn masks_json_fields_named_after_secrets() -> Result<(), serde_json::Error> {
+        let line = r#"{"token":"abc123","api_key":null,"password":7,"job_id":12}"#;
+        let redacted = redact_secrets(line);
+        let parsed: serde_json::Value = serde_json::from_str(&redacted)?;
+        assert_eq!(parsed["token"], "***");
+        // Only strings can hold a secret; masking a bare value would break the line.
+        assert!(parsed["api_key"].is_null());
+        assert_eq!(parsed["job_id"], 12);
+        Ok(())
     }
 
     #[test]

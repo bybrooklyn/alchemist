@@ -6,6 +6,7 @@ pub mod db;
 pub mod error;
 pub mod explanations;
 pub mod integrations;
+pub mod json_log;
 pub mod mcp;
 pub mod media;
 pub mod notifications;

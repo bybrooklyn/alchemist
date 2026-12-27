@@ -1495,7 +1495,8 @@ fn init_logging(
                         .json()
                         .flatten_event(true)
                         .with_current_span(false)
-                        .with_span_list(false),
+                        .with_span_list(false)
+                        .map_event_format(alchemist::json_log::SpanFieldsJson::new),
                 )
                 .init();
         }
