@@ -1315,6 +1315,22 @@ impl Pipeline {
         }
     }
 
+    /// Tells the metrics subscriber which encoder an attempt runs on. Remuxes
+    /// have no encoder and send nothing.
+    fn publish_encoder_selection(&self, job_id: i64, plan: &TranscodePlan) {
+        let Some(encoder) = plan.encoder.filter(|_| !plan.is_remux) else {
+            return;
+        };
+        let _ = self
+            .event_channels
+            .jobs
+            .send(crate::db::JobEvent::EncoderSelected {
+                job_id,
+                encoder: encoder.ffmpeg_encoder_name().to_string(),
+                backend: encoder.backend().as_str().to_string(),
+            });
+    }
+
     async fn record_encode_attempt(&self, job_id: i64, input: crate::db::EncodeAttemptInput) {
         if let Err(err) = self.db.insert_encode_attempt(input).await {
             tracing::warn!(job_id, "Failed to record encode attempt: {err}");
@@ -2606,6 +2622,7 @@ impl Pipeline {
             self.dry_run,
         );
 
+        self.publish_encoder_selection(job.id, &plan);
         let encode_started_at = chrono::Utc::now();
         let execution_result = match self
             .execute_resumable_transcode(&job, &plan, metadata, &temp_output_path)
@@ -2687,6 +2704,7 @@ impl Pipeline {
                             );
                         }
                         plan = cpu_plan;
+                        self.publish_encoder_selection(job.id, &plan);
                         self.update_job_progress(job.id, 0.0).await;
                         executor.execute(&job, &plan, &analysis).await
                     }

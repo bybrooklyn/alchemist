@@ -27,6 +27,14 @@ pub enum JobEvent {
         job_id: Option<i64>,
         message: String,
     },
+    /// An encode attempt is about to start on `encoder` (the FFmpeg name, e.g.
+    /// `hevc_nvenc`). Sent again when a job falls back to a CPU encoder.
+    /// Internal: counted by the metrics subscriber, not forwarded over SSE.
+    EncoderSelected {
+        job_id: i64,
+        encoder: String,
+        backend: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

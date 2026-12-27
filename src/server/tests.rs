@@ -2120,6 +2120,53 @@ async fn metrics_gate_refuses_requests_forwarded_by_an_unlisted_proxy()
 }
 
 #[tokio::test]
+async fn metrics_report_every_job_state_and_encoder_selections()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let (state, app, config_path, db_path) = build_test_app(false, 8, |config| {
+        config.system.metrics_enabled = true;
+    })
+    .await?;
+    let (_job, input_path, output_path) = seed_job(state.db.as_ref(), JobState::Queued).await?;
+    state
+        .metrics
+        .record_encoder_selection("hevc_nvenc", "nvenc");
+
+    let response = app
+        .clone()
+        .oneshot(request_from_peer(
+            DOCKER_PROXY_PEER,
+            Method::GET,
+            "/metrics",
+            &[],
+        ))
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+
+    assert!(body.contains("alchemist_jobs_total{status=\"queued\"} 1"));
+    // States without jobs report 0 instead of dropping out of the scrape.
+    for status in [
+        "analyzing",
+        "encoding",
+        "remuxing",
+        "completed",
+        "skipped",
+        "failed",
+        "cancelled",
+        "resuming",
+    ] {
+        let sample = format!("alchemist_jobs_total{{status=\"{status}\"}} 0");
+        assert!(body.contains(&sample), "missing `{sample}` in:\n{body}");
+    }
+    assert!(body.contains(
+        "alchemist_encoder_selections_total{backend=\"nvenc\",encoder=\"hevc_nvenc\"} 1"
+    ));
+
+    cleanup_paths(&[input_path, output_path, config_path, db_path]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn logged_in_requests_through_an_unlisted_proxy_still_work()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     // No lockout: only the setup and /metrics LAN gates change. A logged-in

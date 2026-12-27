@@ -1,7 +1,7 @@
 //! Statistics and savings dashboard handlers.
 
 use super::{AppState, api_error_response, config_read_error_response};
-use crate::db::Db;
+use crate::db::{Db, JobState};
 use crate::error::Result;
 use axum::{
     extract::State,
@@ -10,6 +10,7 @@ use axum::{
 };
 use prometheus::{Encoder, IntGauge, IntGaugeVec, Opts, Registry, TextEncoder};
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 
 pub(crate) struct StatsData {
     pub(crate) total: i64,
@@ -273,6 +274,12 @@ pub(crate) async fn metrics_handler(State(state): State<Arc<AppState>>) -> Respo
         }
     };
 
+    // Every state gets a sample, 0 included. The query only returns states that
+    // have jobs, and a series that vanishes when the queue empties reads as
+    // missing data in Grafana (and never fires an alert) instead of as 0.
+    for status in JobState::iter() {
+        jobs_by_status.with_label_values(&[status.as_ref()]).set(0);
+    }
     for (status, count) in status_counts {
         jobs_by_status.with_label_values(&[&status]).set(count);
     }

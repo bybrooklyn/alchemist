@@ -42,6 +42,7 @@ pub fn mtime_hash_string(mtime: SystemTime) -> String {
     sqlx::Type,
     strum::EnumString,
     strum::AsRefStr,
+    strum::EnumIter,
 )]
 #[sqlx(rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]

@@ -44,15 +44,23 @@ directly is unaffected.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `alchemist_jobs_total` | Gauge | `status` | Non-archived jobs grouped by status (`queued`, `active`, `completed`, `failed`, `cancelled`, `skipped`). |
+| `alchemist_jobs_total` | Gauge | `status` | Non-archived jobs grouped by status (`queued`, `analyzing`, `encoding`, `remuxing`, `resuming`, `completed`, `skipped`, `failed`, `cancelled`). Every status is always present, with 0 when it has no jobs. |
 | `alchemist_completed_jobs_total` | Gauge | — | Snapshot of completed, non-archived jobs. |
-| `alchemist_bytes_saved_total` | Gauge | — | Cumulative bytes saved across all completed encodes. |
+| `alchemist_bytes_saved_total` | Gauge | — | Bytes saved across completed, non-archived encodes. Clearing completed jobs lowers it. |
 | `alchemist_encodes_completed_total` | Counter | `codec` | Successful encodes since process start, broken down by output codec. |
 | `alchemist_encode_duration_seconds` | Histogram | `codec` | Encode wall-time distribution. Buckets: 10s → 4h. |
 | `alchemist_pipeline_errors_total` | Counter | `code` | Job failures since process start, labelled by structured failure code. |
+| `alchemist_encoder_selections_total` | Counter | `encoder`, `backend` | Encode attempts started since process start, by FFmpeg encoder (`hevc_nvenc`, `libsvtav1`, …) and backend (`nvenc`, `qsv`, `vaapi`, `amf`, `videotoolbox`, `cpu`). Remuxes are not counted. |
 
 Counters and histograms reset on restart; gauges reflect the live database
 state.
+
+A job that falls back from a hardware encoder to the CPU counts once for each,
+so this query shows hardware acceleration quietly failing:
+
+```promql
+sum by (backend) (increase(alchemist_encoder_selections_total[1h]))
+```
 
 ### Example `scrape_configs`
 

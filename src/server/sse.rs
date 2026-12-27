@@ -33,8 +33,10 @@ impl From<SseMessage> for AxumEvent {
     }
 }
 
-pub(crate) fn sse_message_for_job_event(event: &JobEvent) -> SseMessage {
-    match event {
+/// The SSE message for a job event, or `None` for events that stay inside the
+/// server.
+pub(crate) fn sse_message_for_job_event(event: &JobEvent) -> Option<SseMessage> {
+    Some(match event {
         JobEvent::Log {
             level,
             job_id,
@@ -84,7 +86,9 @@ pub(crate) fn sse_message_for_job_event(event: &JobEvent) -> SseMessage {
             })
             .to_string(),
         },
-    }
+        // Internal to the metrics subscriber; the UI has no use for it.
+        JobEvent::EncoderSelected { .. } => return None,
+    })
 }
 
 pub(crate) fn sse_message_for_config_event(event: &ConfigEvent) -> SseMessage {
@@ -155,13 +159,19 @@ pub(crate) fn sse_unified_stream(
 ) -> impl Stream<Item = std::result::Result<SseMessage, Infallible>> {
     // Create individual streams for each event type
     let job_stream = stream::unfold(job_rx, |mut rx| async move {
-        match rx.recv().await {
-            Ok(event) => Some((Ok(sse_message_for_job_event(&event)), rx)),
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                warn!("SSE subscriber lagged on job events; skipped {skipped} events");
-                Some((Ok(sse_lagged_message(skipped)), rx))
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    if let Some(message) = sse_message_for_job_event(&event) {
+                        return Some((Ok(message), rx));
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    warn!("SSE subscriber lagged on job events; skipped {skipped} events");
+                    return Some((Ok(sse_lagged_message(skipped)), rx));
+                }
+                Err(broadcast::error::RecvError::Closed) => return None,
             }
-            Err(broadcast::error::RecvError::Closed) => None,
         }
     });
 

@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `/metrics` counts which encoder each encode attempt runs on
+  (`alchemist_encoder_selections_total`, by FFmpeg encoder and backend). A job
+  that falls back from the GPU to the CPU counts once for each, so hardware
+  acceleration that quietly stops working shows up in Grafana.
+
+### Fixed
+
+- `alchemist_jobs_total` in `/metrics` reports every job status, with 0 for a
+  status without jobs. A status used to drop out of the scrape when its last
+  job left it, so an empty queue looked like missing data.
+
 ## [1.0.0] - 2026-12-11
 
 Alchemist 1.0. These are all the changes since 0.3.5, tested as

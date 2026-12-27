@@ -21,6 +21,7 @@ pub struct AlchemistMetrics {
     pub encodes_completed: IntCounterVec,
     pub encode_duration_seconds: HistogramVec,
     pub pipeline_errors: IntCounterVec,
+    pub encoder_selections: IntCounterVec,
 }
 
 impl AlchemistMetrics {
@@ -52,15 +53,25 @@ impl AlchemistMetrics {
             &["code"],
         )?;
 
+        let encoder_selections = IntCounterVec::new(
+            Opts::new(
+                "alchemist_encoder_selections_total",
+                "Encode attempts started since process start, labelled by FFmpeg encoder and backend.",
+            ),
+            &["encoder", "backend"],
+        )?;
+
         registry.register(Box::new(encodes_completed.clone()))?;
         registry.register(Box::new(encode_duration_seconds.clone()))?;
         registry.register(Box::new(pipeline_errors.clone()))?;
+        registry.register(Box::new(encoder_selections.clone()))?;
 
         Ok(Self {
             registry,
             encodes_completed,
             encode_duration_seconds,
             pipeline_errors,
+            encoder_selections,
         })
     }
 
@@ -79,10 +90,16 @@ impl AlchemistMetrics {
     pub fn record_failure(&self, code: &str) {
         self.pipeline_errors.with_label_values(&[code]).inc();
     }
+
+    pub fn record_encoder_selection(&self, encoder: &str, backend: &str) {
+        self.encoder_selections
+            .with_label_values(&[encoder, backend])
+            .inc();
+    }
 }
 
-/// Subscribe to `JobEvent`s and update the persistent counters when jobs reach
-/// `Completed` / `Failed`. Returns immediately; the loop runs as a tokio task
+/// Subscribe to `JobEvent`s and update the persistent counters when jobs pick an
+/// encoder or reach `Completed` / `Failed`. Returns immediately; the loop runs as a tokio task
 /// for the lifetime of the process. Drops cleanly when the broadcast sender is
 /// dropped.
 pub fn spawn_metrics_subscriber(
@@ -102,6 +119,9 @@ pub fn spawn_metrics_subscriber(
                     }
                     _ => {}
                 },
+                Ok(JobEvent::EncoderSelected {
+                    encoder, backend, ..
+                }) => metrics.record_encoder_selection(&encoder, &backend),
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     warn!(
@@ -170,6 +190,46 @@ mod tests {
         assert!(buffer.contains("alchemist_encodes_completed_total{codec=\"av1\"} 1"));
         assert!(buffer.contains("alchemist_encode_duration_seconds_count{codec=\"hevc\"} 2"));
         assert!(buffer.contains("alchemist_encode_duration_seconds_count{codec=\"av1\"} 1"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn subscriber_counts_encoder_selections() -> anyhow::Result<()> {
+        let db_path = std::env::temp_dir().join(format!(
+            "alchemist_metrics_encoder_{}.db",
+            rand::random::<u64>()
+        ));
+        let db = Arc::new(Db::new(db_path.to_string_lossy().as_ref()).await?);
+        let metrics = Arc::new(AlchemistMetrics::new()?);
+        let (tx, rx) = broadcast::channel(16);
+        spawn_metrics_subscriber(db.clone(), metrics.clone(), rx);
+
+        // A hardware attempt that fell back to the CPU counts both encoders.
+        for (encoder, backend) in [("hevc_nvenc", "nvenc"), ("libx265", "cpu")] {
+            tx.send(JobEvent::EncoderSelected {
+                job_id: 1,
+                encoder: encoder.to_string(),
+                backend: backend.to_string(),
+            })?;
+        }
+
+        let count = |encoder: &str, backend: &str| {
+            metrics
+                .encoder_selections
+                .with_label_values(&[encoder, backend])
+                .get()
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while count("libx265", "cpu") == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        assert_eq!(count("hevc_nvenc", "nvenc"), 1);
+        assert_eq!(count("libx265", "cpu"), 1);
+
+        db.pool.close().await;
+        let _ = std::fs::remove_file(db_path);
         Ok(())
     }
 
