@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- A cover is no longer taken for the film (#20). ffprobe was never asked for
+  the stream dispositions, so covers were not recognised, and one with more
+  pixels than the film was queued in its place as `mjpeg` or `png`. Covers
+  stored as an ordinary video track, without the cover-art mark, are passed
+  over as well. Every file is probed once more.
+
 ## [1.0.0] - 2026-12-11
 
 Alchemist 1.0. These are all the changes since 0.3.5, tested as

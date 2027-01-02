@@ -21,7 +21,7 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
     "-print_format",
     "json",
     "-show_entries",
-    "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,profile,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,disposition,color_primaries,color_transfer,color_space,color_range,field_order:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
+    "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,profile,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,color_primaries,color_transfer,color_space,color_range,field_order:stream_disposition=default,forced,attached_pic:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
 ];
 // v2: streams carry `profile` (needed to tell DTS-HD MA from DTS core).
 // v3: metadata carries `video_end_gap_secs` (tail probe).
@@ -29,7 +29,8 @@ const FFPROBE_ANALYZE_ARGS: &[&str] = &[
 //     metadata carries `video_end_secs` (P2-72).
 // v5: metadata carries `video_stream_index`, the video stream the encode maps
 //     (P2-57). Older entries would decode without it.
-const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v5";
+// v6: the dispositions are read, and a cover is never taken for the film (#20).
+const ANALYZER_REPORT_CACHE_SCHEMA: &str = "analysis_report_v6";
 static FFPROBE_VERSION_MARKER: OnceCell<String> = OnceCell::const_new();
 
 async fn run_ffprobe(args: &[&str], path: &Path) -> Result<std::process::Output> {
@@ -759,7 +760,7 @@ impl Analyzer {
                 "-print_format",
                 "json",
                 "-show_entries",
-                "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,disposition,color_primaries,color_transfer,color_space,color_range,field_order:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
+                "format=duration,size,bit_rate,format_name,format_long_name:stream=codec_type,codec_name,pix_fmt,width,height,coded_width,coded_height,bit_rate,bits_per_raw_sample,channel_layout,channels,avg_frame_rate,r_frame_rate,nb_frames,duration,color_primaries,color_transfer,color_space,color_range,field_order:stream_disposition=default,forced,attached_pic:stream_side_data=side_data_type:stream_tags=language,title:chapter=id",
             ],
             path,
         )
@@ -1391,14 +1392,19 @@ fn warning_label(warning: &AnalysisWarning) -> AnalyzerLabel {
     }
 }
 
+/// Codecs that covers are stored in. Motion JPEG is a video too, for example
+/// from a camera, so a track like this is the film when there is no other.
+fn is_picture_codec(codec: &str) -> bool {
+    matches!(codec, "mjpeg" | "png" | "webp" | "bmp" | "gif" | "tiff")
+}
+
 /// Picks the feature video: default-flagged first, then the largest picture,
 /// never cover art. Returns it with its position among the file's video
 /// streams, cover art included, which is the `N` of FFmpeg's `0:v:N`. The
 /// encode maps that stream, so it transcodes the stream analyzed here (P2-57).
 fn select_video_stream(streams: &[Stream]) -> Option<(usize, &Stream)> {
     let mut best: Option<(usize, &Stream)> = None;
-    let mut best_pixels = 0u64;
-    let mut best_is_default = false;
+    let mut best_rank = (false, false, 0u64);
 
     for (video_index, stream) in streams
         .iter()
@@ -1425,13 +1431,14 @@ fn select_video_stream(streams: &[Stream]) -> Option<(usize, &Stream)> {
         let height = stream.height.or(stream.coded_height).unwrap_or(0) as u64;
         let pixels = width.saturating_mul(height);
 
-        if best.is_none()
-            || (is_default && !best_is_default)
-            || (is_default == best_is_default && pixels > best_pixels)
-        {
+        // A cover can also be an ordinary track that is not marked as one, and
+        // even the default one. So anything else goes before a picture.
+        let is_film = !is_picture_codec(stream.codec_name.as_deref().unwrap_or_default());
+        let rank = (is_film, is_default, pixels);
+
+        if best.is_none() || rank > best_rank {
             best = Some((video_index, stream));
-            best_pixels = pixels;
-            best_is_default = is_default;
+            best_rank = rank;
         }
     }
 
@@ -2172,6 +2179,54 @@ mod tests {
         assert_eq!(probe_size_or_fs_size("", None), 0);
     }
 
+    /// The stream list has to come from ffprobe itself: it left out the
+    /// dispositions, and a poster larger than the film was taken for it.
+    #[tokio::test]
+    async fn a_poster_larger_than_the_film_is_not_the_film() -> anyhow::Result<()> {
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            return Ok(());
+        }
+        let file = std::env::temp_dir().join(format!("poster_{}.mp4", rand::random::<u64>()));
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=24:duration=2",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "color=red:size=400x600:rate=1:duration=1",
+            ])
+            .args(["-map", "0:v", "-map", "1:v"])
+            .args(["-c:v:0", "libx264", "-c:v:1", "mjpeg"])
+            .args(["-disposition:v:0", "default"])
+            .args(["-disposition:v:1", "attached_pic"])
+            .arg(&file)
+            .status()?;
+        assert!(status.success());
+        let metadata = FfmpegAnalyzer.analyze(&file).await?.metadata;
+        assert_eq!(metadata.codec_name, "h264");
+        assert_eq!(metadata.video_stream_index, Some(0));
+
+        let streams = Analyzer::probe_async(&file).await?.streams;
+        let posters = streams
+            .iter()
+            .filter_map(|stream| stream.disposition.as_ref())
+            .filter(|disposition| disposition.attached_pic == Some(1))
+            .count();
+        assert_eq!(posters, 1);
+        let _ = std::fs::remove_file(file);
+        Ok(())
+    }
+
     #[test]
     fn select_video_stream_ignores_attached_pictures() {
         // P2-57: an mjpeg cover must not pass the video gate for an
@@ -2198,6 +2253,32 @@ mod tests {
 
         let audio_only = vec![stream("audio", "mp3")];
         assert!(select_video_stream(&audio_only).is_none());
+    }
+
+    /// Some films hold their cover as an ordinary video track, without the mark
+    /// for covers and sometimes as the default one.
+    #[test]
+    fn a_cover_stored_as_a_video_track_is_not_the_film() {
+        let track = |codec: &str, width, height, default| {
+            let mut track = stream("video", codec);
+            track.width = Some(width);
+            track.height = Some(height);
+            track.disposition = Some(Disposition {
+                default: Some(default),
+                forced: None,
+                attached_pic: Some(0),
+            });
+            track
+        };
+        let chosen = |streams: &[Stream]| select_video_stream(streams).map(|(index, _)| index);
+        for picture in ["mjpeg", "png", "webp", "bmp"] {
+            let cover = || track(picture, 3000, 3000, 1);
+            let film = || track("hevc", 1920, 1080, 0);
+            assert_eq!(chosen(&[cover(), film()]), Some(1), "{picture}");
+            assert_eq!(chosen(&[film(), cover()]), Some(0), "{picture}");
+        }
+        // A camera that records Motion JPEG is still a video.
+        assert_eq!(chosen(&[track("mjpeg", 640, 480, 0)]), Some(0));
     }
 
     #[test]
